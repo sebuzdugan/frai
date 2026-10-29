@@ -186,15 +186,25 @@ export function locateQuote(texts, quote) {
 const VENDOR_WORDS = [
     { match: /openai|@azure\/openai/i, name: 'OpenAI', words: /openai|gpt|chatgpt|azure openai/i },
     { match: /anthropic|claude/i, name: 'Anthropic', words: /anthropic|claude/i },
-    { match: /google\.generativeai|google\.genai|@google\/(generative-ai|genai)|vertexai/i, name: 'Google Gemini', words: /gemini|google|vertex/i },
+    { match: /google\.generativeai|google\.genai|@google\/(generative-ai|genai)|vertexai|vertex[ _]ai|gemini|google_(?:genai|ai)_/i, name: 'Google Gemini', words: /gemini|google|vertex/i },
     { match: /cohere/i, name: 'Cohere', words: /cohere/i },
     { match: /mistral/i, name: 'Mistral', words: /mistral/i },
     { match: /groq/i, name: 'Groq', words: /groq/i },
     { match: /replicate/i, name: 'Replicate', words: /replicate/i },
-    { match: /huggingface|transformers/i, name: 'Hugging Face', words: /hugging\s?face|transformers/i },
+    { match: /huggingface|hugging face|hf_inference|transformers/i, name: 'Hugging Face', words: /hugging\s?face|transformers/i },
     { match: /ollama/i, name: 'Ollama', words: /ollama|llama/i },
     { match: /langchain/i, name: 'LangChain', words: /langchain/i },
     { match: /llama_index|llamaindex/i, name: 'LlamaIndex', words: /llama\s?index/i },
+    // Providers called over plain HTTP (the scanner's endpoint names and base-URL env vars).
+    { match: /together/i, name: 'Together AI', words: /together/i },
+    { match: /deepseek/i, name: 'DeepSeek', words: /deepseek/i },
+    { match: /openrouter/i, name: 'OpenRouter', words: /openrouter/i },
+    { match: /perplexity/i, name: 'Perplexity', words: /perplexity/i },
+    { match: /^xai\b|xai api|^(?:[A-Z0-9]+_)*(?:XAI|GROK)_/i, name: 'xAI', words: /\bxai\b|x\.ai|grok/i },
+    { match: /bedrock/i, name: 'Amazon Bedrock', words: /bedrock|amazon|aws/i },
+    { match: /azure ai foundry/i, name: 'Azure AI Foundry', words: /azure/i },
+    { match: /fireworks/i, name: 'Fireworks AI', words: /fireworks/i },
+    { match: /litellm/i, name: 'LiteLLM', words: /litellm/i },
     { match: /@ai-sdk\/|^ai$/i, name: 'the Vercel AI SDK', words: /ai sdk|vercel ai|ai-sdk/i },
 ];
 /** AI providers the code uses that the spec never names. Empty when the spec covers them all. */

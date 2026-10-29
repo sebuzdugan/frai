@@ -146,3 +146,13 @@ describe('collectUiText (for --any-language)', () => {
     expect(locateQuote(texts, 'Sunt un asistent AI.')).toBeNull();
   });
 });
+
+describe('unmentionedInSpec: providers called over plain HTTP', () => {
+  it('names the provider behind an endpoint or a base-URL env var', () => {
+    expect(unmentionedInSpec(['Anthropic API'], 'We use OpenAI.')).toEqual(['Anthropic']);
+    expect(unmentionedInSpec(['Azure OpenAI', 'AZURE_OPENAI_ENDPOINT'], 'GPT-4o on Azure.')).toEqual([]);
+    expect(unmentionedInSpec(['Google Gemini API', 'Google Vertex AI'], 'Nothing.')).toEqual(['Google Gemini']);
+    expect(unmentionedInSpec(['xAI API', 'Amazon Bedrock', 'DeepSeek API'], 'Grok answers; Claude on AWS.')).toEqual(['DeepSeek']);
+    expect(unmentionedInSpec(['@ai-sdk/xai'], 'Built with the Vercel AI SDK.')).toEqual([]);
+  });
+});

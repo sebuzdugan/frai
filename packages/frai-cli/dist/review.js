@@ -284,9 +284,13 @@ export async function runReview(options = {}) {
     const root = options.root ?? process.cwd();
     const pkg = readJson(path.join(root, 'package.json'));
     const projectName = typeof pkg?.name === 'string' ? pkg.name : path.basename(root);
-    const scan = options.siteOnly ? { aiFiles: [], totalFiles: 0, aiLibraryMatches: {} } : Scanners.scanCodebase({ root });
+    const scan = options.siteOnly
+        ? { aiFiles: [], totalFiles: 0, aiLibraryMatches: {}, aiEndpointMatches: {} }
+        : Scanners.scanCodebase({ root });
+    // SDK imports, and provider APIs called over plain HTTP (fetch to api.openai.com, OPENAI_BASE_URL).
+    const providerCalls = (scan.aiEndpointMatches ?? {});
     const libraryCounts = new Map();
-    for (const libs of Object.values((scan.aiLibraryMatches ?? {}))) {
+    for (const libs of [...Object.values((scan.aiLibraryMatches ?? {})), ...Object.values(providerCalls)]) {
         for (const lib of libs ?? [])
             libraryCounts.set(lib, (libraryCounts.get(lib) ?? 0) + 1);
     }
@@ -329,6 +333,7 @@ export async function runReview(options = {}) {
                 aiFiles: scan.aiFiles.map((f) => path.relative(root, f)),
                 libraries: Object.fromEntries(libraries),
                 declaredDependencies: declared,
+                providerCalls: Object.fromEntries(Object.entries(providerCalls).map(([f, names]) => [path.relative(root, f), names])),
                 noticeInCode,
                 anyLanguage: anyLanguage ? ('error' in anyLanguage ? { error: anyLanguage.error } : { stringsSent: anyLanguage.sent, chars: anyLanguage.chars, model: anyLanguage.model }) : null,
             },

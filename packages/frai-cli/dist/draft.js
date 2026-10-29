@@ -105,7 +105,9 @@ export async function runDraft(options = {}) {
         return 0;
     }
     const libraryNames = new Set();
-    for (const libs of Object.values((scan.aiLibraryMatches ?? {}))) {
+    // SDK imports, and provider APIs the code calls over plain HTTP.
+    const matches = [...Object.values((scan.aiLibraryMatches ?? {})), ...Object.values((scan.aiEndpointMatches ?? {}))];
+    for (const libs of matches) {
         for (const lib of libs ?? [])
             libraryNames.add(lib);
     }

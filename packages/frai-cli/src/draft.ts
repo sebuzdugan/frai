@@ -122,7 +122,9 @@ export async function runDraft(options: DraftOptions = {}): Promise<number> {
   }
 
   const libraryNames = new Set<string>();
-  for (const libs of Object.values((scan.aiLibraryMatches ?? {}) as Record<string, string[]>)) {
+  // SDK imports, and provider APIs the code calls over plain HTTP.
+  const matches = [...Object.values((scan.aiLibraryMatches ?? {}) as Record<string, string[]>), ...Object.values((scan.aiEndpointMatches ?? {}) as Record<string, string[]>)];
+  for (const libs of matches) {
     for (const lib of libs ?? []) libraryNames.add(lib);
   }
 

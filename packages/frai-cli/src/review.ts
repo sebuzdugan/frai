@@ -309,9 +309,13 @@ export async function runReview(options: ReviewOptions = {}): Promise<number> {
   const pkg = readJson(path.join(root, 'package.json'));
   const projectName = typeof pkg?.name === 'string' ? pkg.name : path.basename(root);
 
-  const scan = options.siteOnly ? { aiFiles: [] as string[], totalFiles: 0, aiLibraryMatches: {} } : Scanners.scanCodebase({ root });
+  const scan = options.siteOnly
+    ? { aiFiles: [] as string[], totalFiles: 0, aiLibraryMatches: {}, aiEndpointMatches: {} }
+    : Scanners.scanCodebase({ root });
+  // SDK imports, and provider APIs called over plain HTTP (fetch to api.openai.com, OPENAI_BASE_URL).
+  const providerCalls = (scan.aiEndpointMatches ?? {}) as Record<string, string[]>;
   const libraryCounts = new Map<string, number>();
-  for (const libs of Object.values((scan.aiLibraryMatches ?? {}) as Record<string, string[]>)) {
+  for (const libs of [...Object.values((scan.aiLibraryMatches ?? {}) as Record<string, string[]>), ...Object.values(providerCalls)]) {
     for (const lib of libs ?? []) libraryCounts.set(lib, (libraryCounts.get(lib) ?? 0) + 1);
   }
   const libraries = [...libraryCounts.entries()].sort((a, b) => b[1] - a[1]);
@@ -360,6 +364,7 @@ export async function runReview(options: ReviewOptions = {}): Promise<number> {
             aiFiles: scan.aiFiles.map((f: string) => path.relative(root, f)),
             libraries: Object.fromEntries(libraries),
             declaredDependencies: declared,
+            providerCalls: Object.fromEntries(Object.entries(providerCalls).map(([f, names]) => [path.relative(root, f), names])),
             noticeInCode,
             anyLanguage: anyLanguage ? ('error' in anyLanguage ? { error: anyLanguage.error } : { stringsSent: anyLanguage.sent, chars: anyLanguage.chars, model: anyLanguage.model }) : null,
           },

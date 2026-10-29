@@ -135,6 +135,21 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(r.code).toBe(1);
     });
 
+    it('C07: a raw fetch to an AI provider is AI with no SDK installed, and the spec must name it', () => {
+      const dir = project('raw-fetch', {
+        'package.json': '{"name":"raw"}',
+        'src/server/chat.ts': 'export const ask = (q: string) => fetch("https://api.anthropic.com/v1/messages", { method: "POST", body: q });\n',
+        'src/server/notes.ts': '// one day: fetch("https://api.openai.com/v1/responses")\nexport const x = 1;\n',
+      });
+      const r = run(dir, '--ci', '--offline');
+      expect(r.out).toContain('AI found  1 file using Anthropic API');
+      expect(r.out).toContain('src/server/chat.ts');
+      expect(r.out).not.toContain('notes.ts');
+      expect(r.code).toBe(1);
+      writeFileSync(path.join(dir, 'FRAI-SPEC.md'), answeredSpec());
+      expect(run(dir, '--offline').out).toContain('your code uses Anthropic');
+    });
+
     it('CLI-07c: a minified third-party bundle is not AI', () => {
       const dir = project('vendor', { 'public/static/vendor.min.js': 'var a=new TextEncoder().encode("x");function b(c){return c.normalize()}' });
       const r = run(dir, '--ci', '--offline');
