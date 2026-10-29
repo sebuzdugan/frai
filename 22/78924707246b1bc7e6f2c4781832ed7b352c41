@@ -1,0 +1,27 @@
+packages/frai-core/src/scanners/index.js
+  s_ba30fff77c85e6::t_d42545aac3056e 25-26,105-106,114,116-117
+packages/frai-core/src/scanners/endpoints.test.js
+  s_ba30fff77c85e6::t_d2a481a3e98865 1-17,38-47,51-53,55-102,104-122,124,126-153,155-160
+  s_ba30fff77c85e6::t_6b6034c44aa4bf 18-37,48-50,54,103,123,125,154
+packages/frai-core/src/scanners/detectors.js
+  s_ba30fff77c85e6::t_78ce6bf283dcd9 2-3,69-179,184
+packages/frai-core/src/scanners/constants.js
+  s_ba30fff77c85e6::t_6b6034c44aa4bf 143-144,150-164,166-170
+  s_ba30fff77c85e6::t_55675ddaef8dad 139-142,145-149,165,171-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "2278924707246b1bc7e6f2c4781832ed7b352c41",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
