@@ -1,0 +1,31 @@
+packages/frai-cli/dist/draft.js
+  s_ba30fff77c85e6::t_fb513b8b54a246 108-110
+packages/frai-cli/src/review.ts
+  s_ba30fff77c85e6::t_5a139d480859ac 312-316,318,367
+packages/frai-cli/src/draft.ts
+  s_ba30fff77c85e6::t_7e444ab5be7c1c 125-127
+packages/frai-cli/dist/review.js
+  s_ba30fff77c85e6::t_fb513b8b54a246 287-291,293,336
+packages/frai-cli/src/code-checks.test.ts
+  s_ba30fff77c85e6::t_9050178c934873 149-156
+packages/frai-cli/src/code-checks.ts
+  s_ba30fff77c85e6::t_f890d634f7ecb7 199,204,208-217
+packages/frai-cli/dist/code-checks.js
+  s_ba30fff77c85e6::t_fb513b8b54a246 189,194,198-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9f63dd594e215c02df6709ce9cbdf447f641d42e",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
