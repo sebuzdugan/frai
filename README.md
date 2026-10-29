@@ -30,7 +30,7 @@ No key, no signup. Node 18 or newer.
 
 ![One command, three questions: which AI your code calls and where the notice is, whether the live site says it, and whether a person has answered the spec. You get a verdict, the wording to add, and a CI gate.](assets/how-it-works.png)
 
-- **Code.** Finds AI SDKs and model calls (OpenAI, Anthropic, Gemini, LangChain and 8 more), then the sentence in your UI that tells people, down to the file and line.
+- **Code.** Finds AI SDKs and model calls (OpenAI, Anthropic, Gemini, LangChain and 8 more), raw `fetch`/axios/`requests` calls to 18 provider APIs, then the sentence in your UI that tells people, down to the file and line.
 - **Site.** Finds your URL in `package.json`, `.env` or the README, reads the homepage and policy pages like a visitor, and opens your chat widget to read what it says first.
 - **Spec.** `FRAI-SPEC.md` asks seven questions: risk tier, data, oversight, evaluation, bias, monitoring, transparency. `frai draft` fills them from your code and writes `NEEDS HUMAN INPUT: <question>` wherever the code can't know. The gate blocks until a person answers.
 
@@ -58,9 +58,13 @@ Since 2 August 2026, EU AI Act Article 50 says people must be told when they're 
 
 `frai init` writes this workflow for you. It fails when:
 
+- AI ships without a notice: the code calls AI and nothing in the UI tells people,
+- the spec says users are told, but the code has no such notice,
 - the spec still has open questions,
 - AI code lands with no spec,
 - the code starts calling an AI provider the spec never names.
+
+Each failure is listed in the log with its fix. If the notice lives outside the repo (a hosted chat widget's settings), add `--notice-elsewhere "<where>"` or a `**Notice outside this repo**` line in the spec; CI then passes and prints what it trusted on every run.
 
 Drop `--offline` to also fail when the live site has no notice. The gate is deterministic: no model, no key. Add `--smart` for an AI review of vague answers.
 
