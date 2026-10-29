@@ -270,6 +270,9 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(run(dir, '--offline', '--spec', 'specs/AI-SPEC.md').out).toContain('specs/AI-SPEC.md');
     });
 
+    // Passes because the notice is in src/components/Chat.tsx, which the notice search reads as
+    // product code: the spec's "AI assistant" label is backed by the code, the gate passes, and
+    // the spec names OpenAI. Remove the component and CI fails (see the notice gate below).
     it('a fully answered spec passes the gate, and CI passes', () => {
       const dir = project('answered', { ...OPENAI, 'FRAI-SPEC.md': answeredSpec(), 'src/components/Chat.tsx': 'export const H = () => <p>You are chatting with an AI assistant.</p>;\n' });
       const r = run(dir, '--ci', '--offline');
@@ -290,6 +293,123 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(r.stderr).toContain('No spec at nope.md');
       expect(r.stderr).not.toContain('ENOENT');
       expect(r.status).toBe(2);
+    });
+  });
+
+  describe('the notice gate in CI (C06)', () => {
+    const DISCLOSURE = '- **User disclosure**: "AI assistant" label in the chat header';
+    /** A spec the gate passes whose transparency answer admits there is no notice yet. */
+    const noClaimSpec = () => answeredSpec().replace(DISCLOSURE, '- **User disclosure**: none yet, planned for the next release');
+    const NOTICE = { 'src/components/Chat.tsx': 'export const H = () => <p>You are chatting with an AI assistant.</p>;\n' };
+    const ANTHROPIC_FETCH = {
+      'package.json': '{"name":"raw"}',
+      'src/server/chat.ts': 'export const ask = (q: string) => fetch("https://api.anthropic.com/v1/messages", { method: "POST", body: JSON.stringify({ q }) });\n',
+    };
+    const anthropicSpec = (spec: string) => spec.replace(/OpenAI GPT/g, 'Anthropic Claude').replace('OpenAI training', 'Anthropic training');
+
+    it('AI in the code with no notice fails CI, with the reason and the fix', () => {
+      const dir = project('ci-no-notice', { ...OPENAI, 'FRAI-SPEC.md': noClaimSpec() });
+      const r = run(dir, '--ci', '--offline');
+      expect(r.out).toContain('PASS');
+      expect(r.out).toContain('CI  fails');
+      expect(r.out).toContain('AI is used in the code (src/ai.js), and no file tells people they are dealing with AI.');
+      expect(r.out).toContain('fix: show a notice in the UI');
+      expect(r.out).toContain('--notice-elsewhere');
+      expect(r.out).not.toContain('says users are told');
+      expect(r.code).toBe(1);
+    });
+
+    it('the same repo passes once the notice is in the code', () => {
+      const dir = project('ci-notice', { ...OPENAI, ...NOTICE, 'FRAI-SPEC.md': noClaimSpec() });
+      const r = run(dir, '--ci', '--offline');
+      expect(r.out).toContain('notice in code  src/components/Chat.tsx:1');
+      expect(r.out).toContain('CI  passes');
+      expect(r.code).toBe(0);
+    });
+
+    it('a spec that claims a notice the code does not have fails CI and names the mismatch', () => {
+      const dir = project('ci-claim', { ...OPENAI, 'FRAI-SPEC.md': answeredSpec() });
+      const r = run(dir, '--ci', '--offline');
+      expect(r.out).toContain('PASS');
+      expect(r.out).toMatch(/not in the code {2}FRAI-SPEC\.md:\d+ says users are told \(User disclosure: "AI assistant" label in the chat header\), but no file in this repo tells them/);
+      expect(r.out).toMatch(/FRAI-SPEC\.md:\d+ says users are told \(User disclosure: "AI assistant" label in the chat header\), but no notice was found in the code\./);
+      expect(r.code).toBe(1);
+    });
+
+    it('the claim is checked even when the AI is in code frai cannot read', () => {
+      const dir = project('ci-claim-go', { 'main.go': 'package main\n\nfunc main() {}\n', 'FRAI-SPEC.md': answeredSpec() });
+      const r = run(dir, '--ci', '--offline');
+      expect(r.out).toContain('No AI libraries or model calls found');
+      expect(r.out).toContain('says users are told');
+      expect(r.code).toBe(1);
+    });
+
+    it('C07 to C06: a raw fetch to api.anthropic.com counts as AI, and fails CI without a notice', () => {
+      const dir = project('ci-raw-fetch', { ...ANTHROPIC_FETCH, 'FRAI-SPEC.md': anthropicSpec(noClaimSpec()) });
+      const r = run(dir, '--ci', '--offline');
+      expect(r.out).toContain('AI found  1 file using Anthropic API');
+      expect(r.out).toContain('src/server/chat.ts');
+      expect(r.out).toContain('no file tells people they are dealing with AI');
+      expect(r.out).not.toContain('out of date');
+      expect(r.code).toBe(1);
+      writeFileSync(path.join(dir, 'src/Chat.tsx'), 'export const H = () => <p>You are chatting with an AI assistant.</p>;\n');
+      expect(run(dir, '--ci', '--offline').code).toBe(0);
+    });
+
+    it('a raw call to a provider the spec never names makes the spec out of date', () => {
+      const dir = project('ci-raw-stale', { ...ANTHROPIC_FETCH, ...NOTICE, 'FRAI-SPEC.md': noClaimSpec() });
+      const r = run(dir, '--ci', '--offline');
+      expect(r.out).toContain('your code uses Anthropic');
+      expect(r.code).toBe(1);
+    });
+
+    it('--notice-elsewhere passes CI and is printed, never silent', () => {
+      const dir = project('ci-elsewhere-flag', { ...OPENAI, 'FRAI-SPEC.md': answeredSpec() });
+      const r = run(dir, '--ci', '--offline', '--notice-elsewhere', 'Intercom Messenger greeting');
+      expect(r.out).toContain('notice elsewhere  Intercom Messenger greeting');
+      expect(r.out).toContain('declared in --notice-elsewhere');
+      expect(r.out).toContain('CI  passes');
+      expect(r.out).toContain('trusting a notice outside this repo: Intercom Messenger greeting (--notice-elsewhere)');
+      expect(r.code).toBe(0);
+      const json = JSON.parse(run(dir, '--ci', '--offline', '--json', '--notice-elsewhere', 'Intercom Messenger greeting').out);
+      expect(json.code.noticeElsewhere).toEqual({ where: 'Intercom Messenger greeting', declaredIn: '--notice-elsewhere' });
+      expect(json.ci).toEqual({ pass: true, reasons: [] });
+    });
+
+    it('the escape hatch can live in the spec instead, and says which line declared it', () => {
+      const spec = answeredSpec().replace(DISCLOSURE, `${DISCLOSURE}\n- **Notice outside this repo**: Intercom > Messenger > greeting`);
+      const dir = project('ci-elsewhere-spec', { ...OPENAI, 'FRAI-SPEC.md': spec });
+      const r = run(dir, '--ci', '--offline');
+      expect(r.out).toContain('notice elsewhere  Intercom > Messenger > greeting');
+      expect(r.out).toMatch(/declared in FRAI-SPEC\.md:\d+/);
+      expect(r.out).toMatch(/trusting a notice outside this repo: Intercom > Messenger > greeting \(FRAI-SPEC\.md:\d+\)/);
+      expect(r.code).toBe(0);
+    });
+
+    it('an empty --notice-elsewhere is refused, not a silent pass', () => {
+      const dir = project('ci-elsewhere-empty', OPENAI);
+      const r = run(dir, '--ci', '--offline', '--notice-elsewhere', ' ');
+      expect(r.out).toContain('--notice-elsewhere needs to say where');
+      expect(r.code).toBe(2);
+    });
+
+    it('--json --ci lists why CI fails', () => {
+      const dir = project('ci-json', { ...OPENAI, 'FRAI-SPEC.md': answeredSpec() });
+      const r = run(dir, '--ci', '--offline', '--json');
+      const json = JSON.parse(r.out);
+      expect(json.ci.pass).toBe(false);
+      expect(json.ci.reasons.map((x: { id: string }) => x.id)).toEqual(['no-notice', 'disclosure-not-in-code']);
+      expect(json.specDisclosure).toMatchObject({ label: 'User disclosure', claimed: true, backedByCode: false });
+      expect(r.code).toBe(1);
+    });
+
+    it('predictive-only machine learning is not failed for a missing chat notice', () => {
+      const dir = project('ci-sklearn', {
+        'requirements.txt': 'scikit-learn==1.5\n',
+        'train.py': 'from sklearn.linear_model import LogisticRegression\nmodel = LogisticRegression().fit([[0],[1]], [0,1])\n',
+      });
+      const r = run(dir, '--ci', '--offline');
+      expect(r.out).not.toContain('no file tells people they are dealing with AI');
     });
   });
 });

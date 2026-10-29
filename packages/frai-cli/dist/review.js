@@ -8,7 +8,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Scanners } from 'frai-core';
-import { collectUiText, findNoticeInCode, locateQuote, unmentionedInSpec } from './code-checks.js';
+import { collectUiText, findNoticeInCode, locateQuote, NOTICE_ELSEWHERE_FIELD, specDisclosure, specNoticeElsewhere, unmentionedInSpec, } from './code-checks.js';
 const HOSTED = process.env.FRAI_API_URL || 'https://www.frai.cc';
 /** FRAI's own test suite sets this so its runs skip the per-visitor limits on frai.cc. Unset for everyone else. */
 const testModeHeader = () => (process.env.FRAI_LIVE_TEST_KEY ? { 'x-frai-live-test': process.env.FRAI_LIVE_TEST_KEY } : {});
@@ -284,6 +284,11 @@ export async function runReview(options = {}) {
     const root = options.root ?? process.cwd();
     const pkg = readJson(path.join(root, 'package.json'));
     const projectName = typeof pkg?.name === 'string' ? pkg.name : path.basename(root);
+    // An escape hatch with no answer would be a silent pass. Say where, or leave the flag out.
+    if (options.noticeElsewhere !== undefined && options.noticeElsewhere.trim().length < 3) {
+        console.error('--notice-elsewhere needs to say where people see the notice, for example: --notice-elsewhere "Intercom Messenger greeting"');
+        return 2;
+    }
     const scan = options.siteOnly
         ? { aiFiles: [], totalFiles: 0, aiLibraryMatches: {}, aiEndpointMatches: {} }
         : Scanners.scanCodebase({ root });
@@ -311,9 +316,24 @@ export async function runReview(options = {}) {
     const report = url && options.email && site && !('error' in site) ? await requestReport(url, options.email, Boolean(options.watch)) : null;
     const specPath = options.siteOnly ? null : options.spec ? (existsSync(path.resolve(root, options.spec)) ? path.resolve(root, options.spec) : null) : findSpec(root);
     const gate = specPath ? await runGate(specPath) : null;
+    const specText = specPath ? readFileSync(specPath, 'utf8') : '';
+    const specRel = specPath ? path.relative(root, specPath) : '';
+    // What the spec says users are told. The gate only checks that the answer is there; whether
+    // the code backs it up is checked below.
+    const disclosure = specPath ? specDisclosure(specText) : null;
+    // A notice this repo cannot show (a hosted widget's settings, another repo), declared on the
+    // command line or in the spec. Never silent: it is printed, and CI says it trusted it.
+    const specElsewhere = specPath ? specNoticeElsewhere(specText) : null;
+    const noticeElsewhere = options.siteOnly
+        ? null
+        : options.noticeElsewhere?.trim()
+            ? { where: options.noticeElsewhere.trim(), declaredIn: '--notice-elsewhere' }
+            : specElsewhere
+                ? { where: specElsewhere.value, declaredIn: `${specRel}:${specElsewhere.line}` }
+                : null;
     // Only the repository can answer these: is the notice in the UI code, and does the spec still
     // name every AI provider the code now uses?
-    const noticeInCode = aiInCode && !options.siteOnly ? findNoticeInCode(root) : [];
+    const noticeInCode = (aiInCode || disclosure?.claimed) && !options.siteOnly ? findNoticeInCode(root) : [];
     const libraryNames = [...libraries.map(([name]) => name), ...declared];
     // Classic machine learning (a scikit-learn model scoring rows) talks to no one and generates no
     // content, so "You're chatting with an AI assistant" is the wrong advice for it.
@@ -325,7 +345,14 @@ export async function runReview(options = {}) {
         noticeInCode.push(anyLanguage.found);
     // The template's HTML comments carry example answers ("OpenAI retention 30 days"); only the
     // spec's own words count when asking whether it names the AI the code uses.
-    const staleFor = specPath ? unmentionedInSpec(libraryNames, readFileSync(specPath, 'utf8').replace(/<!--[\s\S]*?-->/g, ' ')) : [];
+    const staleFor = specPath ? unmentionedInSpec(libraryNames, specText.replace(/<!--[\s\S]*?-->/g, ' ')) : [];
+    // AI that talks to people, and nothing in the code tells them: the failure frai exists to catch.
+    const noticeMissing = aiInCode && !options.siteOnly && !predictiveOnly && !noticeInCode.length && !noticeElsewhere;
+    // The spec says users are told, the code shows no such notice: the spec is not the source of truth.
+    const disclosureUnbacked = Boolean(disclosure?.claimed) && !noticeInCode.length && !noticeElsewhere;
+    const ciReasons = options.ci
+        ? ciFailures({ root, scan, site, gate, specPath, specRel, aiInCode, staleFor, noticeMissing, disclosureUnbacked, disclosure, siteOnly: Boolean(options.siteOnly) })
+        : [];
     if (options.json) {
         console.log(JSON.stringify({
             project: projectName,
@@ -335,13 +362,16 @@ export async function runReview(options = {}) {
                 declaredDependencies: declared,
                 providerCalls: Object.fromEntries(Object.entries(providerCalls).map(([f, names]) => [path.relative(root, f), names])),
                 noticeInCode,
+                noticeElsewhere,
                 anyLanguage: anyLanguage ? ('error' in anyLanguage ? { error: anyLanguage.error } : { stringsSent: anyLanguage.sent, chars: anyLanguage.chars, model: anyLanguage.model }) : null,
             },
             site,
             report,
             spec: specPath ? path.relative(root, specPath) : null,
             specMissingProviders: staleFor,
+            specDisclosure: disclosure ? { ...disclosure, backedByCode: noticeInCode.length > 0 } : null,
             gate,
+            ...(options.ci ? { ci: { pass: ciReasons.length === 0, reasons: ciReasons } } : {}),
         }, null, 2));
     }
     else {
@@ -366,16 +396,19 @@ export async function runReview(options = {}) {
             const extraDeclared = declared.filter((d) => !libraries.some(([name]) => d === name || d.includes(name)));
             if (aiFilesFound && extraDeclared.length)
                 out.push(dim(`    also in your dependencies: ${extraDeclared.join(', ')}`));
-            if (aiInCode) {
+            if (aiInCode || noticeElsewhere) {
                 if (noticeInCode.length) {
                     const n = noticeInCode[0];
                     out.push(`  ${green('notice in code')}  ${n.file}:${n.line}${n.language ? dim(`  (${n.language}, read by AI)`) : ''}`);
                     out.push(dim(`    ${n.text}`));
                 }
+                else if (noticeElsewhere) {
+                    out.push(`  ${dim('no notice in code')}  the notice is declared to be outside this repo (below)`);
+                }
                 else if (predictiveOnly) {
                     out.push(`  ${dim('no notice in code')}  this AI predicts rather than chats or generates, so a chat notice may not apply`);
                 }
-                else {
+                else if (aiInCode) {
                     out.push(`  ${amber('no notice in code')}  no file tells people they are talking to AI`);
                     if (anyLanguage && 'error' in anyLanguage)
                         out.push(dim(`    any language: ${anyLanguage.error}`));
@@ -386,6 +419,10 @@ export async function runReview(options = {}) {
                 }
                 if (noticeInCode.length && anyLanguage && 'sent' in anyLanguage)
                     out.push(dim(`    sent ${anyLanguage.sent} UI strings (${anyLanguage.chars} characters, no code) to ${HOSTED}; nothing is stored`));
+                if (noticeElsewhere) {
+                    out.push(`  ${amber('notice elsewhere')}  ${noticeElsewhere.where}`);
+                    out.push(dim(`    declared in ${noticeElsewhere.declaredIn}. FRAI cannot see it there, so CI takes your word for it.`));
+                }
             }
             out.push('');
         }
@@ -434,6 +471,9 @@ export async function runReview(options = {}) {
             if (specPath && staleFor.length) {
                 out.push(`  ${amber('out of date')}  your code uses ${staleFor.join(', ')}; ${path.relative(root, specPath)} never mentions ${staleFor.length === 1 ? 'it' : 'them'}`);
             }
+            if (disclosure && disclosureUnbacked) {
+                out.push(`  ${red('not in the code')}  ${specRel}:${disclosure.line} says users are told (${disclosure.label}: ${disclosure.value.slice(0, 100)}), but no file in this repo tells them`);
+            }
             out.push('');
         }
         const next = [];
@@ -455,9 +495,15 @@ export async function runReview(options = {}) {
         if (aiInCode && predictiveOnly && !noticeInCode.length) {
             next.push(`your AI (${libraryNames.join(', ')}) makes predictions. Article 50 notices are for chatbots and generated content; if the predictions decide things about people (credit, hiring, insurance), check the high-risk rules instead`);
         }
-        else if (aiInCode && !noticeInCode.length && !siteHasNotice) {
+        else if (aiInCode && !noticeInCode.length && !noticeElsewhere && !siteHasNotice) {
             const where = scan.aiFiles[0] ? ` next to the UI that shows what ${path.relative(root, scan.aiFiles[0])} returns` : '';
             next.push(`show a notice${where}: "You're chatting with an AI assistant."`);
+        }
+        else if (noticeMissing && siteHasNotice) {
+            next.push(`the live site shows a notice, but no file in this repo does. If it is set outside the code (a widget's settings), say where: npx frai --notice-elsewhere "<where>"`);
+        }
+        if (disclosure && disclosureUnbacked && !noticeMissing) {
+            next.push(`add the notice ${specRel} describes to your UI, or correct "${disclosure.label}" in ${specRel}:${disclosure.line}`);
         }
         if (!url && !options.offline && !options.siteOnly)
             next.push('npx frai check yourcompany.com     check the live site too');
@@ -481,21 +527,64 @@ export async function runReview(options = {}) {
         out.push(bold('Next'));
         next.forEach((n) => out.push(`  ${n}`));
         out.push('');
+        if (options.ci) {
+            if (ciReasons.length) {
+                out.push(`${bold('CI')}  ${red('fails')}`);
+                for (const r of ciReasons) {
+                    out.push(`  ${r.reason}`);
+                    out.push(dim(`    fix: ${r.fix}`));
+                }
+            }
+            else {
+                out.push(`${bold('CI')}  ${green('passes')}`);
+            }
+            if (noticeElsewhere)
+                out.push(`  ${amber('trusting a notice outside this repo')}: ${noticeElsewhere.where} (${noticeElsewhere.declaredIn})`);
+            out.push('');
+        }
         console.log(out.join('\n'));
     }
     // `frai check` is only the site check: when it could not run, the command failed.
     if (options.siteOnly && site && 'error' in site)
         return 1;
-    if (options.ci) {
-        const siteGap = site && !('error' in site) && site.verdict === 'gap';
-        const gateBlocked = gate?.verdict === 'BLOCK';
-        const missingSpec = aiInCode && !specPath;
-        // A spec that passes but no longer names the AI in the code is the failure the gate alone misses.
-        const staleSpec = staleFor.length > 0;
-        // A spec the gate could not read is not a pass.
-        const gateBroken = Boolean(specPath) && !gate;
-        if (siteGap || gateBlocked || missingSpec || staleSpec || gateBroken)
-            return 1;
-    }
+    if (options.ci && ciReasons.length)
+        return 1;
     return 0;
+}
+/** Why `--ci` fails, each with the fix. Empty when CI passes. */
+function ciFailures(c) {
+    const out = [];
+    const elsewhereHint = `If the notice is shown outside this repo (a hosted widget's settings), say where: --notice-elsewhere "<where>", or "- **${NOTICE_ELSEWHERE_FIELD}**: <where>" in the spec`;
+    if (c.site && !('error' in c.site) && c.site.verdict === 'gap') {
+        out.push({ id: 'site-gap', reason: `${c.site.url} uses AI and does not tell visitors.`, fix: 'add a notice where people meet the AI, for example: "You are chatting with an AI assistant."' });
+    }
+    if (c.siteOnly)
+        return out;
+    if (c.noticeMissing) {
+        const file = c.scan.aiFiles[0] ? ` (${path.relative(c.root, c.scan.aiFiles[0])}${c.scan.aiFiles.length > 1 ? ` and ${c.scan.aiFiles.length - 1} more` : ''})` : '';
+        out.push({
+            id: 'no-notice',
+            reason: `AI is used in the code${file}, and no file tells people they are dealing with AI.`,
+            fix: `show a notice in the UI, for example "You're chatting with an AI assistant." ${elsewhereHint}.`,
+        });
+    }
+    if (c.disclosureUnbacked && c.disclosure) {
+        out.push({
+            id: 'disclosure-not-in-code',
+            reason: `${c.specRel}:${c.disclosure.line} says users are told (${c.disclosure.label}: ${c.disclosure.value.slice(0, 100)}), but no notice was found in the code.`,
+            fix: `add that notice to the UI, or correct "${c.disclosure.label}" in the spec.${c.noticeMissing ? '' : ` ${elsewhereHint}.`}`,
+        });
+    }
+    if (c.aiInCode && !c.specPath)
+        out.push({ id: 'missing-spec', reason: 'AI is used in the code and there is no FRAI-SPEC.md.', fix: 'npx frai init, then npx frai draft' });
+    if (c.specPath && !c.gate)
+        out.push({ id: 'gate-broken', reason: `the gate could not read ${c.specRel}.`, fix: `npx frai gate check ${c.specRel}` });
+    if (c.gate?.verdict === 'BLOCK') {
+        out.push({ id: 'gate-blocked', reason: `the gate blocks ${c.specRel}: ${c.gate.blocked} open answer${c.gate.blocked === 1 ? '' : 's'}.`, fix: `answer them, then: npx frai gate check ${c.specRel}` });
+    }
+    // A spec that passes but no longer names the AI in the code is the failure the gate alone misses.
+    if (c.staleFor.length) {
+        out.push({ id: 'stale-spec', reason: `the code uses ${c.staleFor.join(', ')}; ${c.specRel} never mentions ${c.staleFor.length === 1 ? 'it' : 'them'}.`, fix: `update ${c.specRel} for ${c.staleFor.join(', ')} (data, oversight, notice)` });
+    }
+    return out;
 }

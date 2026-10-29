@@ -590,8 +590,9 @@ async function handleCompatibilityOptions(options: GenerateOptions & { listDocs?
 }
 
 /**
- * The gate's own workflow checks only the spec. With frai installed, CI can check more: the gate,
- * AI code without a spec, and a spec that no longer names the AI the code uses. It stays offline
+ * The gate's own workflow checks only the spec. With frai installed, CI can check more: AI code
+ * with no notice in it, a spec that says users are told when the code does not, the gate, AI code
+ * without a spec, and a spec that no longer names the AI the code uses. It stays offline
  * so a network hiccup never fails a build; the live-site check is one flag away.
  */
 function upgradeWorkflow(specFile: string) {
@@ -605,14 +606,17 @@ function upgradeWorkflow(specFile: string) {
     .replace(
       gateLine,
       [
-        '      # Fails when the spec has unanswered questions, when AI code has no spec, or when the',
-        '      # spec no longer names an AI provider the code uses. To also fail when the live site',
-        '      # has no AI notice, replace --offline with --url https://your.site',
+        '      # Fails when AI code has no notice telling people it is AI, when the spec says users',
+        '      # are told but the code shows no notice, when AI code has no spec, when the spec has',
+        '      # unanswered questions, or when the spec no longer names an AI provider the code uses.',
+        '      # Notice shown outside this repo (a hosted widget\'s settings)? Add',
+        '      # --notice-elsewhere "<where>"; CI prints it on every run.',
+        '      # To also fail when the live site has no AI notice, replace --offline with --url https://your.site',
         `      - run: npx frai@latest --ci --offline${specFile === 'FRAI-SPEC.md' ? '' : ` --spec ${specFile}`}`,
       ].join('\n')
     );
   fs.writeFileSync(file, upgraded);
-  console.log('CI will run: npx frai@latest --ci --offline (gate, missing spec, out-of-date spec).');
+  console.log('CI will run: npx frai@latest --ci --offline (notice in code, spec matches code, gate, missing spec, out-of-date spec).');
 }
 
 /** Writes the frai CI workflow when the repo has none, or upgrades the gate-only one. */
@@ -688,6 +692,7 @@ async function main() {
     .option('--offline', 'Skip the hosted site check')
     .option('--spec <file>', 'Spec file, when it is not FRAI-SPEC.md')
     .option('--any-language', 'Also read notices in languages the rules do not: sends UI strings (no code) to frai.cc')
+    .option('--notice-elsewhere <where>', 'The AI notice is shown outside this repo (e.g. a hosted widget\'s settings): say where. CI trusts it and prints it')
     .argument('[command]')
     .action(async (unknown: string | undefined, options) => {
       // "frai chek example.com" or "frai ci" must not quietly run a review and pass.
@@ -702,7 +707,15 @@ async function main() {
       );
       if (!usedLegacyFlag) {
         // Bare `frai` (or `frai --ci`) reviews the project: scan, site check, gate, next step.
-        const code = await runReview({ url: options.url, json: options.json, ci: options.ci, offline: options.offline, spec: options.spec, anyLanguage: options.anyLanguage });
+        const code = await runReview({
+          url: options.url,
+          json: options.json,
+          ci: options.ci,
+          offline: options.offline,
+          spec: options.spec,
+          anyLanguage: options.anyLanguage,
+          noticeElsewhere: options.noticeElsewhere,
+        });
         if (code !== 0) process.exitCode = code;
         return;
       }
@@ -729,7 +742,8 @@ async function main() {
     .option('--offline', 'Skip the hosted site check')
     .option('--spec <file>', 'Spec file, when it is not FRAI-SPEC.md')
     .option('--any-language', 'Also read notices in languages the rules do not: sends UI strings (no code) to frai.cc')
-    .action(async (options: { url?: string; json?: boolean; ci?: boolean; offline?: boolean; spec?: string; anyLanguage?: boolean }) => {
+    .option('--notice-elsewhere <where>', 'The AI notice is shown outside this repo (e.g. a hosted widget\'s settings): say where. CI trusts it and prints it')
+    .action(async (options: { url?: string; json?: boolean; ci?: boolean; offline?: boolean; spec?: string; anyLanguage?: boolean; noticeElsewhere?: string }) => {
       const code = await runReview(options);
       if (code !== 0) process.exitCode = code;
     });

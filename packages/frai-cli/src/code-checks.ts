@@ -227,3 +227,54 @@ export function unmentionedInSpec(libraries: string[], specText: string): string
   }
   return [...missing];
 }
+
+/** A field line in the spec: `- **User disclosure**: "AI assistant" label`, also `- **Label:** value`. */
+const FIELD_LINE = /^\s*[-*]\s*\*\*([^*]+?):?\*\*\s*(?:\([^)]*\))?\s*:?\s*(.*)$/;
+/** The spec field for a notice that lives outside this repository, e.g. in a hosted widget's settings. */
+export const NOTICE_ELSEWHERE_FIELD = 'Notice outside this repo';
+const ELSEWHERE_LABEL = /\b(?:notice|disclosure)\b.*\b(?:outside|elsewhere)\b/i;
+const DISCLOSURE_LABEL = /disclos|users?\s+(?:know|are\s+told|learn)|\bnotice\b|\bai\s+label\b/i;
+const NOT_AN_ANSWER = /NEEDS HUMAN INPUT|\b(?:TBD|TODO|FIXME|XXX)\b|^\s*[<\[(]?\s*fill\s+(?:this\s+)?in\b/i;
+/** "none", "n/a", "no notice yet", "none exists": the spec admits there is no notice. */
+const SAYS_NONE = /^(?:none|no|n\/?a|nothing|not\s+yet|not\s+applicable)\b|\bnone\s+(?:exists|yet|today|so\s+far)\b|\bno\s+(?:notice|disclosure|label|banner)\b|\bnot\s+(?:yet\s+)?(?:shown|disclosed|told|displayed|implemented)\b|\bno\s+(?:way|user-facing)\b/i;
+
+export interface SpecField {
+  label: string;
+  value: string;
+  /** 1-based line in the spec. */
+  line: number;
+}
+
+/** A field's answer without markdown emphasis. */
+const plain = (value: string) => value.replace(/\*\*?|__/g, '').trim();
+
+/** Spec field lines (comments removed, line numbers kept) whose label matches. */
+function specFields(specText: string, label: RegExp): SpecField[] {
+  const text = specText.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, ' '));
+  const out: SpecField[] = [];
+  text.split('\n').forEach((line, i) => {
+    const m = line.match(FIELD_LINE);
+    if (m && label.test(m[1])) out.push({ label: m[1].trim(), value: plain(m[2] ?? ''), line: i + 1 });
+  });
+  return out;
+}
+
+const answered = (value: string) => value.length >= 3 && !NOT_AN_ANSWER.test(value) && !SAYS_NONE.test(value);
+
+/**
+ * What the spec says about telling users, from its transparency answer ("User disclosure",
+ * "How users know AI is involved"). `claimed` is true when the answer says a notice exists:
+ * not empty, not a placeholder or NEEDS HUMAN INPUT, and not "none".
+ */
+export function specDisclosure(specText: string): (SpecField & { claimed: boolean }) | null {
+  const field = specFields(specText, DISCLOSURE_LABEL).find((f) => !ELSEWHERE_LABEL.test(f.label));
+  return field ? { ...field, claimed: answered(field.value) } : null;
+}
+
+/**
+ * The spec's declaration that the notice is shown outside this repository:
+ * `- **Notice outside this repo**: Intercom > Messenger > greeting`. Null when absent or unanswered.
+ */
+export function specNoticeElsewhere(specText: string): SpecField | null {
+  return specFields(specText, ELSEWHERE_LABEL).find((f) => answered(f.value)) ?? null;
+}

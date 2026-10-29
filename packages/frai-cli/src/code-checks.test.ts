@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { collectUiText, findNoticeInCode, locateQuote, looksLikeUiText, unmentionedInSpec } from './code-checks.js';
+import { collectUiText, findNoticeInCode, locateQuote, looksLikeUiText, specDisclosure, specNoticeElsewhere, unmentionedInSpec } from './code-checks.js';
 
 function project(files: Record<string, string>): string {
   const root = mkdtempSync(path.join(tmpdir(), 'frai-cc-'));
@@ -154,5 +154,39 @@ describe('unmentionedInSpec: providers called over plain HTTP', () => {
     expect(unmentionedInSpec(['Google Gemini API', 'Google Vertex AI'], 'Nothing.')).toEqual(['Google Gemini']);
     expect(unmentionedInSpec(['xAI API', 'Amazon Bedrock', 'DeepSeek API'], 'Grok answers; Claude on AWS.')).toEqual(['DeepSeek']);
     expect(unmentionedInSpec(['@ai-sdk/xai'], 'Built with the Vercel AI SDK.')).toEqual([]);
+  });
+});
+
+describe('specDisclosure: what the spec says users are told', () => {
+  it('reads the gate field the drafter writes, and the template field', () => {
+    const drafted = '### 7. Transparency\n\n- **User disclosure**: "AI assistant" label in the chat header\n- **Incident owner**: Dana';
+    expect(specDisclosure(drafted)).toMatchObject({ label: 'User disclosure', line: 3, claimed: true, value: '"AI assistant" label in the chat header' });
+    const template = '- **How users know AI is involved**: a banner above the chat says it is an AI assistant';
+    expect(specDisclosure(template)).toMatchObject({ label: 'How users know AI is involved', claimed: true });
+  });
+
+  it('is not a claim when the answer is empty, a placeholder or says there is none', () => {
+    for (const value of ['', 'TBD', 'NEEDS HUMAN INPUT: where is the notice?', 'none', 'None yet', 'n/a', 'not yet shown', 'no notice today']) {
+      expect(specDisclosure(`- **User disclosure**: ${value}`)?.claimed, value).toBe(false);
+    }
+    expect(specDisclosure('- **User disclosure:** **none exists.** This repo is a bare API.')?.claimed).toBe(false);
+  });
+
+  it('ignores the example answers in HTML comments, and specs with no such field', () => {
+    expect(specDisclosure('<!-- - **User disclosure**: "AI assistant" label -->\n- **User disclosure**:')?.claimed).toBe(false);
+    expect(specDisclosure('# Spec\n\nNo transparency answers yet.')).toBeNull();
+  });
+});
+
+describe('specNoticeElsewhere: a notice outside this repo, declared in the spec', () => {
+  it('reads the field and its line', () => {
+    const spec = '- **User disclosure**: greeting in the chat widget\n- **Notice outside this repo**: Intercom > Messenger > greeting';
+    expect(specNoticeElsewhere(spec)).toMatchObject({ value: 'Intercom > Messenger > greeting', line: 2 });
+    // The disclosure answer is still read from its own field, not this one.
+    expect(specDisclosure(spec)?.label).toBe('User disclosure');
+  });
+
+  it('is absent when the field is empty, a placeholder or "none"', () => {
+    for (const value of ['', 'TBD', 'none']) expect(specNoticeElsewhere(`- **Notice outside this repo**: ${value}`), value).toBeNull();
   });
 });
