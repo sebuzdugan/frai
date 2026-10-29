@@ -70,7 +70,7 @@ importers:
         specifier: ^16.5.0
         version: 16.6.1
       frai-core:
-        specifier: ^0.0.4
+        specifier: ^0.0.5
         version: link:../frai-core
       frai-gate:
         specifier: ^0.0.3
