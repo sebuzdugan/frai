@@ -1,0 +1,21 @@
+packages/frai-cli/dist/index.js
+  s_ba30fff77c85e6::t_fb513b8b54a246 601-606,609
+packages/frai-cli/src/index.ts
+  s_ba30fff77c85e6::t_7e444ab5be7c1c 710-715,718
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "dfda1744fb6fc0bab7c9ae8545ae81061656594e",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
