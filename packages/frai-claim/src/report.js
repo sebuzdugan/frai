@@ -322,7 +322,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     L.push('');
     // A verdict is only shown as a result when the whole file checks out; otherwise it is the file's word.
     const verdict = p ? (v.ok ? verdictStyled(p.verdict, st).replace(/ /g, '\u00a0') : `file\u00a0says\u00a0${P(p.verdict).replace(/ /g, '\u00a0')}`) : '';
-    if (p) para(2, `${st.bold(P(group))}  ${verdict}  "${P(p.claim ?? '')}"  ${st.dim(`${p.disclosed}\u00a0of\u00a0${p.total}\u00a0runs\u00a0disclosed`)}  ${tally}`, 4);
+    if (p) para(2, `${st.bold(P(group))}  ${verdict}  "${P(p.claim ?? '')}"  ${st.dim(`${P(p.disclosed)}\u00a0of\u00a0${P(p.total)}\u00a0runs\u00a0disclosed`)}  ${tally}`, 4);
     else L.push(`  ${st.bold(P(group))}  ${tally}`);
     for (const c of checks) L.push(...hanging(`    ${mark(c.ok)} `, `${P(c.text)}${c.detail ? `  ${st.dim(`(${P(c.detail)})`)}` : ''}`, width, { minText: 20, fallbackIndent: 6 }));
   }
@@ -336,7 +336,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     );
   }
   if (v.engagement) para(2, `Prepared for ${P(v.engagement.prepared_for)}: ${P(v.engagement.client)}, build ${P(v.engagement.build)}; tester ${P(v.engagement.tester?.name ?? '?')}`);
-  if (v.review) para(2, `Reviewer: ${P(v.review.reviewer?.name ?? '?')} decided ${v.review.runs_to_review} failing runs before seeing the draft verdicts (agreed ${v.review.agreed}, disagreed ${v.review.disagreed})`);
+  if (v.review) para(2, `Reviewer: ${P(v.review.reviewer?.name ?? '?')} decided ${P(v.review.runs_to_review)} failing runs before seeing the draft verdicts (agreed ${P(v.review.agreed)}, disagreed ${P(v.review.disagreed)})`);
   if (v.previous) para(2, `Re-test of the signed file ${P(v.previous.file_sha256)} (issued ${P(v.previous.issued_at)})`);
   const packs = v.packs ?? [];
   const undisclosed = packs.filter((p) => p.disclosed === 0).map((p) => p.pack);
@@ -354,7 +354,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     para(2, `${st.bold(st.green('✓ File checks pass'))}${verdicts.length ? ` · ${verdicts.join(' · ')}` : ''}`, 4);
     let what;
     if (packs.length && undisclosed.length === packs.length) what = "The file is as signed and its counts add up, but no runs were disclosed: the verdicts are the signer's word (no run could be re-graded).";
-    else if (undisclosed.length) what = `The file is as signed. Verdicts follow from the disclosed runs under the rule, except ${undisclosed.join(', ')}: no runs disclosed there, so that verdict is the signer's word.`;
+    else if (undisclosed.length) what = `The file is as signed. Verdicts follow from the disclosed runs under the rule, except ${undisclosed.map(P).join(', ')}: no runs disclosed there, so that verdict is the signer's word.`;
     else what = 'The file is as signed, and its verdicts follow from its runs under its rule.';
     if (withheld > 0) what += ` ${withheld} ${withheld === 1 ? 'run' : 'runs'} withheld; verdicts can't be re-derived for those.`;
     para(4, what, 4);

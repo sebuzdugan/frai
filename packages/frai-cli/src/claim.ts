@@ -186,7 +186,7 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
     const { runs } = Claim.readSession(result.session_dir);
     console.log('');
     for (const l of Claim.report.formatResult(result, runs, { style: st, width: termWidth() })) console.log(l);
-    for (const n of result.notes.control_errors) console.log(row(st, 'Note', n));
+    for (const n of result.notes.control_errors) console.log(row(st, 'Note', Claim.printable(n)));
     console.log(row(st, 'Saved', `${relative(result.session_dir)}  ${st.dim('(every run, the rule and the result)')}`));
     console.log('');
     console.log(`Next: ${Claim.report.nextStepFor(result).replace('frai seal', st.bold('frai seal'))}`);
