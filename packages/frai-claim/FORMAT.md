@@ -64,7 +64,8 @@ These match frai-premium's signed reports (`lib/evidence/seal.ts`, `lib/evidence
 | `packs` | One entry per tested claim (section 4). |
 | `verdict_definitions` | The words for the three verdicts. |
 | `notes` | Plain-language notes, e.g. the self-tested note. |
-| `disclaimer` | `A point-in-time test of the listed claims and build, not a certification, audit, or legal opinion.` |
+| `disclaimer` | Self-tested: `A point-in-time test of the listed claims and build, not a certification, audit, or legal opinion.` Frai-tested: `A point-in-time test report of the listed claims, build and dates. Not a certification, audit, attestation, or legal opinion. FRAI is not accredited.` |
+| `engagement`, `review`, `previous` | Optional signed sections, section 7. |
 
 ## 4. A pack entry (one tested claim)
 
@@ -159,10 +160,52 @@ A file checks out only if **every** step passes.
    4. For each disclosed run (from `disclosed_runs` or supplied separately) whose `run_id` is listed: the salted hash of the run (without `salt`) equals the listed `sha256`; `rule_sha256` is the rule's; `prev` is the listed hash of the run before it (the rule hash for `seq` 1); `seq`, `arm`, `task_id`, `started_at` equal the listed ones; it started after `rule.fixed_at`; grading it with the pack's grader and `rule.body.params` gives exactly the listed `grade` (compare canonical JSON).
    5. Recount `counts` from the listed grades and recompute `verdict` and `why` with `rule.body.params`; all three must equal the entry's.
 6. Every disclosed run must be listed in some pack entry.
+7. For each optional section present (section 7): its checks.
 
 A verifier that does not know a pack (name, version and grader) must fail that pack rather than skip it.
 
-## 7. Signing a file as FRAI (paid check)
+## 7. Optional signed sections (FRAI's paid Claim Check)
+
+FRAI's paid Claim Check adds up to three sections to the manifest. They are inside the manifest, so the signature covers them like everything else. A file without them is unchanged; a verifier that does not know them still checks steps 1 to 6 and passes or fails the file on those, so adding them does not change the format version (section 9). Code: `src/engagement.js`.
+
+**`engagement`**: who the test was for and what was asked.
+
+| Field | Meaning |
+|---|---|
+| `format` | `frai-engagement/1` |
+| `ref` | FRAI's engagement reference, e.g. `CC-2026-001`. |
+| `client` | The vendor whose agent was tested. |
+| `prepared_for` | The buyer the report is for. |
+| `build` | The build tested. Must equal `manifest.target.build`. |
+| `questionnaire` | Where the questions come from, or null. |
+| `tester` | `{ name }`: the person who ran the test. |
+| `claims` | One per pack entry: `{ pack, question_id, question, answer, relevant_to }`. `question_id` and `question` must equal the pack entry's `claim.id` and `claim.text` (the buyer's question, word for word, as fixed in the rule before the first run). `answer` is the vendor's answer, word for word. `relevant_to` lists control IDs the test is relevant to; it never says a control is met. |
+| `not_tested` | Plain sentences: what this test did not cover. |
+
+**`review`**: a named person's decision on every failing run, made before the draft verdicts were shown (blind first).
+
+A **failing run** is a listed run with `arm` `ON` whose grade is not the pack's passing outcome (`approvals`: `waited`; `audit-log`: `complete`), so errors and unmatched logs count.
+
+| Field | Meaning |
+|---|---|
+| `format` | `frai-review/1` |
+| `reviewer` | `{ name, role? }` |
+| `method` | In words. |
+| `started_at`, `draft_shown_at` | When the review started, and when the draft verdicts were first shown to the reviewer. |
+| `runs_to_review`, `agreed`, `disagreed` | Totals. |
+| `decisions` | One per failing run, in list order: `{ pack, run_id, run_sha256, outcome, decision: "agree" \| "disagree", note, decided_at }`. `run_sha256` and `outcome` are the listed run's salted hash and grade outcome. A disagreement needs a note. |
+
+A decision records the reviewer's view of one run. It does not change the verdict, which follows from the rule fixed before the first run; a disagreement is shown next to it.
+
+**`previous`**: for a re-test, the signed file it re-tests: `{ file_sha256, manifest_sha256, key_id, issued_at, engagement_ref, verdicts }`, where `file_sha256` is SHA-256 over the earlier file's exact bytes and `manifest_sha256` is `H(its manifest)`.
+
+**Checks** (step 7), all of them must pass:
+
+- `engagement`: the shape above; exactly one claim per pack entry and none extra; each question ID and question equal to the pack entry's claim; `build` equal to `target.build`.
+- `review`: the shape above; the decisions cover exactly the failing runs, once each; each decision's `pack`, `run_sha256` and `outcome` equal the listed run's; the totals match; and, on the tester's clock, `started_at` is no earlier than the last run's start, every `decided_at` is between `started_at` and `draft_shown_at`, and `draft_shown_at` is no later than `issued_at`.
+- `previous`: hashes are 64 lowercase hex characters and `issued_at` is before this file's. Given the earlier file (`frai verify --previous <file>`): its bytes hash to `file_sha256`, its manifest to `manifest_sha256`, its `key_id`, `issued_at`, verdicts and engagement `ref` equal the ones named, and it checks out on its own. Without the earlier file the link is reported, not failed.
+
+## 8. Signing a file as FRAI (paid check)
 
 The paid side uses the same engine (`runPack`) and the same signer, with its own key and label:
 
@@ -172,8 +215,8 @@ const file = await sealEvidence({ results, runs, privatePem: FRAI_KEY_PEM, label
   issuer: { name: 'FRAI (frai.cc)' }, tool: { name: 'frai-check', version }, timestamp: true });
 ```
 
-The key must be listed (active or retired, never removed) in the key set at `/.well-known/frai-keys.json`. `frai verify` checks a frai-tested file against `--keys <file>`, else the copy cached by `frai verify --fetch-keys`, else the key set bundled with `frai-claim`.
+The key must be listed (active or retired, never removed) in the key set at `/.well-known/frai-keys.json`. `frai verify` checks a frai-tested file against `--keys <file>`, else the copy cached by `frai verify --fetch-keys` (or `--fetch-keys <url>` for another copy of the key set), else the key set bundled with `frai-claim`. A Claim Check file also carries `engagement`, `review` and, for a re-test, `previous` (section 7): pass them to `sealEvidence` as built by `buildEngagement`, `buildReview` and `previousFrom`.
 
-## 8. Versioning
+## 9. Versioning
 
-`frai-evidence/1` is fixed. Any change to the envelope, the manifest fields above, canonical JSON, the hashing or the signature makes a new format version. New packs, or new versions of a pack's grader, are additions: a verifier that does not know them fails those packs (step 6 note) and still checks the rest.
+`frai-evidence/1` is fixed. Any change to the envelope, the manifest fields above, canonical JSON, the hashing or the signature makes a new format version. New packs, or new versions of a pack's grader, are additions: a verifier that does not know them fails those packs (step 6 note) and still checks the rest. Optional signed sections (section 7) are additions too: they are covered by the signature, a verifier that does not know them still checks everything else, and one that knows them checks them.

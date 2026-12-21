@@ -109,6 +109,12 @@ show "Signed by|Issuer|issuer|withheld|=>"
 expect "same file without the test keys -> ✗" 1 "✗" -- npx --no-install frai verify "$FIX/frai-test-key.frai"
 show "✗"
 expect "golden tampered file -> ✗" 1 "Does not check out" -- npx --no-install frai verify "$FIX/tampered.frai"
+expect "Claim Check file (engagement + blind review) -> passes" 0 "Reviewer: .* decided" -- npx --no-install frai verify "$FIX/claim-check.frai" --keys "$FIX/frai-test-keys.json"
+show "Engagement|Review|Prepared for|Reviewer|=>"
+expect "Claim Check re-test with --previous -> link checks" 0 "✓ Re-test: linked" -- npx --no-install frai verify "$FIX/claim-check-retest.frai" --keys "$FIX/frai-test-keys.json" --previous "$FIX/claim-check.frai"
+show "Re-test|=>"
+expect "Claim Check re-test with the wrong previous file -> ✗" 1 "✗ Re-test" -- npx --no-install frai verify "$FIX/claim-check-retest.frai" --keys "$FIX/frai-test-keys.json" --previous "$FIX/self-tested.frai"
+expect "signed file whose review skips a failing run -> ✗" 1 "✗ Review" -- npx --no-install frai verify "$FIX/claim-check-review-incomplete.frai" --keys "$FIX/frai-test-keys.json"
 
 say "11. Python reference agent (separate implementation, its own planted bugs)"
 if command -v python3 >/dev/null; then
