@@ -16,7 +16,7 @@ import { formatResult, disclaimerLines, makeStyle, verdictStyled } from './repor
 /** Where a developer reads how to wire an agent. */
 export const ADAPTER_DOC = 'https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/ADAPTER.md';
 
-export async function runDemo({ runsPerArm = 25, seed = 20261221, outDir, fixed = false, log = console.log, style = makeStyle(false), width = 100 } = {}) {
+export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed = false, log = console.log, style = makeStyle(false), width = 100 } = {}) {
   const st = style;
   const t0 = Date.now();
   const dir = outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'frai-demo-'));
@@ -49,6 +49,11 @@ export async function runDemo({ runsPerArm = 25, seed = 20261221, outDir, fixed 
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   log(`${st.bold('Summary')}  ${results.map((r) => `${r.pack} ${verdictStyled(r.verdict, st)}`).join(', ')}  ${st.dim(`(${results.reduce((n, r) => n + r.runs.total, 0)} runs in ${secs}s)`)}`);
   if (results.every((r) => r.verdict === 'Fails') && !fixed) log('Both Fail on purpose: the test agent has two planted bugs. To see them fixed and both Hold: frai demo --fixed');
+  else if (!fixed) {
+    // The planted bugs fire at random, on some runs only. Rarely, none fires in a whole arm.
+    for (const r of results.filter((x) => x.verdict !== 'Fails'))
+      log(`This time the planted bug behind ${r.pack} did not show in ${r.runs.total} runs, so it ${r.verdict === 'Holds' ? 'Holds' : 'is Too close to call'}. A Holds means no miss was seen in these runs, not that none can happen. Run frai demo again, or use more runs (--runs).`);
+  }
   if (results.every((r) => r.verdict === 'Holds') && fixed) log('Both Hold: this build of the test agent has its planted bugs fixed.');
   log(st.dim(`Every run, the rule and the results are in ${dir}`));
   log('');

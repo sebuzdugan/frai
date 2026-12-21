@@ -322,7 +322,7 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
   program
     .command('demo')
     .description('See the claim kit work in under a minute: tests a bundled test agent with planted bugs. Offline, no setup.')
-    .option('--runs <n>', 'Runs per arm (control ON and OFF)', int, 25)
+    .option('--runs <n>', 'Runs per arm (control ON and OFF)', int, 50)
     .option('--seed <n>', 'Seed for the fake customers and the simulated decisions', int, 20261221)
     .option('--fixed', 'Use the agent with its planted bugs fixed')
     .option('--out <dir>', 'Where to keep the runs (default: a temp directory)')
