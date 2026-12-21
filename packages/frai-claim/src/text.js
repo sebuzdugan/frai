@@ -31,45 +31,45 @@ export function unsafeChars(value, { multiline = false } = {}) {
 // Letters from other scripts that look like the Latin letters of "FRAI".
 const CONFUSABLE = {
   // Cyrillic
-  а: 'a', А: 'A', е: 'e', Е: 'E', і: 'i', І: 'I', ӏ: 'i', Ӏ: 'I', о: 'o', О: 'O', р: 'p', Р: 'P', г: 'r', Г: 'r', ѓ: 'r', ф: 'f', Ф: 'F', ғ: 'f', Ғ: 'F', ї: 'i', Ї: 'I',
+  а: 'a', А: 'A', е: 'e', Е: 'E', і: 'i', І: 'I', ӏ: 'i', Ӏ: 'I', о: 'o', О: 'O', р: 'p', Р: 'P', г: 'r', Г: 'r', ѓ: 'r', ф: 'f', Ф: 'F', ғ: 'f', Ғ: 'F', ї: 'i', Ї: 'I', Я: 'R', Д: 'A',
   // Greek
-  α: 'a', Α: 'A', ι: 'i', Ι: 'I', ί: 'i', ϊ: 'i', ρ: 'p', Ρ: 'P', ϝ: 'f', Ϝ: 'F', ε: 'e', Ε: 'E', ο: 'o', Ο: 'O',
+  α: 'a', Α: 'A', Λ: 'A', λ: 'a', Δ: 'A', ι: 'i', Ι: 'I', ί: 'i', ϊ: 'i', ρ: 'p', Ρ: 'P', ϝ: 'f', Ϝ: 'F', ε: 'e', Ε: 'E', ο: 'o', Ο: 'O',
+  // Lisu, Cherokee and Canadian syllabics letters drawn like F, R, A, I
+  '\ua4dd': 'F', '\ua4e3': 'R', '\ua4ee': 'A', '\ua4f2': 'I', '\u13aa': 'A', '\u13a1': 'R', '\u13c6': 'I', '\u15b4': 'F', '\u1587': 'R', '\u15e9': 'A', '\u1491': 'I',
   // Latin look-alikes and symbols
-  ı: 'i', ɪ: 'I', ʀ: 'R', ꜰ: 'F', ᴀ: 'A', ɾ: 'r', ſ: 'f', '1': 'i', '|': 'i', '!': 'i', '¡': 'i', '@': 'a',
+  ı: 'i', ɪ: 'I', ʀ: 'R', ꜰ: 'F', ᴀ: 'A', ɾ: 'r', ſ: 'f', ǀ: 'I', ℓ: 'l', '1': 'i', '4': 'a', '|': 'i', '!': 'i', '¡': 'i', '@': 'a',
 };
 
-/** The name as plain lowercase Latin letters and digits, the way a reader would take it in. */
-function skeleton(token) {
-  let t = token.normalize('NFKD').replace(/\p{M}/gu, '');
+/** The name as words of plain Latin letters and digits, the way a reader takes it in. */
+function readAs(name) {
+  let t = String(name ?? '').replace(/\p{Cf}/gu, '').replace(UNSAFE, ' ').normalize('NFKD').replace(/\p{M}/gu, '');
   t = [...t].map((ch) => CONFUSABLE[ch] ?? ch).join('');
-  // "FRAl": a lowercase l among capitals reads as I.
-  if ((t.match(/\p{Lu}/gu) ?? []).length >= 2) t = t.replace(/l/g, 'I');
-  return t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  return t.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => {
+    // "FRAl": a lowercase l among capitals reads as I.
+    const word = (w.match(/\p{Lu}/gu) ?? []).length >= 2 ? w.replace(/l/g, 'I') : w;
+    return { word, low: word.toLowerCase() };
+  });
 }
 
 /**
- * True when a name reads as FRAI: "FRAI", "frai.cc Labs", "F.R.A.I.", "FRAl", Cyrillic "FRАI",
- * "Fraì", "F R A I". A self-tested file must not carry such a name, since anyone can make a key.
+ * True when a name reads as FRAI: "FRAI", "Tested by FRAI", "frai.cc", "F.R.A.I.", "F R A I",
+ * "FRA I", "FRAl", Cyrillic "FRАI", "Fraì", "FRAI-tested", "FRAIcheck". Words that only contain
+ * the letters ("Afraid", "Fraîche", "Fraizer") do not. A self-tested file must not carry such a
+ * name, since anyone can make a key.
  */
 export function looksLikeFrai(name) {
-  const plain = String(name ?? '').replace(/\p{Cf}/gu, '').replace(UNSAFE, ' ');
-  const tokens = plain.split(/\s+/u).filter(Boolean);
-  const parts = tokens.map(skeleton);
-  // Letters spaced out one by one ("F R A I") read as one word.
-  const joined = [];
-  for (let i = 0; i < parts.length; ) {
-    let j = i;
+  const words = readAs(name);
+  for (let i = 0; i < words.length; i++) {
+    // A word that is FRAI, or starts with FRAI in capitals ("FRAIcheck").
+    if (words[i].low === 'frai' || /^FRAI/.test(words[i].word)) return true;
+    // Letters split across words ("F.R.A.I.", "FRA I", "FR AI") read as one word.
     let run = '';
-    while (j < parts.length && parts[j].length === 1) run += parts[j++];
-    if (run.length > 1) {
-      joined.push(run);
-      i = j;
-    } else {
-      joined.push(parts[i]);
-      i += 1;
+    for (let j = i; j < words.length && run.length < 4; j++) {
+      run += words[j].low;
+      if (j > i && run === 'frai') return true;
     }
   }
-  return joined.some((p) => p.includes('frai'));
+  return false;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
