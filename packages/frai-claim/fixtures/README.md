@@ -13,7 +13,7 @@ For anyone writing a second verifier (for example the paid side at frai.cc). Mad
 | `claim-check-review-incomplete.frai` | Signed correctly with the test key, but the review leaves out one failing run. | Does not check out: only the Review check fails. |
 | `expected.json` | File hashes, key IDs, verdicts and the expected outcome for each file. | |
 
-The golden files carry no `_readme` note (FORMAT.md section 2): it is optional, not signed, and a verifier must ignore it. `test/fixtures.test.js` checks that adding one changes no check.
+The golden files carry no `_readme` note (FORMAT.md section 2): it is optional, not signed, and never changes a check (frai verify only warns when it differs from the expected note). `test/fixtures.test.js` checks that adding one changes no check.
 
 Re-check them with the CLI:
 

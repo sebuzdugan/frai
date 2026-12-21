@@ -90,6 +90,22 @@ export const FORMAT_DOC = 'https://github.com/sebuzdugan/frai/blob/main/packages
  * The note at the top of a signed file, for someone who opens it in an editor. It sits outside the
  * manifest, so it is not signed and changes nothing that is: verifiers ignore it (FORMAT.md section 2).
  */
+export const README_UNSIGNED = 'This note is not signed. frai verify warns when it differs from the manifest, and the manifest is the record.';
+
+/** True when `lines` is the note readmeLines would write for this file, under any file name. */
+export function readmeMatches(env, lines) {
+  if (!Array.isArray(lines) || !lines.every((l) => typeof l === 'string')) return false;
+  const { _readme, ...rest } = env;
+  const want = readmeLines(rest, { fileName: '\u0000' });
+  if (want.length !== lines.length) return false;
+  return want.every((w, i) => {
+    if (!w.includes('\u0000')) return w === lines[i];
+    // The re-check line names the file, which may have been renamed since.
+    const [before, after] = w.split('\u0000');
+    return lines[i].startsWith(before) && lines[i].endsWith(after) && /^\S+$/.test(lines[i].slice(before.length, lines[i].length - after.length));
+  });
+}
+
 export function readmeLines(env, { fileName = 'frai-evidence.frai' } = {}) {
   const m = env.manifest ?? {};
   const self = m.label === LABELS.self;
@@ -101,7 +117,7 @@ export function readmeLines(env, { fileName = 'frai-evidence.frai' } = {}) {
       ? `Self-tested: signed with the developer's own key ${m.key_id}, not by FRAI. FRAI did not run or review it.`
       : `Signed with FRAI key ${m.key_id}; check it against FRAI's published key set.`,
     `Re-check it offline (Node 18 or later): npx frai verify ${fileName}${self ? ` --expect-key ${m.key_id}` : ' --fetch-keys'}`,
-    'This note is not signed and verifiers ignore it. If it and the manifest differ, the manifest is the record.',
+    README_UNSIGNED,
     `Format: ${FORMAT_DOC}`,
     m.disclaimer ?? DISCLAIMER,
   ];

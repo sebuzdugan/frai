@@ -11,7 +11,7 @@
 import { canonicalJson, hashObject, saltedRunHash, sha256Hex } from './canonical.js';
 import { findKey, keyId, publicKeyFromRaw } from './keys.js';
 import { verifyDigest } from './sign.js';
-import { DISCLAIMER, EVIDENCE_FORMAT, LABELS, SELF_TESTED_NOTE } from './format.js';
+import { DISCLAIMER, EVIDENCE_FORMAT, LABELS, SELF_TESTED_NOTE, readmeMatches } from './format.js';
 import { PACKS } from './packs/index.js';
 import { verifyTimestamp } from './timestamp/verify.js';
 import { checkEngagement, checkPrevious, checkReview } from './engagement.js';
@@ -338,7 +338,8 @@ function checkSigner(env, m, manifestHash, ctx) {
 export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, expectKeyId, timestampOptions = {}, previousBytes }) {
   const checks = [];
   const add = (ok, text, detail) => checks.push({ ok, text, detail: detail ?? null });
-  const out = { ok: false, checks, fileSha256: sha256Hex(bytes ?? ''), issuer: null, label: null, packs: [] };
+  // Warnings do not fail the file: they point at text outside the signature that a reader may see first.
+  const out = { ok: false, checks, warnings: [], fileSha256: sha256Hex(bytes ?? ''), issuer: null, label: null, packs: [] };
 
   let env;
   try {
@@ -353,6 +354,10 @@ export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, 
     add(false, 'File is malformed', e.message);
   }
   out.ok = checks.length > 0 && checks.every((c) => c.ok !== false);
+  // The _readme note at the top is not signed: someone can edit it to say "Holds".
+  if (isObj(env) && '_readme' in env && isObj(env.manifest) && !readmeMatches(env, env._readme)) {
+    out.warnings.push('The _readme note at the top of the file is not signed and differs from the expected text. Ignore it: the manifest is the record, and the verdicts above come from it.');
+  }
   return out;
 }
 

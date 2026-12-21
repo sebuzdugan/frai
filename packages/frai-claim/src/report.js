@@ -333,6 +333,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
   // Runs left out of packs that disclose some (a pack that discloses none is said apart).
   const withheld = packs.filter((p) => p.disclosed > 0).reduce((n, p) => n + Math.max(0, count(p.total) - count(p.disclosed)), 0);
   const failedAll = v.checks.filter((c) => c.ok === false).length;
+  for (const w of v.warnings ?? []) para(2, st.yellow(`${st.bold('! Warning:')} ${P(w)}`), 4);
   if (!v.ok) {
     para(2, st.bold(st.red(`✗ Does not check out: ${failedAll} ${failedAll === 1 ? 'check fails' : 'checks fail'}. Do not rely on this file.`)));
   } else {

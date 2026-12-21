@@ -134,6 +134,9 @@ describe('the _readme note at the top of a signed file', () => {
   it('an edited note does not break the file', () => {
     const env = JSON.parse(read('self-tested.frai'));
     env._readme = ['Somebody changed this note.'];
-    expect(verifyEvidence({ bytes: Buffer.from(JSON.stringify(env)), fraiKeys: noKeys }).ok).toBe(true);
+    const v = verifyEvidence({ bytes: Buffer.from(JSON.stringify(env)), fraiKeys: noKeys });
+    expect(v.ok).toBe(true);
+    // ... but verify says the note differs from what frai seal writes.
+    expect(v.warnings).toHaveLength(1);
   });
 });

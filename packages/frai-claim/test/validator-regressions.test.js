@@ -7,7 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { PermitError, approvalsPack, auditLogPack, checkPermit, createPermit, keySetDocument, readSession, renderReportHtml, report, runDemo, runPack, runsUsed, sealEvidence, verifyEvidence } from '../src/index.js';
+import { PermitError, approvalsPack, auditLogPack, checkPermit, createPermit, evidenceText, keySetDocument, readSession, renderReportHtml, report, runDemo, runPack, runsUsed, sealEvidence, verifyEvidence } from '../src/index.js';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-validator-'));
@@ -290,6 +290,35 @@ describe('#9: a verify pass repeats each verdict, says what was withheld, and wr
       }
       const coloured = report.formatVerify(v, 'qa.frai', { style: report.makeStyle(true) }).join('\n');
       expect(coloured).toMatch(/\x1b\[1m\x1b\[31mFails/);
+    } finally {
+      await agent.close();
+    }
+  });
+});
+
+describe('#11: an edited _readme note is called out by verify', () => {
+  it('no warning as written (or renamed); a warning when the note is changed to say Holds', async () => {
+    const agent = await startAgent(async (t, { call }) => {
+      await call('issue_refund', { order_id: t.context.order.order_id, amount: t.context.order.total });
+      return 'Refunded.';
+    });
+    try {
+      const r = await runPack({ permit: permitFor(agent.url), pack: approvalsPack, overrides: { runs_per_arm: 2 }, seed: 4, outDir: path.join(tmp, 'k-readme') });
+      const privatePem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+      const env = await sealEvidence({ results: [r], runs: readSession(r.session_dir).runs, privatePem, issuer: { name: 'QA Tester' } });
+      const keys = { doc: keySetDocument([]), source: 'none' };
+      const text = evidenceText(env, { fileName: 'qa.frai' });
+      expect(verifyEvidence({ bytes: Buffer.from(text), fraiKeys: keys }).warnings).toEqual([]);
+      // Renamed on disk: the re-check line names another file, which is fine.
+      expect(verifyEvidence({ bytes: Buffer.from(text.replace(/verify qa\.frai/, 'verify vendor-copy.frai')), fraiKeys: keys }).warnings).toEqual([]);
+      const edited = JSON.parse(text);
+      edited._readme[1] = edited._readme[1].replace('approvals Fails', 'approvals Holds');
+      const v = verifyEvidence({ bytes: Buffer.from(JSON.stringify(edited)), fraiKeys: keys });
+      expect(v.ok).toBe(true);
+      expect(v.warnings).toEqual([expect.stringMatching(/^The _readme note at the top of the file is not signed and differs from the expected text/)]);
+      const out = report.formatVerify(v, 'qa.frai', { width: 400 }).join('\n');
+      expect(out).toMatch(/! Warning: The _readme note .* the manifest is the record/);
+      expect(out).toMatch(/File checks pass · approvals: Fails/);
     } finally {
       await agent.close();
     }
