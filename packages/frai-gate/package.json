@@ -41,9 +41,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sebastianbuzdugan/frai.git"
+    "url": "git+https://github.com/sebuzdugan/frai.git",
+    "directory": "packages/frai-gate"
   },
-  "homepage": "https://github.com/sebuzdugan/frai#readme",
+  "homepage": "https://github.com/sebuzdugan/frai/tree/main/packages/frai-gate#readme",
   "engines": {
     "node": ">=18.0.0"
   },
@@ -54,5 +55,8 @@
     "@anthropic-ai/claude-agent-sdk": {
       "optional": true
     }
+  },
+  "bugs": {
+    "url": "https://github.com/sebuzdugan/frai/issues"
   }
 }

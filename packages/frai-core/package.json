@@ -31,7 +31,14 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sebastianbuzdugan/frai.git"
+    "url": "git+https://github.com/sebuzdugan/frai.git",
+    "directory": "packages/frai-core"
   },
-  "homepage": "https://github.com/sebastianbuzdugan/frai#readme"
+  "homepage": "https://github.com/sebuzdugan/frai/tree/main/packages/frai-core#readme",
+  "bugs": {
+    "url": "https://github.com/sebuzdugan/frai/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
 }
