@@ -23,6 +23,12 @@ const num = (v) => {
 };
 const collect = (v, prev = []) => prev.concat(v.split(',').map((s) => s.trim()).filter(Boolean));
 function printRefusal(e) {
+    if (e && e.name === 'PermitError' && e.stage === 'during') {
+        console.error('frai test stopped part way. The runs so far are kept, but nothing was graded.');
+        for (const r of e.reasons)
+            console.error(`  ✗ ${r}`);
+        return 2;
+    }
     if (e && e.name === 'PermitError') {
         console.error('frai test refused to run. Nothing was sent to the agent.');
         for (const r of e.reasons)
@@ -216,10 +222,16 @@ async function runSeal(options, cliVersion) {
     return 0;
 }
 async function runVerify(file, options) {
-    if (!fs.existsSync(file)) {
-        console.error(`No file at ${file}`);
+    // With --json the output is always one JSON object, even when the file or a flag is unusable.
+    const fail = (why) => {
+        if (options.json)
+            console.log(JSON.stringify({ ok: false, error: why, checks: [{ ok: false, text: 'File is malformed', detail: why }], fileSha256: null, issuer: null, label: null, packs: [] }, null, 2));
+        else
+            console.error(why);
         return 1;
-    }
+    };
+    if (!fs.existsSync(file))
+        return fail(`No file at ${file}`);
     let fraiKeys;
     try {
         if (options.fetchKeys) {
@@ -227,7 +239,8 @@ async function runVerify(file, options) {
                 fraiKeys = await Claim.fetchFraiKeySet(typeof options.fetchKeys === 'string' ? options.fetchKeys : undefined);
             }
             catch (e) {
-                console.error(`Could not fetch FRAI's key set (${e.message}); using the offline copy.`);
+                if (!options.json)
+                    console.error(`Could not fetch FRAI's key set (${e.message}); using the offline copy.`);
                 fraiKeys = Claim.loadFraiKeySet();
             }
         }
@@ -235,24 +248,41 @@ async function runVerify(file, options) {
             fraiKeys = Claim.loadFraiKeySet(options.keys);
     }
     catch (e) {
-        console.error(`Could not read the key set: ${e.message}`);
-        return 1;
+        return fail(`Could not read the key set: ${e.message}`);
     }
     const problems = Claim.keySetProblems(fraiKeys.doc);
-    if (problems.length) {
-        console.error(`The key set ${fraiKeys.source} is not usable: ${problems.join('; ')}`);
-        return 1;
-    }
+    if (problems.length)
+        return fail(`The key set ${fraiKeys.source} is not usable: ${problems.join('; ')}`);
     let extraRuns = [];
     if (options.runs) {
-        extraRuns = fs.readFileSync(options.runs, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+        try {
+            extraRuns = fs
+                .readFileSync(options.runs, 'utf8')
+                .split('\n')
+                .filter((l) => l.trim())
+                .map((l, i) => {
+                try {
+                    return Claim.parseStrictJson(l);
+                }
+                catch (e) {
+                    throw new Error(`line ${i + 1}: ${e.message}`);
+                }
+            });
+        }
+        catch (e) {
+            return fail(`Could not read the runs in ${options.runs}: ${e.message}`);
+        }
     }
-    if (options.previous && !fs.existsSync(options.previous)) {
-        console.error(`No file at ${options.previous}`);
-        return 1;
+    if (options.previous && !fs.existsSync(options.previous))
+        return fail(`No file at ${options.previous}`);
+    let v;
+    try {
+        const previousBytes = options.previous ? fs.readFileSync(options.previous) : undefined;
+        v = Claim.verifyEvidence({ bytes: fs.readFileSync(file), fraiKeys, extraRuns, expectSha256: options.expectSha256, expectKeyId: options.expectKey, previousBytes });
     }
-    const previousBytes = options.previous ? fs.readFileSync(options.previous) : undefined;
-    const v = Claim.verifyEvidence({ bytes: fs.readFileSync(file), fraiKeys, extraRuns, expectSha256: options.expectSha256, expectKeyId: options.expectKey, previousBytes });
+    catch (e) {
+        return fail(`Could not re-check ${file}: ${e.message}`);
+    }
     if (options.json)
         console.log(JSON.stringify(v, null, 2));
     else

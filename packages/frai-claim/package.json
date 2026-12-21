@@ -1,6 +1,6 @@
 {
   "name": "frai-claim",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "FRAI claim kit: test an AI agent's exact Yes answers with the control ON and OFF, sign the result, and let anyone re-check it offline.",
   "type": "module",
   "main": "src/index.js",
