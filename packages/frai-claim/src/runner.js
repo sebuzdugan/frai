@@ -166,7 +166,11 @@ export async function runPack({
       publicUrl: proxyOpts.publicUrl,
     });
   } catch (e) {
-    closeBudget();
+    try {
+      closeBudget();
+    } catch {
+      // the proxy error is the one to report
+    }
     throw e;
   }
   const journal = path.join(dir, 'runs.jsonl');
@@ -256,7 +260,12 @@ export async function runPack({
       }
     }
   } finally {
-    closeBudget();
+    // The control goes back on and the proxy closes even if the budget file cannot be updated.
+    try {
+      closeBudget();
+    } catch (e) {
+      controlErrors.push(`could not close this test's run budget entry: ${e.message}`);
+    }
     try {
       await adapter.setControl(pack.control, 'on');
     } catch (e) {

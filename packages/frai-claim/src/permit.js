@@ -293,32 +293,76 @@ function readUsage(dir) {
   return { format: USAGE_FORMAT, permits: {} };
 }
 
-/** Runs fn(usage) with the usage file locked, then writes it back atomically (temp file + rename). */
-function withUsage(dir, fn, { waitMs = 15000, staleMs = 60000 } = {}) {
-  fs.mkdirSync(dir, { recursive: true });
+/** True when the process that wrote a lock is gone (same machine: the usage file is per user). */
+const lockOwnerGone = (text) => {
+  const pid = Number(String(text).split(':')[0]);
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (e) {
+    return e.code === 'ESRCH';
+  }
+};
+const readText = (f) => {
+  try {
+    return fs.readFileSync(f, 'utf8');
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Runs fn(usage) with the usage file locked, then writes it back atomically (temp file + rename).
+ * The lock holds "<pid>:<token>". A lock whose process is gone, or older than staleMs, is broken;
+ * staleMs is shorter than waitMs, so a crashed test never makes the next one give up. A lock is
+ * only removed by the process that holds it.
+ */
+function withUsage(dir, fn, { waitMs = 30000, staleMs = 10000 } = {}) {
   const lock = `${usageFile(dir)}.lock`;
+  const token = `${process.pid}:${randomBytes(8).toString('hex')}`;
   const deadline = Date.now() + waitMs;
   let fd;
-  for (;;) {
-    try {
-      fd = fs.openSync(lock, 'wx');
-      break;
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    for (;;) {
       try {
-        if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) {
-          fs.rmSync(lock, { force: true });
+        fd = fs.openSync(lock, 'wx');
+        break;
+      } catch (e) {
+        if (e.code !== 'EEXIST') throw e;
+        const held = readText(lock);
+        let old = false;
+        try {
+          old = Date.now() - fs.statSync(lock).mtimeMs > staleMs;
+        } catch {
+          continue; // removed meanwhile: try again
+        }
+        if (held !== null && (old || lockOwnerGone(held))) {
+          // Move it aside first, then make sure it was that same stale lock: another test may
+          // have broken it and taken a fresh one in the meantime.
+          const aside = `${lock}.${token}.stale`;
+          try {
+            fs.renameSync(lock, aside);
+            if (readText(aside) === held) fs.rmSync(aside, { force: true });
+            else fs.renameSync(aside, lock);
+          } catch {
+            // someone else got there first
+          }
           continue;
         }
-      } catch {
-        continue;
+        if (Date.now() > deadline) throw new Error(`could not lock ${lock}: another frai test is updating the run budget (remove the file if no test is running)`);
+        sleepSync(20);
       }
-      if (Date.now() > deadline) throw new Error(`could not lock ${lock}: another frai test is updating the run budget (remove the file if no test is running)`);
-      sleepSync(20);
     }
+  } catch (e) {
+    if (['EACCES', 'EPERM', 'EROFS'].includes(e.code)) {
+      throw new PermitError([`the run budget is counted in ${dir}, and that folder cannot be written (${e.code})`], 'set FRAI_CONFIG_DIR to a folder you can write, then test again');
+    }
+    throw e;
   }
   try {
-    fs.writeSync(fd, String(process.pid));
+    fs.writeSync(fd, token);
     const usage = readUsage(dir);
     const out = fn(usage);
     const tmp = `${usageFile(dir)}.${process.pid}.${Date.now()}.tmp`;
@@ -327,7 +371,7 @@ function withUsage(dir, fn, { waitMs = 15000, staleMs = 60000 } = {}) {
     return out;
   } finally {
     fs.closeSync(fd);
-    fs.rmSync(lock, { force: true });
+    if (readText(lock) === token) fs.rmSync(lock, { force: true });
   }
 }
 

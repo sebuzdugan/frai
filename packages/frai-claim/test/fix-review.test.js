@@ -81,3 +81,52 @@ describe('#7 the _readme re-check line is one shell word', () => {
     expect(readmeMatches(env, lines)).toBe(false);
   });
 });
+
+describe('#8 the run budget lock survives a crash', () => {
+  const permit = createPermit({ agent_url: 'http://127.0.0.1:4998', sandbox: 'lock', owner: 'Ana', authorised: true, budget: 100 });
+  it('a lock left by a process that is gone is broken at once', () => {
+    const dir = path.join(tmp, 'lock-dead');
+    fs.mkdirSync(dir, { recursive: true });
+    // A pid that has exited: run a child and wait for it.
+    const dead = Number(execFileSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))']).toString());
+    fs.writeFileSync(path.join(dir, 'usage.json.lock'), `${dead}:abc`);
+    const t0 = Date.now();
+    reserveRuns(dir, permit, 4);
+    expect(Date.now() - t0).toBeLessThan(5000);
+    expect(runsUsed(dir, permit)).toBe(4);
+    expect(fs.existsSync(path.join(dir, 'usage.json.lock'))).toBe(false);
+  });
+  it('a live lock is waited for and never deleted by the waiter', async () => {
+    const dir = path.join(tmp, 'lock-live');
+    fs.mkdirSync(dir, { recursive: true });
+    const lock = path.join(dir, 'usage.json.lock');
+    // A live process holds the lock for 400 ms, then removes its own lock.
+    const holder = spawn(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(lock)}, process.pid + ':held'); setTimeout(() => require('fs').rmSync(${JSON.stringify(lock)}), 400)`]);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(fs.readFileSync(lock, 'utf8')).toMatch(/:held$/);
+    const t0 = Date.now();
+    reserveRuns(dir, permit, 2);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(150);
+    expect(runsUsed(dir, permit)).toBe(2);
+    await new Promise((r) => holder.on('exit', r));
+  });
+  it('a folder that cannot be written is a refusal with a next step, not a raw error', () => {
+    if (process.getuid?.() === 0) return; // root can write anywhere
+    const dir = path.join(tmp, 'readonly');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.chmodSync(dir, 0o500);
+    try {
+      let err;
+      try {
+        reserveRuns(dir, permit, 2);
+      } catch (e) {
+        err = e;
+      }
+      expect(err?.name).toBe('PermitError');
+      expect(err.reasons[0]).toMatch(/cannot be written \(EACCES\)/);
+      expect(err.next).toMatch(/FRAI_CONFIG_DIR/);
+    } finally {
+      fs.chmodSync(dir, 0o700);
+    }
+  });
+});
