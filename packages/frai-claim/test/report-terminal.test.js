@@ -39,6 +39,8 @@ describe('frai verify output', () => {
     // A pass names each verdict on the same line, so it cannot be read as "Holds".
     expect(last).toBe('  ✓ File checks pass · approvals: Fails · audit-log: Fails');
     expect(lines.at(-1)).toContain('not a certification, audit, or legal opinion');
+    // No-break spaces steer wrapping only; none reach the terminal.
+    expect(lines.join('\n')).not.toContain('\u00a0');
   });
   it('a tampered file: the pack shows what the file says, the failing group is counted, and the end says do not rely on it', () => {
     const v = verifyEvidence({ bytes: read('tampered.frai'), fraiKeys: noKeys });

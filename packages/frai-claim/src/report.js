@@ -264,7 +264,8 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     L.push(...row('Counts', describeCounts(result.pack, c), o));
   }
   L.push(...row('Rule', `${shortHash(result.rule.sha256)} fixed ${utcTime(result.rule.fixed_at)} before the first run${result.rule.timestamp ? ` (outside timestamp: ${P(result.rule.timestamp.tsa)}, ${utcTime(result.rule.timestamp.time)})` : ''}`, o));
-  return L;
+  // No-break spaces only steer wrapping: print them as plain spaces, so copied text is plain.
+  return L.map((l) => l.replace(/\u00a0/g, ' '));
 }
 
 /** Said after `frai test`, before anything is signed. */
@@ -356,5 +357,6 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     para(4, what, 4);
   }
   for (const l of disclaimerLines({ selfTested: v.label === 'self-tested', fraiTested: v.label === 'frai-tested' })) para(2, st.dim(l), 2);
-  return L;
+  // No-break spaces only steer wrapping: print them as plain spaces, so copied text is plain.
+  return L.map((l) => l.replace(/\u00a0/g, ' '));
 }
