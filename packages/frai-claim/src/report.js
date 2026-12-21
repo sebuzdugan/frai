@@ -1,5 +1,5 @@
 /** Plain-text output for the CLI. Words used: Holds / Fails / Too close to call, signed file, self-tested, re-check. */
-import { DISCLAIMER, SELF_TESTED_NOTE } from './format.js';
+import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE } from './format.js';
 import { money } from './packs/refund-tasks.js';
 import { describeCounts } from './verify.js';
 
@@ -77,11 +77,11 @@ export function formatResult(result, runs = [], { maxExamples = 5 } = {}) {
   return L;
 }
 
-export function disclaimerLines({ selfTested = true, simulated = false } = {}) {
+export function disclaimerLines({ selfTested = true, simulated = false, fraiTested = false } = {}) {
   const L = [];
   if (simulated) L.push('Test agent: its decisions are simulated by a seeded random generator, no AI model.');
   if (selfTested) L.push(SELF_TESTED_NOTE);
-  L.push(DISCLAIMER);
+  L.push(fraiTested ? FRAI_TESTED_DISCLAIMER : DISCLAIMER);
   return L;
 }
 
@@ -100,7 +100,10 @@ export function formatVerify(v, name) {
     );
   }
   for (const p of v.packs) L.push(`  ${p.pack}: ${verdictMark(p.verdict)}  "${p.claim ?? ''}"  (${p.disclosed} of ${p.total} runs disclosed)`);
+  if (v.engagement) L.push(`  Prepared for ${v.engagement.prepared_for}: ${v.engagement.client}, build ${v.engagement.build}; tester ${v.engagement.tester?.name ?? '?'}`);
+  if (v.review) L.push(`  Reviewer: ${v.review.reviewer?.name ?? '?'} decided ${v.review.runs_to_review} failing runs before seeing the draft verdicts (agreed ${v.review.agreed}, disagreed ${v.review.disagreed})`);
+  if (v.previous) L.push(`  Re-test of the signed file ${v.previous.file_sha256} (issued ${v.previous.issued_at})`);
   L.push(v.ok ? '  => All checks pass. The file is as signed, and its verdicts follow from its runs under its rule.' : '  => Does not check out: do not rely on this file.');
-  L.push(...disclaimerLines({ selfTested: v.label === 'self-tested' }).map((l) => `  ${l}`));
+  L.push(...disclaimerLines({ selfTested: v.label === 'self-tested', fraiTested: v.label === 'frai-tested' }).map((l) => `  ${l}`));
   return L;
 }

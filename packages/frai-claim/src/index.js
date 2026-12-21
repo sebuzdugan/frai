@@ -25,7 +25,8 @@ export {
   fetchFraiKeySet,
 } from './keys.js';
 export { signDigest, verifyDigest, signManifest, sealEvidence } from './sign.js';
-export { EVIDENCE_FORMAT, EVIDENCE_SCHEMA, LABELS, VERDICTS, VERDICT_DEFINITIONS, DISCLAIMER, SELF_TESTED_NOTE, SIMULATED_NOTE, buildManifest, packEntry } from './format.js';
+export { EVIDENCE_FORMAT, EVIDENCE_SCHEMA, LABELS, VERDICTS, VERDICT_DEFINITIONS, DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE, SIMULATED_NOTE, buildManifest, packEntry } from './format.js';
+export { ENGAGEMENT_FORMAT, REVIEW_FORMAT, REVIEW_DECISIONS, REVIEW_METHOD, isFailingRun, runsToReview, buildReview, buildEngagement, previousFrom } from './engagement.js';
 export { verifyEvidence, describeCounts } from './verify.js';
 export { PERMIT_FORMAT, DEFAULT_PERMIT_FILE, PermitError, createPermit, loadPermit, checkPermit, resolveTarget, permitSha256, runsUsed, addRunsUsed } from './permit.js';
 export { PACKS, getPack, resolveParams, approvalsPack, auditLogPack } from './packs/index.js';

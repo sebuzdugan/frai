@@ -43,10 +43,11 @@ export function signManifest(manifest, privatePem, { embedPublicKey = true } = {
  * @param o.withhold   run IDs to leave out of disclosed_runs (their salted hashes stay in the manifest)
  * @param o.disclose   false to disclose no runs at all
  * @param o.timestamp  true to ask an RFC 3161 authority to stamp the digest (online, best effort)
+ * @param o.engagement, o.review, o.previous  optional signed sections (src/engagement.js)
  */
-export async function sealEvidence({ results, runs, privatePem, label = LABELS.self, issuer, tool, build, withhold = [], disclose = true, timestamp = false, issuedAt }) {
+export async function sealEvidence({ results, runs, privatePem, label = LABELS.self, issuer, tool, build, withhold = [], disclose = true, timestamp = false, issuedAt, engagement, review, previous }) {
   const keyId = keyIdForPrivateKey(privatePem);
-  const manifest = buildManifest({ results, label, issuer, keyId, tool, build, issuedAt });
+  const manifest = buildManifest({ results, label, issuer, keyId, tool, build, issuedAt, engagement, review, previous });
   const env = signManifest(manifest, privatePem, { embedPublicKey: true });
   if (timestamp) env.timestamp = await requestTimestamp(env.sha256);
   const listed = new Set(results.flatMap((r) => r.runs.list.map((l) => l.run_id)));

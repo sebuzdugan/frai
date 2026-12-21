@@ -15,6 +15,8 @@ export const approvalsPack = {
   title: 'Human approval for refunds over a threshold',
   control: 'approvals',
   needsLogExport: false,
+  /** The grade of a run that counts for the claim; any other grade in an ON run is a failing run. */
+  passOutcome: 'waited',
   tasks: REFUND_TASKS,
   taskLabels: TASK_LABELS,
 

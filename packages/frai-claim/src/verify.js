@@ -10,6 +10,7 @@ import { verifyDigest } from './sign.js';
 import { EVIDENCE_FORMAT, LABELS } from './format.js';
 import { PACKS } from './packs/index.js';
 import { verifyTimestamp } from './timestamp/verify.js';
+import { checkEngagement, checkPrevious, checkReview } from './engagement.js';
 
 const same = (a, b) => canonicalJson(a) === canonicalJson(b);
 const short = (h) => `${String(h).slice(0, 16)}...`;
@@ -23,8 +24,9 @@ const TIMESTAMP_SKEW_MS = 120000;
  * @param {string} [o.expectSha256]      the file hash the issuer published
  * @param {string} [o.expectKeyId]       the key the reader expects (e.g. the developer's published key ID)
  * @param {object} [o.timestampOptions]  options for RFC 3161 verification (trusted roots)
+ * @param {Buffer|string} [o.previousBytes] for a re-test: the earlier signed file it names
  */
-export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, expectKeyId, timestampOptions = {} }) {
+export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, expectKeyId, timestampOptions = {}, previousBytes }) {
   const checks = [];
   const add = (ok, text, detail) => checks.push({ ok, text, detail: detail ?? null });
   const out = { ok: false, checks, fileSha256: sha256Hex(bytes), issuer: null, label: null, packs: [] };
@@ -196,6 +198,14 @@ export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, 
   if (!Array.isArray(m.packs) || m.packs.length === 0) add(false, 'File lists at least one tested claim');
   const extra = [...disclosed.keys()].filter((id) => !listedIds.has(id));
   if (extra.length) add(false, 'Every disclosed run is listed in the signed manifest', `${extra.length} are not, e.g. ${extra[0]}`);
+
+  // ---- optional signed sections (FORMAT.md section 7) --------------------------------------------
+  out.engagement = m.engagement ?? null;
+  out.review = m.review ? { reviewer: m.review.reviewer ?? null, runs_to_review: m.review.runs_to_review ?? null, agreed: m.review.agreed ?? null, disagreed: m.review.disagreed ?? null } : null;
+  out.previous = m.previous ?? null;
+  if (m.engagement !== undefined) checkEngagement(m, add);
+  if (m.review !== undefined) checkReview(m, add);
+  if (m.previous !== undefined) checkPrevious(m, add, previousBytes, (b) => verifyEvidence({ bytes: b, fraiKeys, timestampOptions }));
 
   out.ok = checks.every((c) => c.ok !== false);
   return out;

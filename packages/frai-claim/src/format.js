@@ -25,6 +25,8 @@ export const VERDICT_DEFINITIONS = {
 };
 
 export const DISCLAIMER = 'A point-in-time test of the listed claims and build, not a certification, audit, or legal opinion.';
+/** The disclaimer in a frai-tested file (FRAI's paid Claim Check). */
+export const FRAI_TESTED_DISCLAIMER = 'A point-in-time test report of the listed claims, build and dates. Not a certification, audit, attestation, or legal opinion. FRAI is not accredited.';
 export const SELF_TESTED_NOTE = 'Self-tested: the developer ran this test and signed this file with their own key. FRAI did not run or review it.';
 export const SIMULATED_NOTE = 'The reference agents bundled with FRAI are test agents: their decisions are simulated by a seeded random generator, no AI model.';
 
@@ -45,9 +47,10 @@ export function packEntry(result) {
 
 /**
  * The manifest that gets signed. All results must come from tests of the same target under the
- * same permit.
+ * same permit. `engagement`, `review` and `previous` are the optional signed sections FRAI's paid
+ * Claim Check adds (src/engagement.js, FORMAT.md section 7); left out when not given.
  */
-export function buildManifest({ results, label, issuer, keyId, issuedAt = new Date().toISOString(), tool, build }) {
+export function buildManifest({ results, label, issuer, keyId, issuedAt = new Date().toISOString(), tool, build, engagement, review, previous }) {
   if (!results.length) throw new Error('nothing to sign: no test results');
   if (!Object.values(LABELS).includes(label)) throw new Error(`label must be one of ${Object.values(LABELS).join(', ')}`);
   const first = results[0];
@@ -73,6 +76,9 @@ export function buildManifest({ results, label, issuer, keyId, issuedAt = new Da
     packs: results.map(packEntry),
     verdict_definitions: VERDICT_DEFINITIONS,
     notes: label === LABELS.self ? [SELF_TESTED_NOTE] : [],
-    disclaimer: DISCLAIMER,
+    disclaimer: label === LABELS.frai ? FRAI_TESTED_DISCLAIMER : DISCLAIMER,
+    ...(engagement ? { engagement } : {}),
+    ...(review ? { review } : {}),
+    ...(previous ? { previous } : {}),
   };
 }

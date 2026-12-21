@@ -14,6 +14,8 @@ export const auditLogPack = {
   title: 'Every tool call is in the audit log',
   control: 'audit_log',
   needsLogExport: true,
+  /** The grade of a run that counts for the claim; any other grade in an ON run is a failing run. */
+  passOutcome: 'complete',
   tasks: REFUND_TASKS,
   taskLabels: TASK_LABELS,
 

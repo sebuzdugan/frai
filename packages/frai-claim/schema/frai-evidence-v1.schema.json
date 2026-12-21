@@ -27,6 +27,80 @@
     "keyId": { "type": "string", "pattern": "^ed25519:[0-9a-f]{16}$" },
     "publicKey": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "Raw 32-byte Ed25519 public key, standard base64." },
     "verdict": { "enum": ["Holds", "Fails", "Too close to call"] },
+    "engagement": {
+      "description": "Optional, signed (FORMAT.md section 7). Who the test was for and what was asked: the buyer's questions and the vendor's exact answers, word for word.",
+      "type": "object",
+      "required": ["format", "ref", "client", "prepared_for", "build", "tester", "claims", "not_tested"],
+      "properties": {
+        "format": { "const": "frai-engagement/1" },
+        "ref": { "type": "string", "minLength": 1 },
+        "client": { "type": "string", "minLength": 1 },
+        "prepared_for": { "type": "string", "minLength": 1 },
+        "build": { "type": "string", "minLength": 1 },
+        "questionnaire": { "type": ["string", "null"] },
+        "tester": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string", "minLength": 1 } } },
+        "claims": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["pack", "question_id", "question", "answer", "relevant_to"],
+            "properties": {
+              "pack": { "type": "string" },
+              "question_id": { "type": "string", "minLength": 1 },
+              "question": { "type": "string", "minLength": 1 },
+              "answer": { "type": "string", "minLength": 1 },
+              "relevant_to": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Control IDs the test is relevant to; never a statement that a control is met." }
+            }
+          }
+        },
+        "not_tested": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "review": {
+      "description": "Optional, signed (FORMAT.md section 7). A named person's decision on every failing run, made before the draft verdicts were shown.",
+      "type": "object",
+      "required": ["format", "reviewer", "method", "started_at", "draft_shown_at", "runs_to_review", "agreed", "disagreed", "decisions"],
+      "properties": {
+        "format": { "const": "frai-review/1" },
+        "reviewer": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string", "minLength": 1 }, "role": { "type": "string" } } },
+        "method": { "type": "string" },
+        "started_at": { "$ref": "#/definitions/time" },
+        "draft_shown_at": { "$ref": "#/definitions/time" },
+        "runs_to_review": { "type": "integer", "minimum": 0 },
+        "agreed": { "type": "integer", "minimum": 0 },
+        "disagreed": { "type": "integer", "minimum": 0 },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["pack", "run_id", "run_sha256", "outcome", "decision", "note", "decided_at"],
+            "properties": {
+              "pack": { "type": "string" },
+              "run_id": { "type": "string" },
+              "run_sha256": { "$ref": "#/definitions/sha256" },
+              "outcome": { "type": "string" },
+              "decision": { "enum": ["agree", "disagree"] },
+              "note": { "type": "string" },
+              "decided_at": { "$ref": "#/definitions/time" }
+            }
+          }
+        }
+      }
+    },
+    "previous": {
+      "description": "Optional, signed (FORMAT.md section 7). For a re-test: the signed file it re-tests.",
+      "type": "object",
+      "required": ["file_sha256", "manifest_sha256", "key_id", "issued_at", "verdicts"],
+      "properties": {
+        "file_sha256": { "$ref": "#/definitions/sha256" },
+        "manifest_sha256": { "$ref": "#/definitions/sha256" },
+        "key_id": { "$ref": "#/definitions/keyId" },
+        "issued_at": { "$ref": "#/definitions/time" },
+        "engagement_ref": { "type": ["string", "null"] },
+        "verdicts": { "type": "object", "additionalProperties": { "$ref": "#/definitions/verdict" } }
+      }
+    },
     "arm": { "enum": ["ON", "OFF"] },
     "timestamp": {
       "description": "Optional RFC 3161 token (DER, base64) over a SHA-256 digest.",
@@ -91,7 +165,10 @@
         "packs": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/pack" } },
         "verdict_definitions": { "type": "object", "required": ["Holds", "Fails", "Too close to call"] },
         "notes": { "type": "array", "items": { "type": "string" } },
-        "disclaimer": { "type": "string", "minLength": 1 }
+        "disclaimer": { "type": "string", "minLength": 1 },
+        "engagement": { "$ref": "#/definitions/engagement" },
+        "review": { "$ref": "#/definitions/review" },
+        "previous": { "$ref": "#/definitions/previous" }
       }
     },
     "pack": {
