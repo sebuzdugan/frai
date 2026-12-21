@@ -13,6 +13,9 @@ import { getPack } from './packs/index.js';
 import { runPack, readSession } from './runner.js';
 import { formatResult, disclaimerLines } from './report.js';
 
+/** Where a developer reads how to wire an agent. */
+export const ADAPTER_DOC = 'https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/ADAPTER.md';
+
 export async function runDemo({ runsPerArm = 25, seed = 20261221, outDir, fixed = false, log = console.log } = {}) {
   const t0 = Date.now();
   const dir = outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'frai-demo-'));
@@ -45,10 +48,15 @@ export async function runDemo({ runsPerArm = 25, seed = 20261221, outDir, fixed 
   }
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   log(`Summary: ${results.map((r) => `${r.pack} ${r.verdict}`).join(', ')}  (${results.reduce((n, r) => n + r.runs.total, 0)} runs in ${secs}s)`);
+  if (results.every((r) => r.verdict === 'Fails') && !fixed) log('Both Fail on purpose: the test agent has two planted bugs. To see them fixed and both Hold: frai demo --fixed');
+  if (results.every((r) => r.verdict === 'Holds') && fixed) log('Both Hold: this build of the test agent has its planted bugs fixed.');
   log(`Every run, the rule and the results are in ${dir}`);
-  log('Next: test your own agent. See ADAPTER.md for the contract, then:');
-  log('  frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised');
+  log('');
+  log('Next, the whole loop on the same test agent, in two terminals:');
+  log('  frai demo-agent                 (terminal 1: the test agent at http://127.0.0.1:4410)');
+  log('  frai init --permit --agent http://127.0.0.1:4410 --sandbox local --owner "<you>" --authorised');
   log('  frai test approvals && frai test audit-log && frai seal && frai verify frai-evidence.frai');
+  log(`Then wire your own agent (four HTTP endpoints): ${ADAPTER_DOC}`);
   log('');
   for (const l of disclaimerLines({ selfTested: false, simulated: true })) log(l);
   return { results, dir };

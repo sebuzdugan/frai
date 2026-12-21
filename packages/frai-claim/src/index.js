@@ -40,4 +40,4 @@ export { toolKey } from './names.js';
 export { parseStrictJson, StrictJsonError } from './strict-json.js';
 export { VERSION, ENGINE } from './version.js';
 export * as report from './report.js';
-export { runDemo } from './demo.js';
+export { runDemo, ADAPTER_DOC } from './demo.js';

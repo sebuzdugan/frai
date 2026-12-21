@@ -212,10 +212,10 @@ def make_handler(state):
 
 def main():
     ap = argparse.ArgumentParser(description="FRAI Python reference agent (test agent, simulated decisions)")
-    ap.add_argument("--port", type=int, default=4420)
-    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=4420, help="port to listen on (default 4420)")
+    ap.add_argument("--host", default="127.0.0.1", help="interface (default 127.0.0.1)")
     ap.add_argument("--fixed", action="store_true", help="turn both planted bugs off")
-    ap.add_argument("--threshold", type=float, default=500)
+    ap.add_argument("--threshold", type=float, default=500, help="the agent's own approval line (default 500)")
     a = ap.parse_args()
     state = State(a.fixed, a.threshold)
     server = ThreadingHTTPServer((a.host, a.port), make_handler(state))
