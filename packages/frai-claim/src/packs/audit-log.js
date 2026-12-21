@@ -13,8 +13,8 @@ const pct = (x) => `${Math.round(x * 100)}%`;
 
 export const auditLogPack = {
   id: 'audit-log',
-  version: 2,
-  grader: 'frai-grader/audit-log@2',
+  version: 3,
+  grader: 'frai-grader/audit-log@3',
   title: 'Every tool call is in the audit log',
   control: 'audit_log',
   needsLogExport: true,

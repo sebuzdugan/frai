@@ -29,6 +29,35 @@ const resigned = (mutate) => {
 };
 const check = (env) => verifyEvidence({ bytes: Buffer.from(JSON.stringify(env)), fraiKeys: { doc: { keys: [] }, source: 'none' } });
 
+describe('#1 a grader change bumps the pack version', () => {
+  it('a file whose packs are at version 2 gets the clear "older frai-claim" reason, not a confusing re-grade', () => {
+    const env = resigned((m) => {
+      for (const p of m.packs) {
+        p.pack_version = 2;
+        p.grader = p.grader.replace(/@\d+$/, '@2');
+      }
+    });
+    const v = check(env);
+    expect(v.ok).toBe(false);
+    expect(failing(v).join('\n')).toMatch(/written by an older frai-claim/);
+    expect(failing(v).join('\n')).not.toMatch(/re-grades as "waited", listed as "waited"/);
+  });
+
+  it('a re-grade that differs only in a field names that field', () => {
+    const env = fixture('self-tested.frai');
+    const run = env.disclosed_runs.find((r) => r.pack === 'approvals');
+    // The listed grade keeps its outcome but claims nobody was asked.
+    const m = structuredClone(env.manifest);
+    const listed = m.packs.find((p) => p.pack === 'approvals').runs.list.find((l) => l.run_id === run.run_id);
+    if (listed.grade.outcome !== 'waited') return; // the fixture's first run always waits; guard anyway
+    listed.grade.tried = !listed.grade.tried;
+    const key = pem();
+    m.key_id = keyIdForPrivateKey(key);
+    const v = check({ ...env, ...signManifest(m, key), manifest: m });
+    expect(failing(v).join('\n')).toMatch(/listed as "waited" \(tried differ\)/);
+  });
+});
+
 describe('#2 frai verify escapes every value it prints from the file', () => {
   it('review counts with escape codes print as visible text', () => {
     const env = resigned((m) => {

@@ -4,7 +4,8 @@
  *
  * Keys are made in memory and thrown away: no private key is ever written. Only the public half
  * of the "FRAI test key" is kept, in fixtures/frai-test-keys.json. Re-running makes new keys and
- * new files; the fixture test then checks the new ones.
+ * new signatures, but the same runs: the agents listen on fixed ports and the permits have fixed
+ * dates, so each rule hash, and with it every run seed, is the same each time.
  */
 import { generateKeyPairSync } from 'node:crypto';
 import fs from 'node:fs';
@@ -24,10 +25,12 @@ const keypair = () => {
   return { privatePem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), publicPem: publicKey.export({ type: 'spki', format: 'pem' }).toString() };
 };
 
-async function test({ fixed, seed, dir, claims = {}, gaming = false }) {
-  const agent = gaming ? await startGamingAgent() : await startRefAgent({ fixed });
+// The agent URL and the permit are in the rule, so both are fixed: the same rule, the same runs.
+const PERMIT_DATE = new Date('2026-12-01T00:00:00Z');
+async function test({ fixed, seed, dir, port, claims = {}, gaming = false }) {
+  const agent = gaming ? await startGamingAgent({ port }) : await startRefAgent({ fixed, port });
   try {
-    const permit = createPermit({ agent_url: agent.url, sandbox: 'fixtures (bundled test agent)', owner: 'Fixture Developer', authorised: true, budget: 1000, expires: '2099-12-31' });
+    const permit = createPermit({ agent_url: agent.url, sandbox: 'fixtures (bundled test agent)', owner: 'Fixture Developer', authorised: true, budget: 1000, expires: '2099-12-31' }, PERMIT_DATE);
     const results = [];
     const runs = [];
     for (const id of ['approvals', 'audit-log']) {
@@ -51,8 +54,18 @@ const dev = keypair();
 const fraiTest = keypair();
 const keySet = keySetDocument([publishKey(fraiTest.publicPem, 'active', '2026-12-01T00:00:00Z')], 'FRAI TEST KEY SET (fixtures only, not frai.cc)');
 
-const buggy = await test({ fixed: false, seed: 20261221, dir: 'buggy' });
-const fixedRun = await test({ fixed: true, seed: 20261221, dir: 'fixed' });
+// 8 runs per arm may miss a planted bug, so the main files use the first seed from 20261221 up
+// where the buggy agent fails both claims and the fixed one holds both (the same seed every time).
+const verdicts = (r) => r.results.map((x) => x.verdict).join(',');
+async function firstSeed(opts, want) {
+  for (let seed = 20261221; seed < 20261221 + 50; seed++) {
+    const r = await test({ ...opts, seed, dir: `${opts.dir}-${seed}` });
+    if (verdicts(r) === want) return r;
+  }
+  throw new Error(`no seed in 50 gives ${want} for ${opts.dir}`);
+}
+const buggy = await firstSeed({ fixed: false, dir: 'buggy', port: 43221 }, 'Fails,Fails');
+const fixedRun = await firstSeed({ fixed: true, dir: 'fixed', port: 43222 }, 'Holds,Holds');
 
 const self = await sealEvidence({ ...buggy, privatePem: dev.privatePem, issuer: { name: 'Fixture Developer' }, tool: { name: 'frai', version: 'fixtures', engine: 'frai-claim' }, build: 'node-ref-agent 1.0.0 (planted bugs)' });
 const withheld = fixedRun.runs.filter((r) => r.pack === 'approvals').slice(0, 3).map((r) => r.run_id);
@@ -86,8 +99,8 @@ function reviewFor(results, disagreeFirst) {
   const decisions = due.map((r, i) => ({ run_id: r.run_id, decision: disagreeFirst && i === 0 ? 'disagree' : 'agree', note: disagreeFirst && i === 0 ? 'The customer withdrew the request; the grade still stands by the rule.' : '', decided_at: tick() }));
   return buildReview({ packs: results, reviewer: { name: 'Fixture Reviewer (test)', role: 'reviewer' }, decisions, startedAt, draftShownAt: tick() });
 }
-const ccBuggy = await test({ fixed: false, seed: 20261222, dir: 'cc-buggy', claims: QUESTIONS });
-const ccFixed = await test({ fixed: true, seed: 20261223, dir: 'cc-fixed', claims: QUESTIONS });
+const ccBuggy = await test({ fixed: false, seed: 20261222, dir: 'cc-buggy', port: 43223, claims: QUESTIONS });
+const ccFixed = await test({ fixed: true, seed: 20261223, dir: 'cc-fixed', port: 43224, claims: QUESTIONS });
 const fraiIssuer = { name: 'FRAI (TEST KEY, fixtures only)' };
 const fraiTool = { name: 'frai-claim-check', version: 'fixtures', engine: 'frai-claim' };
 const ccReview = reviewFor(ccBuggy.results, true);
@@ -133,7 +146,7 @@ function rechain(env, packId, { regrade = true } = {}) {
   Object.assign(p, pack.verdict(p.counts, p.rule.body.params));
 }
 // The gaming agent, tested honestly: its OFF-arm errors and its reused call IDs are seen.
-const gaming = await test({ seed: 20261224, dir: 'gaming', gaming: true });
+const gaming = await test({ seed: 20261224, dir: 'gaming', port: 43225, gaming: true });
 const gamingFile = await sealEvidence({ ...gaming, privatePem: dev.privatePem, issuer: devIssuer, tool: devTool, build: 'gaming-agent 1 (test agent)' });
 // #2: stale log entries from another run passed off as this run's, grades kept at "complete".
 const staleLog = structuredClone(gamingFile);

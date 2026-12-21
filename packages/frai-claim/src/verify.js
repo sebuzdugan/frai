@@ -234,7 +234,11 @@ function checkPack(p, ctx) {
     }
     if (!same(grade, l.grade)) {
       regradeBad++;
-      note('regrade', `${l.run_id} re-grades as ${JSON.stringify(grade?.outcome ?? grade?.error ?? null)}, listed as ${JSON.stringify(l.grade?.outcome)}`);
+      // When the outcome is the same, name the grade fields that differ so the line is not "waited, listed as waited".
+      const fields = grade?.outcome !== undefined && grade?.outcome === l.grade?.outcome
+        ? ` (${[...new Set([...Object.keys(grade ?? {}), ...Object.keys(l.grade ?? {})])].filter((k) => !same(grade?.[k], l.grade?.[k])).sort().join(', ')} differ)`
+        : '';
+      note('regrade', `${l.run_id} re-grades as ${JSON.stringify(grade?.outcome ?? grade?.error ?? null)}, listed as ${JSON.stringify(l.grade?.outcome)}${fields}`);
     }
   });
   summary.disclosed = matched;

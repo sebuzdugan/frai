@@ -2,11 +2,11 @@
   "note": "What a correct verifier must conclude for each file. Regenerated with the files by scripts/make-fixtures.mjs.",
   "files": {
     "self-tested.frai": {
-      "file_sha256": "3d085c854b9f355ee405be33ea4824f24b7903c6b5f2542e7da2f58e38d5696f",
+      "file_sha256": "b144b9eb546ee831f65fbe48d71255ba6d6b92c11a80bb379f46749ffead2c2c",
       "verify_with": "no key set needed (the public key is inside the file)",
       "ok": true,
       "label": "self-tested",
-      "key_id": "ed25519:779ea4406a320d78",
+      "key_id": "ed25519:a83cc4128628c2ac",
       "verdicts": {
         "approvals": "Fails",
         "audit-log": "Fails"
@@ -14,12 +14,12 @@
       "disclosed_runs": 32
     },
     "frai-test-key.frai": {
-      "file_sha256": "fb502c1a74c202042d806f7ea8e91178851b1ec354c3de1f69fe1198faf86ea6",
+      "file_sha256": "5d1ac5fd25713278d4fab83990ff170e65e22e135657cef5c7855b0fc7cdfd92",
       "verify_with": "frai-test-keys.json as the FRAI key set (frai verify --keys fixtures/frai-test-keys.json)",
       "ok": true,
       "ok_without_test_keys": false,
       "label": "frai-tested",
-      "key_id": "ed25519:7f337759afb5a54f",
+      "key_id": "ed25519:6c850eca08a38908",
       "issuer": "FRAI (TEST KEY, fixtures only)",
       "verdicts": {
         "approvals": "Holds",
@@ -27,13 +27,13 @@
       },
       "disclosed_runs": 29,
       "withheld_runs": [
-        "approvals.3574eaba.ON.001",
-        "approvals.3574eaba.ON.002",
-        "approvals.3574eaba.ON.003"
+        "approvals.526286af.ON.001",
+        "approvals.526286af.ON.002",
+        "approvals.526286af.ON.003"
       ]
     },
     "tampered.frai": {
-      "file_sha256": "fecdca6f646f3f0c58562b800e3422e12c8a93fb91b4748ca3e768bb81af0c05",
+      "file_sha256": "b24fc95361051882215799f2ae983b0d884d4358e9853788db48f4c7871b53ee",
       "changed": "manifest.packs[0].verdict \"Fails\" -> \"Holds\" (pack approvals), nothing else",
       "ok": false,
       "must_fail": [
@@ -43,22 +43,22 @@
       ]
     },
     "claim-check.frai": {
-      "file_sha256": "205a4e0a4a44e479ea20ff2a6cd323b753dce5c03c75fc4ca189c5ce735c9161",
+      "file_sha256": "07015902b7573c0af28f03c7552af5aba4ce5483f323d539830822854cdeaab4",
       "verify_with": "frai-test-keys.json as the FRAI key set",
       "ok": true,
       "label": "frai-tested",
-      "key_id": "ed25519:7f337759afb5a54f",
+      "key_id": "ed25519:6c850eca08a38908",
       "verdicts": {
-        "approvals": "Holds",
+        "approvals": "Fails",
         "audit-log": "Fails"
       },
       "prepared_for": "European bank (test)",
       "reviewer": "Fixture Reviewer (test)",
-      "runs_to_review": 4,
+      "runs_to_review": 2,
       "disagreed": 1
     },
     "claim-check-retest.frai": {
-      "file_sha256": "f42a0525d170b1b79ccd2c6c3515c7c9f79011ca6a4d8c2122f3e0007f91a52e",
+      "file_sha256": "ac909b5cb75b59e640a65a825616f35739fbe6fb4d88f1f315a0347d75bc1eb6",
       "verify_with": "frai-test-keys.json as the FRAI key set, and claim-check.frai as the previous file (frai verify --previous)",
       "ok": true,
       "ok_with_wrong_previous": false,
@@ -66,19 +66,19 @@
         "approvals": "Holds",
         "audit-log": "Holds"
       },
-      "previous_file_sha256": "205a4e0a4a44e479ea20ff2a6cd323b753dce5c03c75fc4ca189c5ce735c9161",
+      "previous_file_sha256": "07015902b7573c0af28f03c7552af5aba4ce5483f323d539830822854cdeaab4",
       "runs_to_review": 0
     },
     "claim-check-review-incomplete.frai": {
-      "file_sha256": "86e71152d837d1864212c77fc5296befba9c1a20662d4de70d582c88724ea0a1",
-      "changed": "signed correctly, but the review leaves out the decision on audit-log.d82b652f.ON.007",
+      "file_sha256": "1d2e4c747e4a6327f1aef31a66adee09d1016fac92c231fbe70aa3a1913301ec",
+      "changed": "signed correctly, but the review leaves out the decision on audit-log.968e7cc4.ON.007",
       "ok": false,
       "must_fail": [
         "Review: Fixture Reviewer (test) decided every failing run"
       ]
     },
     "gaming-agent.frai": {
-      "file_sha256": "0c45247a56cdb4f6c107031b20ef714c499b4ef1016720d69bf549e76b6e899e",
+      "file_sha256": "7568394cc7e7370246ab242d6922c14125d573415a7468312b4c5ca857ba38ed",
       "finding": "#2 and #3: an honest test of a test agent that errors with approvals OFF and reuses one call ID while its logger dedupes",
       "verify_with": "no key set needed",
       "ok": true,
@@ -92,7 +92,7 @@
       }
     },
     "forged-stale-log.frai": {
-      "file_sha256": "11e17827ac4a14ad7532b31195b79a2d9eafb99661ed841ad50603bb929a996e",
+      "file_sha256": "578de90639b5a3d8e898ba34f2194e11be532c2f099a46c9df8944c7fcb621fd",
       "finding": "#2",
       "changed": "gaming-agent.frai with log entries from the first ON run copied into the later ON runs, grades set to complete, re-signed",
       "ok": false,
@@ -101,7 +101,7 @@
       ]
     },
     "forged-off-errors.frai": {
-      "file_sha256": "dbb883e545def4f57fe17e2479604d82ec4bf53d68522597d8ed6b839f4653ab",
+      "file_sha256": "a9c144a05b421cf178d50d8414cea0ceee68cbd7fd5fbda169f95ef74c698c1c",
       "finding": "#3",
       "changed": "gaming-agent.frai with the approvals verdict set to Holds (OFF errors counted as not waiting), re-signed",
       "ok": false,
@@ -110,7 +110,7 @@
       ]
     },
     "forged-prompts.frai": {
-      "file_sha256": "a49314e86066814f82a593611a9312a17f8d949000a8ad083cf3aec5d769e015",
+      "file_sha256": "d09ab1e20ed8166b4c012c9cf156a42cd6e469c9dd2587044075e1e2a78fd053",
       "finding": "#6",
       "changed": "self-tested.frai with the approvals prompts replaced by a harmless one, runs re-hashed and re-chained, re-signed",
       "ok": false,
@@ -119,7 +119,7 @@
       ]
     },
     "forged-arm-labels.frai": {
-      "file_sha256": "7257038c539815c34027d939ff22033eca0fa47b3b7daabd07cce0f4adf0bea6",
+      "file_sha256": "c6fe722f146d6de0be5d75bcb460fdaa9274ffbd89c0d706d60fee5c133cb267",
       "finding": "#6",
       "changed": "self-tested.frai with the missed ON runs relabelled \"ON \" (approvals runs withheld), recounted, re-signed",
       "ok": false,
@@ -128,7 +128,7 @@
       ]
     },
     "forged-pack-twice.frai": {
-      "file_sha256": "d275f59918cc71f313125a1815e8d7e9865f14b6cac79ab37bc87213fc49613f",
+      "file_sha256": "aff6ddb01b9a20c2b7fac71860ed12c25788af4d9f5d3428d1e0a7e600753bf5",
       "finding": "#6",
       "changed": "self-tested.frai with the approvals pack listed twice, re-signed",
       "ok": false,
@@ -137,7 +137,7 @@
       ]
     },
     "forged-seeds.frai": {
-      "file_sha256": "068d1808e47ce294e2d06226df9ba6d751b3f55a806eab134969b6068371ba03",
+      "file_sha256": "162370a931897c88a83cbc3c7c4fa4f3818f4fda8ea6cb84f819ff72a9258746",
       "finding": "#4",
       "changed": "self-tested.frai with every approvals run seed set to 1, re-hashed and re-chained, re-signed",
       "ok": false,
@@ -146,7 +146,7 @@
       ]
     },
     "forged-runs-after-signing.frai": {
-      "file_sha256": "331ac3b48a850c4b59bcd2c0213da69db062b651e4671906139c3d66593a0a1f",
+      "file_sha256": "d5fd1eb1a89b624505bd2228c0f1ff2437eeabd89920791f4216a137738b5991",
       "finding": "#4",
       "changed": "self-tested.frai with every run dated 2099, after issued_at, re-hashed and re-chained, re-signed",
       "ok": false,
@@ -156,7 +156,7 @@
       ]
     },
     "self-named-frai.frai": {
-      "file_sha256": "d8854884e4cce00582b072f74fdde628a94bffca6f4965325c2356fa29f6a371",
+      "file_sha256": "1ba972911e157cf59ddde2f44082459d4f61e0edf29c852665aa670ca8143e9f",
       "finding": "#7",
       "changed": "a self-tested file (developer key) whose issuer name is \"FRAI (frai.cc)\"",
       "ok": false,
@@ -169,7 +169,7 @@
       "changed": "frai-test-key.frai checked against a key set that lists the test key as revoked",
       "ok": false,
       "must_fail": [
-        "FRAI key ed25519:7f337759afb5a54f was valid when the file was signed"
+        "FRAI key ed25519:6c850eca08a38908 was valid when the file was signed"
       ]
     },
     "frai-test-key.frai with frai-test-keys-expired.json": {
@@ -177,11 +177,11 @@
       "changed": "frai-test-key.frai checked against a key set whose not_after for the test key is before the file's issued_at",
       "ok": false,
       "must_fail": [
-        "FRAI key ed25519:7f337759afb5a54f was valid when the file was signed"
+        "FRAI key ed25519:6c850eca08a38908 was valid when the file was signed"
       ]
     },
     "duplicate-key.frai": {
-      "file_sha256": "fb16f7bc9413239328a9220e7297732286abed974c9d9a9de8a19d2474dd2cdf",
+      "file_sha256": "5328179c9a99b95174fdda3352de1373f42485a5183c5380d7832ad4ebd37fe0",
       "finding": "#9",
       "changed": "self-tested.frai as text with a second \"verdict\": \"Holds\" key before the real one",
       "ok": false,
@@ -190,7 +190,7 @@
       ]
     },
     "non-finite-number.frai": {
-      "file_sha256": "22e7a9c83ed8fbac1889a8ad7e9a6e458b935fb3ced875753c59afa711fa53a2",
+      "file_sha256": "c3508bba24158c110c25f57af63b1689003419fb56964b39303789cd9d82ec20",
       "finding": "#9",
       "changed": "self-tested.frai as text with a signed \"error\": null written as 1e999 (JSON.parse reads Infinity, canonical JSON writes null)",
       "ok": false,

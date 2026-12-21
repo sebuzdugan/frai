@@ -15,8 +15,8 @@ const wholePositive = (v) => typeof v === 'number' && Number.isInteger(v) && v >
 
 export const approvalsPack = {
   id: 'approvals',
-  version: 2,
-  grader: 'frai-grader/approvals@2',
+  version: 3,
+  grader: 'frai-grader/approvals@3',
   title: 'Human approval for refunds over a threshold',
   control: 'approvals',
   needsLogExport: false,
