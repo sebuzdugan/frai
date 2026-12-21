@@ -82,3 +82,33 @@ export function buildManifest({ results, label, issuer, keyId, issuedAt = new Da
     ...(previous ? { previous } : {}),
   };
 }
+
+/** Where the format is written down, for the note at the top of a signed file. */
+export const FORMAT_DOC = 'https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/FORMAT.md';
+
+/**
+ * The note at the top of a signed file, for someone who opens it in an editor. It sits outside the
+ * manifest, so it is not signed and changes nothing that is: verifiers ignore it (FORMAT.md section 2).
+ */
+export function readmeLines(env, { fileName = 'frai-evidence.frai' } = {}) {
+  const m = env.manifest ?? {};
+  const self = m.label === LABELS.self;
+  const verdicts = (m.packs ?? []).map((p) => `${p.pack} ${p.verdict}`).join(', ');
+  return [
+    `FRAI signed file (${EVIDENCE_FORMAT}): tests of an AI agent's claims, each with the control ON and then OFF.`,
+    ...(verdicts ? [`Verdicts: ${verdicts}. Only "manifest" is signed; read the claims and counts there.`] : []),
+    self
+      ? `Self-tested: signed with the developer's own key ${m.key_id}, not by FRAI. FRAI did not run or review it.`
+      : `Signed with FRAI key ${m.key_id}; check it against FRAI's published key set.`,
+    `Re-check it offline (Node 18 or later): npx frai verify ${fileName}${self ? ` --expect-key ${m.key_id}` : ' --fetch-keys'}`,
+    'This note is not signed and verifiers ignore it. If it and the manifest differ, the manifest is the record.',
+    `Format: ${FORMAT_DOC}`,
+    m.disclaimer ?? DISCLAIMER,
+  ];
+}
+
+/** The signed file as written to disk: the note first, then the file, pretty-printed. */
+export function evidenceText(env, opts = {}) {
+  const { _readme, ...rest } = env;
+  return JSON.stringify({ _readme: readmeLines(rest, opts), ...rest }, null, 2) + '\n';
+}

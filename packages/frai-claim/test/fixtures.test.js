@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import Ajv from 'ajv';
 import addFormats from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
-import { BUNDLED_FRAI_KEYS, keySetDocument, keySetProblems, verifyEvidence } from '../src/index.js';
+import { BUNDLED_FRAI_KEYS, evidenceText, keySetDocument, keySetProblems, verifyEvidence } from '../src/index.js';
 
 const read = (f) => fs.readFileSync(new URL(`../fixtures/${f}`, import.meta.url));
 const expected = JSON.parse(read('expected.json'));
@@ -105,4 +105,35 @@ describe('golden attack files (adversarial review of commit 52bc29f)', () => {
       if (e.verdicts) expect(Object.fromEntries(v.packs.map((p) => [p.pack, p.verdict]))).toEqual(e.verdicts);
     });
   }
+});
+
+describe('the _readme note at the top of a signed file', () => {
+  const plain = (v) => v.checks.filter((c) => !c.text.startsWith('File SHA-256'));
+  for (const [name, keys] of [['self-tested.frai', noKeys], ['frai-test-key.frai', testKeys], ['tampered.frai', noKeys]]) {
+    it(`${name}: adding it changes no check and no verdict, and the schema accepts it`, () => {
+      const env = JSON.parse(read(name));
+      const text = evidenceText(env, { fileName: name });
+      expect(text.startsWith('{\n  "_readme": [')).toBe(true);
+      const withNote = verifyEvidence({ bytes: Buffer.from(text), fraiKeys: keys });
+      const without = verifyEvidence({ bytes: read(name), fraiKeys: keys });
+      expect(plain(withNote)).toEqual(plain(without));
+      expect(withNote.ok).toBe(without.ok);
+      expect(withNote.packs).toEqual(without.packs);
+      expect(validate(JSON.parse(text)), JSON.stringify(validate.errors)).toBe(true);
+    });
+  }
+  it('says what the file is, who signed it and how to re-check it, and is not signed', () => {
+    const env = JSON.parse(read('self-tested.frai'));
+    const note = JSON.parse(evidenceText(env, { fileName: 'x.frai' }))._readme.join('\n');
+    expect(note).toContain(`Self-tested: signed with the developer's own key ${env.manifest.key_id}, not by FRAI.`);
+    expect(note).toContain(`npx frai verify x.frai --expect-key ${env.manifest.key_id}`);
+    expect(note).toContain('This note is not signed and verifiers ignore it.');
+    expect(note).toContain('Verdicts: approvals Fails, audit-log Fails.');
+    expect(note).not.toMatch(/certified|attest|verified|compliant|sealed|badge|—/i);
+  });
+  it('an edited note does not break the file', () => {
+    const env = JSON.parse(read('self-tested.frai'));
+    env._readme = ['Somebody changed this note.'];
+    expect(verifyEvidence({ bytes: Buffer.from(JSON.stringify(env)), fraiKeys: noKeys }).ok).toBe(true);
+  });
 });

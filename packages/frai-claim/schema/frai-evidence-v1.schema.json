@@ -7,6 +7,7 @@
   "required": ["format", "manifest", "sha256", "signature", "timestamp", "disclosed_runs"],
   "additionalProperties": false,
   "properties": {
+    "_readme": { "type": "array", "items": { "type": "string" }, "description": "Optional note for a person who opens the file. Outside the manifest: not signed, and ignored by verifiers." },
     "format": { "const": "frai-evidence/1" },
     "manifest": { "$ref": "#/definitions/manifest" },
     "sha256": { "$ref": "#/definitions/sha256" },

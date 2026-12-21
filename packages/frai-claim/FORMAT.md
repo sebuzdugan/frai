@@ -29,6 +29,7 @@ These match frai-premium's signed reports (`lib/evidence/seal.ts`, `lib/evidence
 
 ```json
 {
+  "_readme": [ "FRAI signed file (frai-evidence/1): ...", "Re-check it offline: npx frai verify ..." ],
   "format": "frai-evidence/1",
   "manifest": { ... },
   "sha256": "<H(manifest)>",
@@ -41,6 +42,7 @@ These match frai-premium's signed reports (`lib/evidence/seal.ts`, `lib/evidence
 
 | Field | Signed? | Meaning |
 |---|---|---|
+| `_readme` | no | Optional. Lines of plain text for a person who opens the file in an editor: what it is, the verdicts, who signed it, how to re-check it. `frai seal` writes it first, and the file is pretty-printed JSON. It is outside the manifest, so it changes nothing that is signed; a verifier must ignore it (and the file SHA-256 covers it like any other byte). |
 | `format` | no (repeated inside the manifest) | Always `frai-evidence/1`. |
 | `manifest` | yes, it is what is signed | See section 3. |
 | `sha256` | covered by the signature | `H(manifest)`. A verifier recomputes it and checks the signature over the **recomputed** digest. |
