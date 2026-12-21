@@ -211,7 +211,7 @@ async function runSeal(options, cliVersion) {
     const total = env.manifest.packs.reduce((n, p) => n + p.runs.total, 0);
     console.log(`  Runs disclosed: ${env.disclosed_runs.length} of ${total} (each withheld run keeps its salted hash in the file)`);
     console.log(`Anyone can re-check it offline: npx frai verify ${out}`);
-    for (const l of Claim.report.disclaimerLines({ selfTested: label === Claim.LABELS.self }))
+    for (const l of Claim.report.disclaimerLines({ selfTested: label === Claim.LABELS.self, fraiTested: label === Claim.LABELS.frai }))
         console.log(l);
     return 0;
 }
@@ -224,7 +224,7 @@ async function runVerify(file, options) {
     try {
         if (options.fetchKeys) {
             try {
-                fraiKeys = await Claim.fetchFraiKeySet();
+                fraiKeys = await Claim.fetchFraiKeySet(typeof options.fetchKeys === 'string' ? options.fetchKeys : undefined);
             }
             catch (e) {
                 console.error(`Could not fetch FRAI's key set (${e.message}); using the offline copy.`);
@@ -247,7 +247,12 @@ async function runVerify(file, options) {
     if (options.runs) {
         extraRuns = fs.readFileSync(options.runs, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     }
-    const v = Claim.verifyEvidence({ bytes: fs.readFileSync(file), fraiKeys, extraRuns, expectSha256: options.expectSha256, expectKeyId: options.expectKey });
+    if (options.previous && !fs.existsSync(options.previous)) {
+        console.error(`No file at ${options.previous}`);
+        return 1;
+    }
+    const previousBytes = options.previous ? fs.readFileSync(options.previous) : undefined;
+    const v = Claim.verifyEvidence({ bytes: fs.readFileSync(file), fraiKeys, extraRuns, expectSha256: options.expectSha256, expectKeyId: options.expectKey, previousBytes });
     if (options.json)
         console.log(JSON.stringify(v, null, 2));
     else
@@ -339,7 +344,8 @@ export function registerClaimCommands(program, cliVersion) {
         .command('verify <file>')
         .description('Re-check a signed file offline: hashes, signature and signer, rule before runs, run hashes, re-graded verdicts.')
         .option('--keys <file>', "FRAI key set JSON (default: cached copy of frai.cc's, else the bundled one)")
-        .option('--fetch-keys', "Fetch FRAI's key set from frai.cc first and cache it (online)")
+        .option('--fetch-keys [url]', "Fetch FRAI's key set from frai.cc (or this URL) first and cache it (online)")
+        .option('--previous <file>', 'For a re-test: the earlier signed file it names, to check the link')
         .option('--runs <jsonl>', 'More disclosed runs (JSON Lines, each with its salt)')
         .option('--expect-sha256 <hex>', 'The file hash the issuer published')
         .option('--expect-key <key id>', 'The key the file must be signed with, e.g. ed25519:0123456789abcdef')
