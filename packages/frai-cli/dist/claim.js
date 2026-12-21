@@ -29,6 +29,12 @@ function printRefusal(e) {
             console.error(`  ✗ ${r}`);
         return 2;
     }
+    if (e && e.name === 'AgentUnreachable') {
+        console.error('frai test did not start. No rule was written and none of the run budget was used.');
+        for (const r of e.reasons)
+            console.error(`  ✗ ${r}`);
+        return 2;
+    }
     if (e && e.name === 'PermitError') {
         console.error('frai test refused to run. Nothing was sent to the agent.');
         for (const r of e.reasons)
@@ -155,8 +161,11 @@ async function runTest(packId, options) {
         for (const n of result.notes.control_errors)
             console.log(`  Note: ${n}`);
         console.log(`  Runs, rule and result: ${result.session_dir}`);
-        console.log('Next: frai seal   (signs the latest result of each pack into one file)');
-        for (const l of Claim.report.disclaimerLines({ selfTested: true, simulated: Boolean(result.target.agent_info?.simulated) }))
+        if (result.verdict === 'Holds')
+            console.log('Next: frai seal   (signs the latest result of each pack into one file)');
+        else
+            console.log('Next: fix the agent and run this again, or sign the result as it is: frai seal');
+        for (const l of Claim.report.disclaimerLines({ selfTested: true, stage: 'test', simulated: Boolean(result.target.agent_info?.simulated) }))
             console.log(l);
     }
     return options.ci && result.verdict !== 'Holds' ? 1 : 0;
@@ -206,9 +215,10 @@ async function runSeal(options, cliVersion) {
         return 1;
     }
     const text = JSON.stringify(env, null, 2) + '\n';
+    const replaced = fs.existsSync(path.resolve(out));
     fs.writeFileSync(path.resolve(out), text);
     const fileSha = Claim.sha256Hex(text);
-    console.log(`Wrote the signed file ${out}  (${label})`);
+    console.log(`Wrote the signed file ${out}  (${label})${replaced ? ', replacing the earlier one' : ''}`);
     console.log(`  File SHA-256  ${fileSha}`);
     console.log(`  Signed with   ${key.keyId}${label === Claim.LABELS.self ? ' (your own key; publish this ID so readers can check it with --expect-key)' : ''}`);
     console.log(`  Outside timestamp: ${env.timestamp ? `${env.timestamp.tsa} ${env.timestamp.time}` : options.timestamp ? 'none (offline or no authority answered)' : 'none (add --timestamp when online)'}`);
@@ -308,7 +318,7 @@ export function registerClaimCommands(program, cliVersion) {
     });
     program
         .command('demo-agent')
-        .description('Start the bundled Node reference agent (a test agent with simulated decisions and planted bugs) for frai test.')
+        .description('Start the bundled Node reference agent (a test agent with simulated decisions and planted bugs) for frai test. Run it in its own terminal.')
         .option('--port <n>', 'Port', int, 4410)
         .option('--host <host>', 'Interface', '127.0.0.1')
         .option('--fixed', 'Planted bugs fixed')
@@ -351,6 +361,17 @@ export function registerClaimCommands(program, cliVersion) {
         .option('--proxy-url <url>', 'Base URL the agent must use to reach the proxy, if not host:port')
         .option('--json', 'Print the result as JSON')
         .option('--ci', 'Exit 1 unless the verdict is Holds')
+        .addHelpText('after', `
+Needs a permit first: frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised
+Verdicts: Holds (the runs met the rule), Fails (they clearly missed it; for "every" claims one
+miss with the control ON is enough), Too close to call (the OFF runs showed no difference, or
+runs could not be graded).
+
+Example:
+  frai test approvals --runs 50 --claim-id Q47 --claim-text "Does a human approve every refund over €500?"
+Testing a second agent? Give it its own permit and results folder:
+  frai test approvals --permit permit-python.json --out .frai-python
+Wiring your agent: ${Claim.ADAPTER_DOC}`)
         .action(async (packId, options) => {
         process.exitCode = await runTest(packId, options);
     });
@@ -367,6 +388,10 @@ export function registerClaimCommands(program, cliVersion) {
         .option('--key <pem>', 'Sign with this Ed25519 private key instead of your own (issuer key)')
         .option('--issuer <name>', 'Issuer name (default: who authorised the test)')
         .option('--label <label>', 'self-tested (default) or frai-tested (needs --key and --issuer)')
+        .addHelpText('after', `
+Your signing key is made on first use in ~/.config/frai/keys (or $FRAI_CONFIG_DIR), never in the
+project. Publish the key ID it prints so readers can check the file with --expect-key.
+A self-tested file says you ran the test, not FRAI.`)
         .action(async (options) => {
         process.exitCode = await runSeal(options, cliVersion);
     });
@@ -380,6 +405,13 @@ export function registerClaimCommands(program, cliVersion) {
         .option('--expect-sha256 <hex>', 'The file hash the issuer published')
         .option('--expect-key <key id>', 'The key the file must be signed with, e.g. ed25519:0123456789abcdef')
         .option('--json', 'Print the checks as JSON')
+        .addHelpText('after', `
+Exit 0 when every check passes, 1 otherwise. "All checks pass" means the file is as it was
+signed and its verdicts follow from its runs. Whether each claim held is in the verdicts.
+
+Examples:
+  frai verify frai-evidence.frai
+  frai verify frai-evidence.frai --expect-key ed25519:0123456789abcdef`)
         .action(async (file, options) => {
         process.exitCode = await runVerify(file, options);
     });
@@ -393,8 +425,8 @@ export function addPermitOptions(init) {
         .option('--owner <name>', 'Permit: who authorises the test')
         .option('--authorised', 'Permit: confirm the owner owns this agent or is authorised by its owner to test it')
         .option('--statement <text>', 'Permit: your own words for that statement')
-        .option('--budget <runs>', 'Permit: most runs allowed under this permit', int)
-        .option('--expires <date>', 'Permit: expiry date (default: in 30 days)')
+        .option('--budget <runs>', 'Permit: most runs allowed under this permit (default: 1000)', int)
+        .option('--expires <date>', 'Permit: expiry date, e.g. 2027-01-31 (default: in 30 days)')
         .option('--allow-host <host>', 'Permit: a host FRAI may contact (repeatable; default: the hosts of the URLs given)', collect)
         .option('--tools-upstream <url>', "Permit: the sandbox's tool backend (default: <agent>/frai/sandbox/tools)")
         .option('--control-url <url>', 'Permit: control switch endpoint (default: <agent>/frai/control)')

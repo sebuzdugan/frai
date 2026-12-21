@@ -567,7 +567,7 @@ async function main() {
     const program = new Command();
     program
         .name('frai')
-        .description('Checks whether your product tells people it uses AI, and what to fix.')
+        .description('Checks whether your product tells people it uses AI, and what to fix. Also tests your AI agent\'s Yes answers (frai demo).')
         .version(pkg.version ?? '0.0.0')
         .usage('[options] [command]')
         .option('--ci', 'Exit 1 when something needs fixing (CI)')
@@ -809,11 +809,13 @@ Start here:
 
 Test your agent's Yes answers (claim kit, offline, no AI model in the harness):
   frai demo                  see it work on a bundled test agent with planted bugs
+  frai demo-agent            start that test agent, to run the commands below against it
   frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised
   frai test approvals        control ON then OFF, many runs: Holds / Fails / Too close to call
   frai test audit-log        every tool call must be in the agent's log
   frai seal                  sign the results (self-tested, your own key)
   frai verify <file>         re-check a signed file offline
+  Wire your own agent: https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/ADAPTER.md
 `);
     try {
         await program.parseAsync(process.argv);
