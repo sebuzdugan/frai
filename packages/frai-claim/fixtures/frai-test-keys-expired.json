@@ -1,0 +1,16 @@
+{
+  "issuer": "FRAI TEST KEY SET (fixtures only, not frai.cc)",
+  "key_id_rule": "ed25519: + first 16 hex characters of SHA-256 over the raw 32-byte Ed25519 public key",
+  "public_key_encoding": "raw 32-byte Ed25519 public key, standard base64",
+  "signature": "Ed25519 over the 32 raw bytes of the manifest SHA-256 (the sha256 of its canonical JSON)",
+  "keys": [
+    {
+      "key_id": "ed25519:a109cf74b8dfdcb7",
+      "alg": "Ed25519",
+      "public_key": "XH6VQEU1pz3A9zuo+r1mQyc0fQmrDUHYQWbR8fbFWeo=",
+      "status": "active",
+      "not_before": "2026-12-01T00:00:00Z",
+      "not_after": "2026-12-01T00:00:01Z"
+    }
+  ]
+}
