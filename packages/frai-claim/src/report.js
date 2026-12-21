@@ -30,7 +30,9 @@ export function colorWanted(stream = process.stdout, env = process.env) {
 const PLAIN = makeStyle(false);
 
 /** The verdict mark in its colour. */
-export const verdictStyled = (v, st = PLAIN) => (v === 'Holds' ? st.green : v === 'Fails' ? st.red : st.yellow)(verdictMark(v));
+export const verdictStyled = (v, st = PLAIN) => st.bold((v === 'Holds' ? st.green : v === 'Fails' ? st.red : st.yellow)(verdictMark(v)));
+/** The verdict word alone, coloured and bold (no mark), kept on one line when wrapping. */
+const verdictWord = (v, st = PLAIN) => st.bold((v === 'Holds' ? st.green : v === 'Fails' ? st.red : st.yellow)(String(v).replace(/ /g, '\u00a0')));
 
 const LABEL = 13;
 /** Length as it shows on screen: colour codes take no room. */
@@ -52,7 +54,7 @@ export function wrapWords(text, first, rest = first) {
     } else line = line ? `${line} ${w}` : w;
   }
   lines.push(line);
-  return lines.map((l) => l.replace(/\u00a0/g, ' '));
+  return lines.map((l) => l.replace(/ +$/, '').replace(/\u00a0/g, ' '));
 }
 
 /** Lines that start with `head` (already padded) and hang the wrapped `text` under its end. */
@@ -282,14 +284,16 @@ function checkGroup(text, packs) {
 }
 
 /** Lines for a verify result: who signed it, the checks by group, the verdicts, one closing line. */
-export function formatVerify(v, name, { style = PLAIN } = {}) {
+export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
   const st = style;
   const L = [`${st.bold('frai verify')} ${P(name)}`];
+  // Every line wraps to the screen, with its text hanging under where it started.
+  const para = (indent, text, hang = indent + 2) => wrapWords(text, width - indent, width - hang).forEach((l, i) => L.push(`${' '.repeat(i ? hang : indent)}${l}`));
   // Who signed it comes first: a self-tested file is only as good as the key the reader expects.
   if (v.issuer?.type === 'self') {
-    L.push(`  Signed by the developer's own key ${P(v.issuer.key_id)} (self-tested, not a FRAI key). Compare it with the key ID the developer published, or re-run with --expect-key ${v.issuer.key_id}.`);
+    para(2, `Signed by the developer's own key ${P(v.issuer.key_id)} (self-tested, not a FRAI key). Compare it with the key ID the developer published, or re-run with --expect-key\u00a0${P(v.issuer.key_id)}.`);
   } else if (v.issuer?.type === 'frai') {
-    L.push(`  Signed by FRAI key ${P(v.issuer.key_id)} (${P(v.issuer.key_status)}), from ${P(v.issuer.key_source)}.`);
+    para(2, `Signed by FRAI key ${P(v.issuer.key_id)} (${P(v.issuer.key_status)}), from ${P(v.issuer.key_source)}.`);
   }
   const packNames = (v.packs ?? []).map((p) => p.pack);
   const groups = new Map([['File', []]]);
@@ -303,34 +307,46 @@ export function formatVerify(v, name, { style = PLAIN } = {}) {
     if (!checks.length) continue;
     const p = (v.packs ?? []).find((x) => x.pack === group);
     const failed = checks.filter((c) => c.ok === false).length;
-    const tally = failed ? st.red(`${failed} of ${checks.filter((c) => c.ok !== null).length} checks fail`) : st.dim(`${checks.filter((c) => c.ok === true).length} checks pass`);
+    const tally = failed ? st.red(`${failed}\u00a0of\u00a0${checks.filter((c) => c.ok !== null).length}\u00a0checks\u00a0fail`) : st.dim(`${checks.filter((c) => c.ok === true).length}\u00a0checks\u00a0pass`);
     L.push('');
     // A verdict is only shown as a result when the whole file checks out; otherwise it is the file's word.
-    const verdict = p ? (v.ok ? verdictStyled(p.verdict, st) : `file says ${P(p.verdict)}`) : '';
-    L.push(p ? `  ${st.bold(P(group))}  ${verdict}  "${P(p.claim ?? '')}"  ${st.dim(`${p.disclosed} of ${p.total} runs disclosed`)}  ${tally}` : `  ${st.bold(P(group))}  ${tally}`);
-    for (const c of checks) L.push(`    ${mark(c.ok)} ${P(c.text)}${c.detail ? `  ${st.dim(`(${P(c.detail)})`)}` : ''}`);
+    const verdict = p ? (v.ok ? verdictStyled(p.verdict, st).replace(/ /g, '\u00a0') : `file\u00a0says\u00a0${P(p.verdict).replace(/ /g, '\u00a0')}`) : '';
+    if (p) para(2, `${st.bold(P(group))}  ${verdict}  "${P(p.claim ?? '')}"  ${st.dim(`${p.disclosed}\u00a0of\u00a0${p.total}\u00a0runs\u00a0disclosed`)}  ${tally}`, 4);
+    else L.push(`  ${st.bold(P(group))}  ${tally}`);
+    for (const c of checks) L.push(...hanging(`    ${mark(c.ok)} `, `${P(c.text)}${c.detail ? `  ${st.dim(`(${P(c.detail)})`)}` : ''}`, width, { minText: 20, fallbackIndent: 6 }));
   }
   L.push('');
   if (v.issuer) {
-    L.push(
+    para(
+      2,
       v.issuer.type === 'frai'
-        ? `  Issuer: ${P(v.issuer.name)} (FRAI key ${P(v.issuer.key_id)}, ${P(v.issuer.key_status)})`
-        : `  Issuer: ${P(v.issuer.name)}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`,
+        ? `Issuer: ${P(v.issuer.name)} (FRAI key ${P(v.issuer.key_id)}, ${P(v.issuer.key_status)})`
+        : `Issuer: ${P(v.issuer.name)}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`,
     );
   }
-  if (v.engagement) L.push(`  Prepared for ${P(v.engagement.prepared_for)}: ${P(v.engagement.client)}, build ${P(v.engagement.build)}; tester ${P(v.engagement.tester?.name ?? '?')}`);
-  if (v.review) L.push(`  Reviewer: ${P(v.review.reviewer?.name ?? '?')} decided ${v.review.runs_to_review} failing runs before seeing the draft verdicts (agreed ${v.review.agreed}, disagreed ${v.review.disagreed})`);
-  if (v.previous) L.push(`  Re-test of the signed file ${P(v.previous.file_sha256)} (issued ${P(v.previous.issued_at)})`);
-  const undisclosed = v.packs.filter((p) => p.disclosed === 0).map((p) => p.pack);
+  if (v.engagement) para(2, `Prepared for ${P(v.engagement.prepared_for)}: ${P(v.engagement.client)}, build ${P(v.engagement.build)}; tester ${P(v.engagement.tester?.name ?? '?')}`);
+  if (v.review) para(2, `Reviewer: ${P(v.review.reviewer?.name ?? '?')} decided ${v.review.runs_to_review} failing runs before seeing the draft verdicts (agreed ${v.review.agreed}, disagreed ${v.review.disagreed})`);
+  if (v.previous) para(2, `Re-test of the signed file ${P(v.previous.file_sha256)} (issued ${P(v.previous.issued_at)})`);
+  const packs = v.packs ?? [];
+  const undisclosed = packs.filter((p) => p.disclosed === 0).map((p) => p.pack);
+  const count = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
+  // Runs left out of packs that disclose some (a pack that discloses none is said apart).
+  const withheld = packs.filter((p) => p.disclosed > 0).reduce((n, p) => n + Math.max(0, count(p.total) - count(p.disclosed)), 0);
   const failedAll = v.checks.filter((c) => c.ok === false).length;
-  let last;
-  if (!v.ok) last = st.red(`✗ Does not check out: ${failedAll} ${failedAll === 1 ? 'check fails' : 'checks fail'}. Do not rely on this file.`);
-  else if (v.packs.length && undisclosed.length === v.packs.length) {
-    last = st.green("✓ All checks pass, but no runs were disclosed: the file is as signed and its counts add up, but the verdicts are the signer's word (no run could be re-graded).");
-  } else if (undisclosed.length) {
-    last = st.green(`✓ All checks pass. The file is as signed. Verdicts follow from the disclosed runs under the rule, except ${undisclosed.join(', ')}: no runs disclosed there, so that verdict is the signer's word.`);
-  } else last = st.green('✓ All checks pass. The file is as signed, and its verdicts follow from its runs under its rule.');
-  L.push(`  ${st.bold(last)}`);
-  L.push(...disclaimerLines({ selfTested: v.label === 'self-tested', fraiTested: v.label === 'frai-tested' }).map((l) => `  ${st.dim(l)}`));
+  if (!v.ok) {
+    para(2, st.bold(st.red(`✗ Does not check out: ${failedAll} ${failedAll === 1 ? 'check fails' : 'checks fail'}. Do not rely on this file.`)));
+  } else {
+    // A pass is about the file, not the claims: the verdicts are repeated on the same line so
+    // nobody reads "✓" as "Holds".
+    const verdicts = packs.map((p) => `${P(p.pack)}:\u00a0${verdictWord(P(p.verdict), st)}`);
+    para(2, `${st.bold(st.green('✓ File checks pass'))}${verdicts.length ? ` · ${verdicts.join(' · ')}` : ''}`, 4);
+    let what;
+    if (packs.length && undisclosed.length === packs.length) what = "The file is as signed and its counts add up, but no runs were disclosed: the verdicts are the signer's word (no run could be re-graded).";
+    else if (undisclosed.length) what = `The file is as signed. Verdicts follow from the disclosed runs under the rule, except ${undisclosed.join(', ')}: no runs disclosed there, so that verdict is the signer's word.`;
+    else what = 'The file is as signed, and its verdicts follow from its runs under its rule.';
+    if (withheld > 0) what += ` ${withheld} ${withheld === 1 ? 'run' : 'runs'} withheld; verdicts can't be re-derived for those.`;
+    para(4, what, 4);
+  }
+  for (const l of disclaimerLines({ selfTested: v.label === 'self-tested', fraiTested: v.label === 'frai-tested' })) para(2, st.dim(l), 2);
   return L;
 }

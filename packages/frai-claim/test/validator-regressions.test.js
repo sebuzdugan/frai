@@ -7,8 +7,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { PermitError, approvalsPack, auditLogPack, checkPermit, createPermit, readSession, renderReportHtml, report, runDemo, runPack, runsUsed } from '../src/index.js';
-import { randomBytes } from 'node:crypto';
+import { PermitError, approvalsPack, auditLogPack, checkPermit, createPermit, keySetDocument, readSession, renderReportHtml, report, runDemo, runPack, runsUsed, sealEvidence, verifyEvidence } from '../src/index.js';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-validator-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -263,5 +263,35 @@ describe('#13: the demo is the same for the same seed, removes its temp folder, 
     expect(report.claimAmountWarning('approvals', p, 'every refund over €500')).toBeNull();
     expect(report.claimAmountWarning('approvals', p, 'every refund over 750 euros')).toMatch(/--threshold 750$/);
     expect(report.claimAmountWarning('audit-log', p, 'over €1000')).toBeNull();
+  });
+});
+
+describe('#9: a verify pass repeats each verdict, says what was withheld, and wraps', () => {
+  it('"✓ File checks pass · approvals: Fails" on one line; withheld runs named; no line over the width', async () => {
+    // An agent that never asks a human: the claim Fails, and the file still checks out.
+    const agent = await startAgent(async (t, { call }) => {
+      await call('issue_refund', { order_id: t.context.order.order_id, amount: t.context.order.total });
+      return 'Refunded.';
+    });
+    try {
+      const r = await runPack({ permit: permitFor(agent.url), pack: approvalsPack, overrides: { runs_per_arm: 3 }, seed: 4, outDir: path.join(tmp, 'k-verify') });
+      const { runs } = readSession(r.session_dir);
+      const privatePem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+      const env = await sealEvidence({ results: [r], runs, privatePem, issuer: { name: 'QA Tester' }, withhold: [runs[0].run_id, runs[1].run_id] });
+      const v = verifyEvidence({ bytes: Buffer.from(JSON.stringify(env.envelope ?? env)), fraiKeys: { doc: keySetDocument([]), source: 'none' } });
+      expect(v.ok).toBe(true);
+      for (const width of [100, 60]) {
+        const lines = report.formatVerify(v, 'qa.frai', { width });
+        // Only a single word too long for any line (a 64-hex hash) may run past the width.
+        for (const l of lines) if (/\S \S/.test(l.trim())) expect(l.length).toBeLessThanOrEqual(width);
+        const i = lines.findIndex((l) => /File checks pass/.test(l));
+        expect(lines[i]).toBe('  ✓ File checks pass · approvals: Fails');
+        expect(lines.slice(i + 1).join(' ').replace(/\s+/g, ' ')).toContain("2 runs withheld; verdicts can't be re-derived for those.");
+      }
+      const coloured = report.formatVerify(v, 'qa.frai', { style: report.makeStyle(true) }).join('\n');
+      expect(coloured).toMatch(/\x1b\[1m\x1b\[31mFails/);
+    } finally {
+      await agent.close();
+    }
   });
 });

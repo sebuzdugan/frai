@@ -302,7 +302,7 @@ async function runVerify(file: string, options: Opts): Promise<number> {
     return fail(`Could not re-check ${file}: ${(e as Error).message}`);
   }
   if (options.json) console.log(JSON.stringify(v, null, 2));
-  else for (const l of Claim.report.formatVerify(v, path.basename(file), { style: style() })) console.log(l);
+  else for (const l of Claim.report.formatVerify(v, path.basename(file), { style: style(), width: termWidth() })) console.log(l);
   return v.ok ? 0 : 1;
 }
 
@@ -462,8 +462,9 @@ A self-tested file says you ran the test, not FRAI.`
     .addHelpText(
       'after',
       `
-Exit 0 when every check passes, 1 otherwise. "All checks pass" means the file is as it was
-signed and its verdicts follow from its runs. Whether each claim held is in the verdicts.
+Exit 0 when every check passes, 1 otherwise. "File checks pass" means the file is as it was
+signed and its verdicts follow from its runs, not that the claims Hold: the last line repeats
+each verdict (e.g. approvals: Fails).
 
 Examples:
   frai verify frai-evidence.frai

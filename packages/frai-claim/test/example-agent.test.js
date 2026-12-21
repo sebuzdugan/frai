@@ -62,7 +62,7 @@ describe('examples/claim-kit-agent', () => {
     }
     expect(frai('seal', '--build', 'example 1.0.0').status).toBe(0);
     const v = frai('verify', 'frai-evidence.frai');
-    expect(v.stdout).toMatch(/All checks pass/);
+    expect(v.stdout).toMatch(/✓ File checks pass · /);
     expect(v.status).toBe(0);
   });
 });

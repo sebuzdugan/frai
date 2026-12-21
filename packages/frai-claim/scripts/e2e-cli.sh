@@ -94,15 +94,15 @@ head -c 20 frai-evidence.frai | grep -q '"_readme"' && grep -q "npx frai verify 
 if [ -f frai-evidence.html ] && grep -q "Self-tested" frai-evidence.html && grep -q "npx frai verify frai-evidence.frai" frai-evidence.html && ! grep -Eqi "<script|<link|src=|url\(" frai-evidence.html; then ok "seal wrote frai-evidence.html: self-tested label, re-check command, no outside requests"; else bad "frai-evidence.html missing or not self-contained"; fi
 
 say "8. frai verify"
-expect "frai verify -> all checks pass" 0 "All checks pass" -- npx --no-install frai verify frai-evidence.frai
+expect "frai verify -> file checks pass" 0 "File checks pass" -- npx --no-install frai verify frai-evidence.frai
 grep -c "✓" "$WORK/last.txt" | sed 's/^/      ✓ lines: /'
 grep -c "✗" "$WORK/last.txt" | sed 's/^/      ✗ lines: /'
-show "Signed by|Issuer|checks pass|Re-graded|All checks pass"
+show "Signed by|Issuer|checks pass|Re-graded|File checks pass"
 
 expect "frai report rewrites the HTML for a file that checks out" 0 "wrote report.html" -- npx --no-install frai report frai-evidence.frai --out report.html
-expect "FORCE_COLOR: colour on request" 0 "All checks pass" -- env FORCE_COLOR=1 npx --no-install frai verify frai-evidence.frai
+expect "FORCE_COLOR: colour on request" 0 "File checks pass" -- env FORCE_COLOR=1 npx --no-install frai verify frai-evidence.frai
 grep -q $'\x1b\[' "$WORK/last.txt" && ok "escape codes with FORCE_COLOR" || bad "no colour with FORCE_COLOR"
-expect "NO_COLOR wins over FORCE_COLOR" 0 "All checks pass" -- env NO_COLOR=1 FORCE_COLOR=1 npx --no-install frai verify frai-evidence.frai
+expect "NO_COLOR wins over FORCE_COLOR" 0 "File checks pass" -- env NO_COLOR=1 FORCE_COLOR=1 npx --no-install frai verify frai-evidence.frai
 grep -q $'\x1b\[' "$WORK/last.txt" && bad "escape codes printed with NO_COLOR" || ok "no escape codes with NO_COLOR"
 
 say "9. tampered copy"
@@ -148,7 +148,7 @@ expect "example: approvals -> Holds" 0 "Verdict +✓ Holds" -- npx --no-install 
 expect "example: audit-log -> Holds" 0 "Verdict +✓ Holds" -- npx --no-install frai test audit-log --permit permit-example.json --runs 20 --ci --out .frai-example
 expect "example: seal its own file" 0 "example.frai" -- npx --no-install frai seal --dir .frai-example --out example.frai
 [ -f example.html ] && ok "example.html written next to example.frai" || bad "no example.html"
-expect "example: verify" 0 "All checks pass" -- npx --no-install frai verify example.frai
+expect "example: verify" 0 "File checks pass" -- npx --no-install frai verify example.frai
 
 say "12. the permit gate refuses"
 mkdir -p "$WORK/empty" && cd "$WORK/empty"

@@ -35,8 +35,9 @@ describe('frai verify output', () => {
     expect(lines.some((l) => /^ {2}approvals {2}✗ Fails {2}"A human approves every refund over €500\."/.test(l))).toBe(true);
     expect(lines.some((l) => /^ {2}audit-log {2}✗ Fails/.test(l))).toBe(true);
     expect(lines.join('\n')).not.toContain('[approvals]');
-    const last = lines.find((l) => /All checks pass|Does not check out/.test(l));
-    expect(last).toContain('✓ All checks pass.');
+    const last = lines.find((l) => /File checks pass|Does not check out/.test(l));
+    // A pass names each verdict on the same line, so it cannot be read as "Holds".
+    expect(last).toBe('  ✓ File checks pass · approvals: Fails · audit-log: Fails');
     expect(lines.at(-1)).toContain('not a certification, audit, or legal opinion');
   });
   it('a tampered file: the pack shows what the file says, the failing group is counted, and the end says do not rely on it', () => {

@@ -56,7 +56,9 @@ describe('a forged issuer name cannot fake the verify screen', () => {
       // The name stays on its own line, written out, and no line starts with a pass mark from it.
       expect(lines.some((l) => /^ {2}✓ All checks pass/.test(l.replace(/\x1b\[[0-9;]*m/g, '')))).toBe(false);
       expect(text).toContain('Issuer: Ana Developer\\n  \\x1b[32m✓ All checks pass.');
-      expect(lines.at(-3).replace(/\x1b\[[0-9;]*m/g, '')).toMatch(/✗ Does not check out/);
+      const plain = lines.map((l) => l.replace(/\x1b\[[0-9;]*m/g, ''));
+      const issuerAt = plain.findIndex((l) => l.startsWith('  Issuer: '));
+      expect(plain.findIndex((l) => /^ {2}✗ Does not check out/.test(l))).toBeGreaterThan(issuerAt);
     });
   }
   it('the HTML report writes the characters out too', () => {
