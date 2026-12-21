@@ -111,6 +111,6 @@ describe('frai-tested HTML report', () => {
     expect(t).toContain('FRAI-tested');
     expect(t).not.toContain('Self-tested');
     expect(t).toContain(`npx frai verify frai-test-key.frai --fetch-keys`);
-    for (const p of env.manifest.packs) expect(html).toContain(`class="verdict holds">Holds<`);
+    for (const p of env.manifest.packs) expect(html).toContain(`class="verdict ${p.verdict === 'Holds' ? 'holds' : p.verdict === 'Fails' ? 'fails' : 'close'}">${p.verdict}<`);
   });
 });

@@ -97,8 +97,7 @@ export const README_UNSIGNED = 'This note is not signed. frai verify warns when 
 /** True when `lines` is the note readmeLines would write for this file, under any file name. */
 export function readmeMatches(env, lines) {
   if (!Array.isArray(lines) || !lines.every((l) => typeof l === 'string')) return false;
-  const { _readme, ...rest } = env;
-  const want = readmeLines(rest, { fileName: '\u0000' });
+  const want = readmeLines(env, { fileName: '\u0000' });
   if (want.length !== lines.length) return false;
   return want.every((w, i) => {
     if (!w.includes('\u0000')) return w === lines[i];
@@ -127,6 +126,7 @@ export function readmeLines(env, { fileName = 'frai-evidence.frai' } = {}) {
 
 /** The signed file as written to disk: the note first, then the file, pretty-printed. */
 export function evidenceText(env, opts = {}) {
-  const { _readme, ...rest } = env;
+  const rest = { ...env };
+  delete rest._readme;
   return JSON.stringify({ _readme: readmeLines(rest, opts), ...rest }, null, 2) + '\n';
 }
