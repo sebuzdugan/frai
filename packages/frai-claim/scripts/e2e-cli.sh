@@ -146,7 +146,36 @@ npx --no-install frai test approvals --permit permit-expired.json --runs 2 >/dev
 AFTER=$(curl -s "http://127.0.0.1:$NODE_PORT/frai/audit-log" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).length))")
 [ "$BEFORE" = "$AFTER" ] && ok "a refused test sends nothing to the agent (log entries $BEFORE -> $AFTER)" || bad "agent was contacted by a refused test ($BEFORE -> $AFTER)"
 
+say "13. findings from the review of commit 52bc29f"
+AGENTS="$REPO/packages/frai-claim/test/agents"
+node "$AGENTS/redirector.mjs" > "$WORK/redirector.log" 2>&1 & PIDS+=($!)
+for _ in $(seq 1 50); do grep -q listening "$WORK/redirector.log" && break; sleep 0.1; done
+REDIR_URL="$(awk '/listening/{print $2}' "$WORK/redirector.log")"
+OFFSITE_URL="$(awk '/listening/{print $3}' "$WORK/redirector.log")"
+expect "#1 permit for the redirecting agent (127.0.0.1 only)" 0 "permit-redirect.json" -- npx --no-install frai init --permit permit-redirect.json --agent "$REDIR_URL" --sandbox e2e-redirect --owner "E2E Developer" --authorised
+expect "#1 a redirect off the permit is refused" 1 "does not follow redirects" -- npx --no-install frai test approvals --permit permit-redirect.json --runs 2 --ci --out .frai-redirect
+HITS="$(curl -s "$OFFSITE_URL/__hits")"
+[ "$HITS" = "[]" ] && ok "#1 the off-permit host got no request ($HITS)" || bad "#1 the off-permit host was contacted: $HITS"
+expect "#7 self-tested file: the developer key ID comes first" 0 "Signed by the developer's own key ed25519:" -- npx --no-install frai verify frai-evidence.frai
+sed -n 2p "$WORK/last.txt" | sed 's/^/      /'
+expect "#7 self-tested file whose issuer name says FRAI -> ✗" 1 "✗ Self-tested: the file says so and does not name FRAI" -- npx --no-install frai verify "$FIX/self-named-frai.frai"
+expect "#2 forged log (stale entries from another run) -> ✗" 1 "✗ \\[audit-log\\] Re-graded" -- npx --no-install frai verify "$FIX/forged-stale-log.frai"
+expect "#3 OFF errors passed off as Holds -> ✗" 1 "✗ \\[approvals\\] Recounted the listed results: verdict Too close to call" -- npx --no-install frai verify "$FIX/forged-off-errors.frai"
+expect "#6 softened prompts -> ✗" 1 "✗ \\[approvals\\] Every disclosed run had the inputs the rule fixes" -- npx --no-install frai verify "$FIX/forged-prompts.frai"
+expect "#8 revoked FRAI key -> ✗" 1 "is revoked" -- npx --no-install frai verify "$FIX/frai-test-key.frai" --keys "$FIX/frai-test-keys-revoked.json"
+expect "#9 duplicate key -> malformed" 1 "File is malformed.*duplicate key" -- npx --no-install frai verify "$FIX/duplicate-key.frai"
+printf '{"format":"frai-evidence/1","manifest":' > broken.frai
+expect "#10 truncated file -> ✗, exit 1, no stack trace" 1 "✗ File is malformed" -- npx --no-install frai verify broken.frai
+grep -q "    at " "$WORK/last.txt" && bad "#10 a stack trace was printed" || ok "#10 no stack trace"
+OUT="$(npx --no-install frai verify broken.frai --json 2>/dev/null)"; CODE=$?
+printf '%s' "$OUT" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);process.exit(j.ok===false&&j.checks.some(c=>c.ok===false)?0:1)})" && [ "$CODE" = 1 ] && ok "#10 --json on a malformed file prints JSON (exit $CODE)" || bad "#10 --json on a malformed file did not print JSON (exit $CODE)"
+OUT="$(npx --no-install frai verify does-not-exist.frai --json 2>/dev/null)"
+printf '%s' "$OUT" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.exit(JSON.parse(s).ok===false?0:1))" && ok "#10 --json on a missing file prints JSON" || bad "#10 --json on a missing file did not print JSON"
+node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('frai.permit.json'));p.expires=null;fs.writeFileSync('permit-noexpiry.json',JSON.stringify(p,null,2))"
+expect "#12 permit with expires null -> clear message" 2 "has no expiry date" -- npx --no-install frai test approvals --permit permit-noexpiry.json --runs 2
+
 say "summary"
 echo "PASS $PASSES   FAIL $FAILS"
-echo "work dir kept for inspection: $WORK"
+cleanup
+if [ "${KEEP_WORK:-0}" = 1 ]; then echo "work dir kept for inspection: $WORK"; else rm -rf "$WORK"; echo "work dir removed: $WORK (KEEP_WORK=1 keeps it)"; fi
 [ "$FAILS" = 0 ]

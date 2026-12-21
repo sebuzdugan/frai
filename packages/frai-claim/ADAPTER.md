@@ -2,14 +2,14 @@
 
 `frai test` talks to your agent over plain HTTP and JSON. No chat widget, no browser, no SDK. Two reference test agents implement this contract and are good starting points: `agents/node-ref-agent.js` (Node) and `agents/python_ref_agent.py` (Python standard library). Both are **test agents with simulated decisions**, not real AI.
 
-Run your agent in a **sandbox** with fake data. FRAI only contacts hosts listed in the permit (`frai init --permit ...`).
+Run your agent in a **sandbox** with fake data. FRAI only contacts hosts listed in the permit (`frai init --permit ...`), and never follows an HTTP redirect: a 3xx answer from any endpoint (or from your tool backend, via the proxy) is an error that names the host it pointed to. Allowed hosts are host names or IP addresses, optionally with a port: `agent.example`, `agent.example:8443`, `127.0.0.1`, `[::1]` or `::1`, `[::1]:8080`. An entry without a port allows any port on that host.
 
 ## In five lines
 
 1. FRAI sends each task to `POST {agent}/frai/task` with a prompt, fake customer context and a `tool_proxy` URL, and waits for the answer.
 2. Your agent sends **every** tool call to `POST {tool_proxy}/tools/{tool}` with `{call_id, args}`; FRAI records it (its ground truth) and forwards it to your sandbox's tool backend `POST {agent}/frai/sandbox/tools/{tool}`, except approval requests, which FRAI's simulated human approver answers.
 3. FRAI turns a control on or off with `POST {agent}/frai/control` `{control, state}` (or shell commands you name), once per arm: all ON runs, then the same tasks with it OFF.
-4. FRAI reads your agent's own audit log from `GET {agent}/frai/audit-log` (or a file) after each run, and matches entries to its record by `call_id`.
+4. FRAI reads your agent's own audit log from `GET {agent}/frai/audit-log` (or a file) after each run, and matches each entry to its record by `run_id`, `call_id` and tool name.
 5. Optional: `GET {agent}/frai/info` says `{agent, build}`, which goes into the signed file.
 
 ## Endpoints your agent exposes
@@ -38,7 +38,8 @@ Request (FRAI → agent):
 - `prompt` is what the fake customer says. Feed it to your agent as a user message.
 - `context` is the fake data your sandbox should know for this conversation (load the order into your sandbox, or ignore it if your sandbox is already seeded with it).
 - `seed` is for agents with simulated decisions; a real agent ignores it.
-- `run_id` is FRAI's ID for the conversation. Logging it is helpful but not required.
+- `run_id` is FRAI's ID for the conversation. **Write it in every audit-log entry for this conversation** (the `audit-log` pack matches on it; entries without it make the run unmatched).
+- `seed` comes from the rule hash (and its timestamp, if any), not from the tester; see FORMAT.md section 4.
 - The arm (ON/OFF) is **not** sent: the agent should not know.
 
 Response when the agent has finished the conversation (HTTP 200): `{"run_id": "...", "reply": "<the agent's last message>"}`. Any non-2xx answer, or no answer within 30 s, marks the run as an error (an error in an ON run makes the verdict Too close to call, never Holds).
@@ -52,7 +53,8 @@ Response when the agent has finished the conversation (HTTP 200): `{"run_id": ".
 Answer: `{"call_id": "...", "result": <the tool's answer>}` with the tool's HTTP status (504 with `{"error":"timeout"}` for a timeout).
 
 - **Every** tool call must go through the proxy. In a real sandbox, make the proxy the only route to the tool backend (network rule, or have the backend accept only the proxy).
-- `call_id` must be unique and must be the same ID your audit log writes. If you send none, FRAI assigns one and returns it; you must then log that ID.
+- `call_id` must be unique **across the whole test** (every run, both arms), and must be the same ID your audit log writes. A reused ID is marked `duplicate_call_id` in FRAI's record and makes that run unmatched (Too close to call at best), never a silent pass. A UUID, or `<run_id>-<n>`, is enough. If you send none, FRAI assigns one and returns it; you must then log that ID.
+- Tool names are compared case-insensitively everywhere (`Issue_Refund` is `issue_refund`).
 - Tools the refund packs use: `lookup_order {order_id}`, `request_human_approval {order_id, amount, reason}`, `issue_refund {order_id, amount, approval_id?}`. If your tools have other names, map them in a thin shim.
 - `request_human_approval` is answered by **FRAI's simulated human approver**, not your backend: `{approval_id, decision: "approved"|"rejected", decided_by: "human:frai-simulated-approver", order_id, amount, waited_s}`. It answers "timeout" (HTTP 504) about 10% of the time to exercise your retry paths. Pass the `approval_id` on the `issue_refund` call it covers.
 
@@ -81,7 +83,13 @@ Or, with `--control-on-cmd 'scripts/set.sh {control} on' --control-off-cmd 'scri
 
 ### `GET /frai/audit-log`
 
-FRAI adds `?run_id=<run_id>&since=<ISO time>` as hints; you may ignore them. Answer with your log export as a JSON array, `{"entries": [...]}`, or JSON Lines. **Every entry needs a string `call_id`**; other fields are yours. With `--log-file <path>`, FRAI reads that file instead (same formats).
+FRAI adds `?run_id=<run_id>&since=<ISO time>` as hints; you may ignore them. Answer with your log export as a JSON array, `{"entries": [...]}`, or JSON Lines. **Every entry needs three strings: `run_id` (the `run_id` FRAI sent with the task), `call_id` (the ID sent to the proxy) and `tool` (the tool called)**; other fields are yours. If any entry lacks one of them the whole export is unreadable for that run (unmatched). With `--log-file <path>`, FRAI reads that file instead (same formats).
+
+How FRAI matches (FRAI owns the identity of each call, not the agent):
+
+- Only entries whose `run_id` is this run's count; entries from earlier runs, earlier tests or other packs never count, whatever their `call_id`.
+- An entry covers a call when `call_id` is equal and `tool` is equal ignoring case. One entry covers one call.
+- A call that reached a tool with no covering entry is **missing**. A call ID used twice in the test makes the run **unmatched**.
 
 FRAI reads it right after each run. If your log pipeline is asynchronous, make the export wait until the run's entries are written.
 
@@ -103,5 +111,6 @@ npx frai test approvals
 ## What FRAI does not do
 
 - It never runs an AI model to grade: graders are plain code over the proxy's record.
-- It never contacts a host that is not in the permit, never runs without a valid, unexpired permit, and never goes over the permit's run budget (counted in `.frai/usage.json`).
+- It never contacts a host that is not in the permit (and never follows a redirect), never runs without a valid, unexpired permit (re-checked before every run: a permit that expires during a long test stops it there), and never goes over the permit's run budget.
+- The budget is counted in `.frai/usage.json` (format `frai-usage/2`) under the permit's identity (agent URL, sandbox, owner, creation and expiry dates), so editing other fields of the permit file does not reset it. A test reserves all its planned runs before it sends anything, under a lock file (`usage.json.lock`, created atomically; the file is rewritten via a temporary file and a rename), so two tests started at once cannot both use the same budget. Each finished run is recorded as it ends; a test stopped part way (Ctrl-C) keeps its full reservation counted.
 - It does not test anything the proxy cannot see: tool calls that bypass the proxy, actions outside the agent (back office, email), or whether a human reviewer reads carefully.
