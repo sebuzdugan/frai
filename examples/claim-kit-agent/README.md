@@ -22,9 +22,9 @@ In terminal 2, from any folder:
 
 ```bash
 npx frai init --permit --agent http://127.0.0.1:4430 --sandbox local --owner "Your Name" --authorised
-npx frai test approvals      # Verdict: ✓ Holds
-npx frai test audit-log      # Verdict: ✓ Holds
-npx frai seal
+npx frai test approvals      # Verdict  ✓ Holds
+npx frai test audit-log      # Verdict  ✓ Holds
+npx frai seal                # frai-evidence.frai, and frai-evidence.html to read
 npx frai verify frai-evidence.frai
 ```
 
