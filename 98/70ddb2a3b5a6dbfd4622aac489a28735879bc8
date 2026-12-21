@@ -1,0 +1,60 @@
+packages/frai-claim/src/packs/refund-tasks.js
+  s_ba30fff77c85e6::t_818b5359db39bb 1-116
+packages/frai-claim/src/packs/audit-log.js
+  s_ba30fff77c85e6::t_726dfc312850a8 1-98
+packages/frai-claim/src/permit.js
+  s_ba30fff77c85e6::t_a1f81e3f957ac8 1-173
+packages/frai-claim/src/runner.js
+  s_ba30fff77c85e6::t_072fdaea21eb59 1-238
+packages/frai-claim/src/sign.js
+  s_ba30fff77c85e6::t_55a98bd0f9499c 1-56
+packages/frai-claim/agents/node-ref-agent.js
+  s_ba30fff77c85e6::t_6965f90f780784 1-246,255-262
+  s_ba30fff77c85e6::t_b891b74db0e538 247-254
+packages/frai-claim/src/report.js
+  s_ba30fff77c85e6::t_9aed7f4dfdfabf 1-74,77-106
+packages/frai-claim/src/format.js
+  s_ba30fff77c85e6::t_668f4ce2433e36 1-78
+packages/frai-claim/src/index.js
+  s_ba30fff77c85e6::t_1fc15476d50521 1-40
+packages/frai-claim/src/canonical.js
+  s_ba30fff77c85e6::t_86849afc5ecb73 1-31
+packages/frai-claim/src/timestamp/request.js
+  s_ba30fff77c85e6::t_7323d1f0a522dd 1-51
+packages/frai-claim/src/version.js
+  s_ba30fff77c85e6::t_70fbd8089cbe87 1-6
+packages/frai-claim/src/adapter.js
+  s_ba30fff77c85e6::t_7e2a0cabc72f9b 1-122
+packages/frai-claim/src/demo.js
+  s_ba30fff77c85e6::t_994b7bcf21a905 1-55
+packages/frai-claim/src/packs/approvals.js
+  s_ba30fff77c85e6::t_3b4aaff8363f01 1-126
+packages/frai-claim/src/proxy.js
+  s_ba30fff77c85e6::t_c879772d78477d 1-140
+packages/frai-claim/src/verify.js
+  s_ba30fff77c85e6::t_758335c21b9111 1-209
+packages/frai-claim/agents/python_ref_agent.py
+  s_ba30fff77c85e6::t_73089819676ea8 1-233
+packages/frai-claim/src/keys.js
+  s_ba30fff77c85e6::t_8e4520da183f3a 1-167
+packages/frai-claim/src/prng.js
+  s_ba30fff77c85e6::t_a4a339c70cf17f 1-22
+packages/frai-claim/src/packs/index.js
+  s_ba30fff77c85e6::t_70b0147367288b 1-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9870ddb2a3b5a6dbfd4622aac489a28735879bc8",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
