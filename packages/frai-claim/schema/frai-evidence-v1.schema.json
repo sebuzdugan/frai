@@ -263,7 +263,7 @@
         },
         "error": { "type": ["string", "null"] },
         "vendor_log_status": { "type": "string" },
-        "vendor_log": { "type": ["array", "null"], "items": { "type": "object", "required": ["call_id"] } },
+        "vendor_log": { "type": ["array", "null"], "items": { "type": "object", "required": ["call_id", "run_id", "tool"] } },
         "salt": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
       }
     }

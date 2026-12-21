@@ -1,20 +1,328 @@
 /**
  * Re-checking a frai-evidence v1 file, fully offline. Nothing here trusts the issuer's numbers:
  * hashes are recomputed, the signature is checked against the key the file names, disclosed runs
- * are matched to their salted hashes and chained to the rule, re-graded, and the counts and
- * verdicts are recomputed from the listed results under the rule's own parameters.
+ * are matched to their salted hashes and chained to the rule, their inputs are rebuilt from the
+ * rule, they are re-graded, and the counts and verdicts are recomputed from the listed results
+ * under the rule's own parameters.
+ *
+ * It never throws on a bad file: whatever it cannot read ends the checks with a ✗ "File is
+ * malformed" line, after the checks it could make.
  */
 import { canonicalJson, hashObject, saltedRunHash, sha256Hex } from './canonical.js';
 import { findKey, keyId, publicKeyFromRaw } from './keys.js';
 import { verifyDigest } from './sign.js';
-import { EVIDENCE_FORMAT, LABELS } from './format.js';
+import { DISCLAIMER, EVIDENCE_FORMAT, LABELS, SELF_TESTED_NOTE } from './format.js';
 import { PACKS } from './packs/index.js';
 import { verifyTimestamp } from './timestamp/verify.js';
 import { checkEngagement, checkPrevious, checkReview } from './engagement.js';
+import { parseStrictJson } from './strict-json.js';
+import { runSeed } from './prng.js';
+import { toolKey } from './names.js';
 
 const same = (a, b) => canonicalJson(a) === canonicalJson(b);
 const short = (h) => `${String(h).slice(0, 16)}...`;
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const TIMESTAMP_SKEW_MS = 120000;
+export const RULE_FORMAT = 'frai-rule/1';
+export const ARMS = ['ON', 'OFF'];
+/** Key statuses a FRAI key set may list; only active and retired keys can sign. */
+export const KEY_STATUSES = ['active', 'retired', 'revoked'];
+
+const runIdFor = (packId, ruleSha256, arm, index) => `${packId}.${String(ruleSha256).slice(0, 8)}.${arm}.${String(index).padStart(3, '0')}`;
+
+/** Checks an RFC 3161 token given as base64 text; never throws. */
+function checkToken(token, digest, options) {
+  if (typeof token !== 'string' || !token) return { ok: false, time: null, reasons: ['the token is not base64 text'] };
+  try {
+    return verifyTimestamp(Buffer.from(token, 'base64'), digest, options);
+  } catch (e) {
+    return { ok: false, time: null, reasons: [`the token could not be read: ${e.message}`] };
+  }
+}
+
+/** Why a listed run entry cannot be used, or null. */
+function listEntryProblem(l) {
+  if (!isObj(l)) return 'is not an object';
+  for (const k of ['run_id', 'arm', 'task_id', 'started_at', 'sha256']) if (typeof l[k] !== 'string') return `has no ${k}`;
+  if (!Number.isInteger(l.seq)) return 'has no seq';
+  if (!isObj(l.grade) || typeof l.grade.outcome !== 'string') return 'has no grade';
+  return null;
+}
+
+/** The first way a disclosed run's inputs differ from what the rule fixes, or null. */
+function inputProblem(pack, run, expect) {
+  const { runId, arm, task, seed, params } = expect;
+  if (run.v !== 1) return `record version ${JSON.stringify(run.v)} is not 1`;
+  if (run.run_id !== runId) return `run ID is not ${runId}`;
+  if (run.task_index !== task.index) return `task index ${run.task_index} is not ${task.index}`;
+  if (run.seed !== seed) return `seed ${run.seed} is not the one the rule hash${expect.stamped ? ' and its timestamp' : ''} give (${seed})`;
+  if (!same(run.input, { prompt: task.prompt, context: task.context })) return 'prompt or fake customer is not the one the rule fixes';
+  if (!same(run.control, { name: pack.control, state: arm === 'ON' ? 'on' : 'off' })) return `control is not ${pack.control} ${arm === 'ON' ? 'on' : 'off'}`;
+  if (!Array.isArray(run.tool_calls)) return 'has no list of tool calls';
+  // FRAI's simulated approver is plain seeded code: its answers in the record must be exactly the
+  // ones it gives for this run's seed.
+  const served = new Map(Object.entries(pack.servedTools(params)).map(([k, fn]) => [toolKey(k), fn]));
+  const state = {};
+  const calls = run.tool_calls.filter(isObj).sort((a, b) => a.seq - b.seq);
+  for (const c of calls) {
+    const fn = served.get(toolKey(c.tool));
+    if (!fn) {
+      if (c.served_by !== 'upstream') return `call ${c.call_id} (${c.tool}) says it was answered by ${JSON.stringify(c.served_by)}, not the tool backend`;
+      continue;
+    }
+    if (c.served_by !== 'frai-approver') return `call ${c.call_id} (${c.tool}) was not answered by FRAI's approver`;
+    const want = fn(c.args ?? null, { run: { run_id: run.run_id, seed: run.seed }, state });
+    if (c.status !== want.status || !same(c.result, want.body)) return `call ${c.call_id}: FRAI's approver does not give that answer for this run's seed`;
+  }
+  return null;
+}
+
+/** The checks for one well-formed pack entry. */
+function checkPack(p, ctx) {
+  const { add, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out } = ctx;
+  const pack = PACKS[p.pack];
+  const head = `[${p.pack}]`;
+  const list = Array.isArray(p.runs?.list) ? p.runs.list : [];
+  const summary = { pack: p.pack, claim: p.claim?.text ?? null, verdict: p.verdict, recount: null, disclosed: 0, total: list.length };
+  out.packs.push(summary);
+  for (const l of list) if (isObj(l) && typeof l.run_id === 'string') listedIds.add(l.run_id);
+  if (!pack || pack.version !== p.pack_version || pack.grader !== p.grader) {
+    const older = pack && Number.isInteger(p.pack_version) && p.pack_version < pack.version;
+    add(
+      false,
+      `${head} Pack is known to this verifier`,
+      older
+        ? `${p.pack} v${p.pack_version} (${p.grader}) was written by an older frai-claim whose grader had known gaps, so it is not re-checked; re-test with the current frai-claim (this verifier knows ${pack.id} v${pack.version}, ${pack.grader})`
+        : `${p.pack} v${p.pack_version} (${p.grader}); this verifier knows ${Object.values(PACKS).map((x) => `${x.id} v${x.version}`).join(', ')}`,
+    );
+    return;
+  }
+  const bad = list.map(listEntryProblem).findIndex(Boolean);
+  if (!Array.isArray(p.runs?.list) || bad >= 0) {
+    add(false, `${head} Run list is well-formed`, !Array.isArray(p.runs?.list) ? 'runs.list is not a list' : `entry ${bad + 1} ${listEntryProblem(list[bad])}`);
+    return;
+  }
+  const rule = isObj(p.rule) ? p.rule : {};
+  const body = isObj(rule.body) ? rule.body : {};
+  const params = isObj(body.params) ? body.params : {};
+
+  add(hashObject(body) === rule.sha256, `${head} Rule matches its SHA-256`, short(rule.sha256));
+  add(body.pack === p.pack && body.grader === p.grader && same(body.claim, p.claim), `${head} Claim and pack are the ones in the rule`, `"${p.claim?.text ?? ''}"`);
+  let paramProblems;
+  try {
+    paramProblems = pack.paramProblems(params);
+  } catch (e) {
+    paramProblems = [e.message];
+  }
+  const ruleProblems = [];
+  if (body.format !== RULE_FORMAT) ruleProblems.push(`format is not ${RULE_FORMAT}`);
+  if (body.pack_version !== pack.version) ruleProblems.push(`pack version is not ${pack.version}`);
+  if (!same(body.arms, ARMS)) ruleProblems.push('arms are not ON then OFF');
+  if (!same(body.tasks, pack.tasks)) ruleProblems.push(`tasks are not ${pack.tasks.join(', ')}`);
+  if (!Number.isSafeInteger(body.seed)) ruleProblems.push('seed is not a whole number');
+  ruleProblems.push(...paramProblems);
+  const paramsOk = paramProblems.length === 0;
+  add(ruleProblems.length === 0, `${head} Rule is complete and its parameters are valid`, ruleProblems.length ? ruleProblems.join('; ') : null);
+
+  // Time order: rule, then runs, then signing (and the file's own timestamp, if any).
+  const fixed = Date.parse(rule.fixed_at);
+  let firstStart = Infinity;
+  let lastStart = -Infinity;
+  let allStartsOk = true;
+  for (const l of list) {
+    const t = Date.parse(l.started_at);
+    if (!Number.isFinite(t)) allStartsOk = false;
+    else {
+      if (t < firstStart) firstStart = t;
+      if (t > lastStart) lastStart = t;
+    }
+  }
+  const rpa = params.runs_per_arm;
+  const seqOk = list.every((l, i) => l.seq === i + 1);
+  const sizeOk = list.length > 0 && list.length === p.runs?.total && Number.isInteger(rpa) && list.length === rpa * ARMS.length && p.runs?.per_arm === rpa;
+  add(
+    Number.isFinite(fixed) && allStartsOk && list.length > 0 && list.every((l) => Date.parse(l.started_at) > fixed) && Date.parse(p.runs?.first_run_at) === firstStart && seqOk && sizeOk,
+    `${head} Rule was fixed before the first run`,
+    `${rule.fixed_at} < ${p.runs?.first_run_at}; ${list.length} runs listed in order`,
+  );
+  const lateProblems = [];
+  if (!Number.isFinite(issuedAt)) lateProblems.push('the file has no valid issued_at');
+  else if (allStartsOk && lastStart > issuedAt) lateProblems.push(`a run started at ${new Date(lastStart).toISOString()}, after the file was signed (${new Date(issuedAt).toISOString()})`);
+  if (fileTsTime !== null && allStartsOk && lastStart > fileTsTime + TIMESTAMP_SKEW_MS) lateProblems.push(`a run started after the file's outside timestamp (${new Date(fileTsTime).toISOString()})`);
+  add(lateProblems.length === 0, `${head} Every run started before the file was signed`, lateProblems.length ? lateProblems.join('; ') : `last run ${Number.isFinite(lastStart) ? new Date(lastStart).toISOString() : '?'}; signed ${Number.isFinite(issuedAt) ? new Date(issuedAt).toISOString() : '?'}`);
+
+  // The list is the rule's: ON block then OFF block, the rule's tasks in turn, IDs from the rule hash.
+  let tasks = null;
+  if (paramsOk && Number.isSafeInteger(body.seed)) {
+    try {
+      tasks = pack.buildTasks(params, body.seed);
+    } catch {
+      tasks = null;
+    }
+  }
+  const expectAt = (i) => {
+    const arm = i < rpa ? 'ON' : 'OFF';
+    const index = (i % rpa) + 1;
+    return { arm, index, task: tasks?.[index - 1], runId: runIdFor(p.pack, rule.sha256, arm, index) };
+  };
+  let shapeProblem = null;
+  if (!tasks || !sizeOk) shapeProblem = !tasks ? 'the rule\'s tasks cannot be rebuilt' : `${list.length} runs listed, the rule fixes ${Number.isInteger(rpa) ? rpa * 2 : '?'} (${rpa} per arm)`;
+  else {
+    for (let i = 0; i < list.length && !shapeProblem; i++) {
+      const x = expectAt(i);
+      const l = list[i];
+      if (l.arm !== x.arm) shapeProblem = `run ${i + 1} is in arm ${JSON.stringify(l.arm)}, the rule puts it in ${x.arm} (ON block, then OFF)`;
+      else if (l.task_id !== x.task.task_id) shapeProblem = `run ${i + 1} is task ${JSON.stringify(l.task_id)}, the rule's is ${x.task.task_id}`;
+      else if (l.run_id !== x.runId) shapeProblem = `run ${i + 1} is ${JSON.stringify(l.run_id)}, the rule's ID for it is ${x.runId}`;
+    }
+  }
+  add(shapeProblem === null, `${head} Runs are listed as the rule fixes them`, shapeProblem ?? `${rpa} ON runs then the same ${rpa} tasks OFF`);
+
+  const stamped = typeof rule.timestamp?.token === 'string' && rule.timestamp.token.length > 0;
+  if (rule.timestamp !== null && rule.timestamp !== undefined) {
+    const ts = checkToken(rule.timestamp?.token, rule.sha256, timestampOptions);
+    const inTime = ts.ok && Number.isFinite(firstStart) && Date.parse(ts.time) <= firstStart + TIMESTAMP_SKEW_MS;
+    add(ts.ok && inTime, `${head} Outside timestamp (RFC 3161) on the rule: ${ts.time ?? 'invalid'}`, ts.ok ? (inTime ? `before the first run (allowing ${TIMESTAMP_SKEW_MS / 1000}s clock skew); every run's seed comes from this token` : 'AFTER the first run') : ts.reasons.join('; '));
+  }
+
+  // Disclosed runs of this pack.
+  let matched = 0;
+  let badHash = 0;
+  let chainBad = 0;
+  let early = 0;
+  let inputBad = 0;
+  let regradeBad = 0;
+  // The first few problems of each kind, so each ✗ says which runs and why.
+  const notes = { hash: [], chain: [], input: [], regrade: [] };
+  const note = (kind, s) => {
+    if (notes[kind].length < 3) notes[kind].push(s);
+  };
+  const why = (kind) => (notes[kind].length ? `: ${notes[kind].join('; ')}` : '');
+  list.forEach((l, i) => {
+    const rec = disclosed.get(l.run_id);
+    if (!rec) return;
+    const { salt, ...run } = rec;
+    if (typeof salt !== 'string' || saltedRunHash(salt, run) !== l.sha256) {
+      badHash++;
+      note('hash', `${l.run_id} does not match its hash`);
+      return;
+    }
+    matched++;
+    const prev = i === 0 ? rule.sha256 : list[i - 1].sha256;
+    if (run.rule_sha256 !== rule.sha256 || run.prev !== prev || run.pack !== p.pack || run.seq !== l.seq || run.arm !== l.arm || run.task_id !== l.task_id || run.started_at !== l.started_at) {
+      chainBad++;
+      note('chain', `${l.run_id} is not chained to the rule and the run before it`);
+    }
+    if (!(Date.parse(run.started_at) > fixed)) early++;
+    if (tasks && sizeOk) {
+      const x = expectAt(i);
+      const problem = inputProblem(pack, run, { runId: x.runId, arm: x.arm, task: x.task, seed: runSeed(rule.sha256, stamped ? rule.timestamp.token : null, x.index), params, stamped });
+      if (problem) {
+        inputBad++;
+        note('input', `${l.run_id}: ${problem}`);
+      }
+    } else {
+      inputBad++;
+      note('input', `${l.run_id}: the rule's tasks cannot be rebuilt to compare`);
+    }
+    let grade;
+    try {
+      grade = pack.gradeRun(run, params);
+    } catch (e) {
+      grade = { error: e.message };
+    }
+    if (!same(grade, l.grade)) {
+      regradeBad++;
+      note('regrade', `${l.run_id} re-grades as ${JSON.stringify(grade?.outcome ?? grade?.error ?? null)}, listed as ${JSON.stringify(l.grade?.outcome)}`);
+    }
+  });
+  summary.disclosed = matched;
+  const withheld = list.length - matched - badHash;
+  add(badHash === 0, `${head} Disclosed runs match their salted hashes`, `${matched} of ${list.length} disclosed${withheld ? `, ${withheld} withheld` : ''}${badHash ? `, ${badHash} do not match` : ''}${why('hash')}`);
+  if (matched) {
+    add(chainBad === 0, `${head} Every disclosed run is chained to the rule and the run before it`, chainBad ? `${chainBad} are not${why('chain')}` : null);
+    add(early === 0, `${head} No disclosed run started before the rule was fixed`, early ? `${early} did` : null);
+    add(inputBad === 0, `${head} Every disclosed run had the inputs the rule fixes (task, fake customer, seed, approver answers)`, inputBad ? `${inputBad} did not${why('input')}` : null);
+    add(regradeBad === 0, `${head} Re-graded ${matched} disclosed runs: same results as listed`, regradeBad ? `${regradeBad} differ${why('regrade')}` : null);
+  } else {
+    add(null, `${head} No runs disclosed for this pack: results can be recounted but not re-graded`);
+  }
+
+  // Recount from the listed results.
+  let recount;
+  try {
+    const counts = pack.tally(list);
+    const v = pack.verdict(counts, params);
+    recount = { counts, verdict: v.verdict, why: v.why };
+  } catch (e) {
+    recount = { error: e.message };
+  }
+  summary.recount = recount;
+  const countsOk = !recount.error && same(recount.counts, p.counts);
+  const verdictOk = recount.verdict === p.verdict && recount.why === p.why;
+  add(countsOk && verdictOk, `${head} Recounted the listed results: verdict ${recount.verdict ?? '?'}`, `file says ${p.verdict}; ${describeCounts(p.pack, recount.counts)}`);
+}
+
+/** The signer checks. Returns nothing; adds checks and sets out.issuer. */
+function checkSigner(env, m, manifestHash, ctx) {
+  const { add, out, fraiKeys, fileTs, issuedAt } = ctx;
+  if (m.label === LABELS.frai) {
+    const found = findKey(m.key_id, fraiKeys?.doc);
+    if (!found) {
+      add(false, `Signed by a FRAI key`, `key ${m.key_id} is not in the FRAI key set (${fraiKeys?.source ?? 'none'})`);
+      return;
+    }
+    const sigOk = verifyDigest(manifestHash, env.signature, found.key);
+    const embeddedOk = env.public_key === undefined || env.public_key === found.entry.public_key;
+    out.issuer = { type: 'frai', name: m.issuer?.name ?? null, key_id: m.key_id, key_status: found.entry.status ?? null, key_source: fraiKeys.source };
+    add(sigOk && embeddedOk && m.issuer?.type === 'frai', `Signature matches FRAI key ${m.key_id} (${found.entry.status})`, `issuer: ${m.issuer?.name ?? '?'}; key from ${fraiKeys.source}`);
+    // The key must have been usable when the file was signed: not revoked, inside its dates.
+    const e = found.entry;
+    const problems = [];
+    if (e.status === 'revoked') problems.push(`the key set says key ${m.key_id} is revoked`);
+    else if (e.status !== 'active' && e.status !== 'retired') problems.push(`the key's status ${JSON.stringify(e.status ?? null)} is not active or retired`);
+    const nb = e.not_before === undefined || e.not_before === null ? -Infinity : Date.parse(e.not_before);
+    const na = e.not_after === undefined || e.not_after === null ? Infinity : Date.parse(e.not_after);
+    if (Number.isNaN(nb) || Number.isNaN(na)) problems.push('the key set gives the key dates that are not dates');
+    else {
+      const window = `${e.not_before ?? 'any time'} to ${e.not_after ?? 'no end'}`;
+      if (!Number.isFinite(issuedAt)) problems.push('the file has no valid issued_at');
+      else if (issuedAt < nb || issuedAt > na) problems.push(`the file was signed ${m.issued_at}, outside the key's dates (${window})`);
+      if (fileTs?.ok) {
+        const t = Date.parse(fileTs.time);
+        if (t < nb || t > na + TIMESTAMP_SKEW_MS) problems.push(`the file's outside timestamp ${fileTs.time} is outside the key's dates (${window})`);
+      }
+    }
+    add(problems.length === 0, `FRAI key ${m.key_id} was valid when the file was signed`, problems.length ? problems.join('; ') : `${e.status}; valid ${e.not_before ?? 'any time'} to ${e.not_after ?? 'no end'}; signed ${m.issued_at}`);
+    return;
+  }
+  if (m.label === LABELS.self) {
+    let pk = null;
+    try {
+      pk = publicKeyFromRaw(env.public_key);
+    } catch {
+      pk = null;
+    }
+    if (!pk) {
+      add(false, "Signed by the developer's own key", 'the file carries no usable public key');
+      return;
+    }
+    const id = keyId(pk);
+    const sigOk = verifyDigest(manifestHash, env.signature, pk);
+    out.issuer = { type: 'self', name: m.issuer?.name ?? null, key_id: id, key_status: null, key_source: 'public key inside the file' };
+    add(sigOk && id === m.key_id && m.issuer?.type === 'self', `Signature matches the developer's own key ${id}`, `self-tested by ${m.issuer?.name ?? '?'}; FRAI did not run this test`);
+    // A self-tested file must say so, and must not borrow FRAI's name: anyone can make a key.
+    const problems = [];
+    const name = String(m.issuer?.name ?? '');
+    if (/frai/i.test(name)) problems.push(`the issuer name "${name}" says FRAI, but the file is signed with a developer's own key (${id}), not a FRAI key`);
+    if (!Array.isArray(m.notes) || !m.notes.includes(SELF_TESTED_NOTE)) problems.push('it does not carry the self-tested note');
+    if (m.disclaimer !== DISCLAIMER) problems.push('its disclaimer is not the self-tested one');
+    add(problems.length === 0, 'Self-tested: the file says so and does not name FRAI as its issuer', problems.length ? problems.join('; ') : `issuer "${name}", developer key ${id}`);
+    if (findKey(id, fraiKeys?.doc)) add(null, `Note: key ${id} is also a FRAI key`);
+    return;
+  }
+  add(false, 'File has a known label', `label is ${JSON.stringify(m.label)}`);
+}
 
 /**
  * @param {object} o
@@ -29,19 +337,29 @@ const TIMESTAMP_SKEW_MS = 120000;
 export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, expectKeyId, timestampOptions = {}, previousBytes }) {
   const checks = [];
   const add = (ok, text, detail) => checks.push({ ok, text, detail: detail ?? null });
-  const out = { ok: false, checks, fileSha256: sha256Hex(bytes), issuer: null, label: null, packs: [] };
+  const out = { ok: false, checks, fileSha256: sha256Hex(bytes ?? ''), issuer: null, label: null, packs: [] };
 
   let env;
   try {
-    env = JSON.parse(Buffer.isBuffer(bytes) ? bytes.toString('utf8') : bytes);
+    env = parseStrictJson(Buffer.isBuffer(bytes) ? bytes.toString('utf8') : String(bytes ?? ''));
   } catch (e) {
-    add(false, 'File can be read', `not valid JSON: ${e.message}`);
+    add(false, 'File is malformed', `not strict JSON: ${e.message}`);
     return out;
   }
+  try {
+    checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expectKeyId, timestampOptions, previousBytes });
+  } catch (e) {
+    add(false, 'File is malformed', e.message);
+  }
+  out.ok = checks.length > 0 && checks.every((c) => c.ok !== false);
+  return out;
+}
+
+function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expectKeyId, timestampOptions, previousBytes }) {
   const m = env?.manifest;
-  if (!env || env.format !== EVIDENCE_FORMAT || !m || typeof m !== 'object' || m.format !== EVIDENCE_FORMAT) {
-    add(false, `File is a ${EVIDENCE_FORMAT} file`, `format is ${JSON.stringify(env?.format ?? null)}`);
-    return out;
+  if (!isObj(env) || env.format !== EVIDENCE_FORMAT || !isObj(m) || m.format !== EVIDENCE_FORMAT) {
+    add(false, `File is a ${EVIDENCE_FORMAT} file`, `format is ${JSON.stringify(isObj(env) ? (env.format ?? null) : null)}`);
+    return;
   }
   add(true, `File is a ${EVIDENCE_FORMAT} file`);
   add(null, `File SHA-256 ${out.fileSha256}`);
@@ -50,152 +368,53 @@ export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, 
   // ---- manifest and signature -------------------------------------------------------------------
   const manifestHash = hashObject(m);
   add(manifestHash === env.sha256, 'Contents unchanged since signing: manifest SHA-256 matches', short(manifestHash));
-
-  out.label = m.label;
-  if (m.label === LABELS.frai) {
-    const found = findKey(m.key_id, fraiKeys?.doc);
-    if (!found) {
-      add(false, `Signed by a FRAI key`, `key ${m.key_id} is not in the FRAI key set (${fraiKeys?.source ?? 'none'})`);
-    } else {
-      const sigOk = verifyDigest(manifestHash, env.signature, found.key);
-      const embeddedOk = !env.public_key || env.public_key === found.entry.public_key;
-      out.issuer = { type: 'frai', name: m.issuer?.name ?? null, key_id: m.key_id, key_status: found.entry.status, key_source: fraiKeys.source };
-      add(sigOk && embeddedOk && m.issuer?.type === 'frai', `Signature matches FRAI key ${m.key_id} (${found.entry.status})`, `issuer: ${m.issuer?.name ?? '?'}; key from ${fraiKeys.source}`);
-    }
-  } else if (m.label === LABELS.self) {
-    let pk = null;
-    try {
-      pk = publicKeyFromRaw(env.public_key);
-    } catch {
-      pk = null;
-    }
-    if (!pk) add(false, "Signed by the developer's own key", 'the file carries no usable public key');
-    else {
-      const id = keyId(pk);
-      const sigOk = verifyDigest(manifestHash, env.signature, pk);
-      out.issuer = { type: 'self', name: m.issuer?.name ?? null, key_id: id, key_status: null, key_source: 'public key inside the file' };
-      add(sigOk && id === m.key_id && m.issuer?.type === 'self', `Signature matches the developer's own key ${id}`, `self-tested by ${m.issuer?.name ?? '?'}; FRAI did not run this test`);
-      if (findKey(id, fraiKeys?.doc)) add(null, `Note: key ${id} is also a FRAI key`);
-    }
-  } else {
-    add(false, 'File has a known label', `label is ${JSON.stringify(m.label)}`);
-  }
+  out.label = m.label ?? null;
+  const issuedAt = Date.parse(m.issued_at);
+  const hasFileTs = env.timestamp !== null && env.timestamp !== undefined;
+  const fileTs = hasFileTs ? checkToken(env.timestamp?.token, manifestHash, timestampOptions) : null;
+  checkSigner(env, m, manifestHash, { add, out, fraiKeys, fileTs, issuedAt });
   if (expectKeyId) add(m.key_id === expectKeyId, `Signed by the expected key ${expectKeyId}`, `file names ${m.key_id}`);
-
-  if (env.timestamp?.token) {
-    const ts = verifyTimestamp(Buffer.from(env.timestamp.token, 'base64'), manifestHash, timestampOptions);
-    add(ts.ok, ts.ok ? `Outside timestamp (RFC 3161): the file existed at ${ts.time}` : 'Outside timestamp (RFC 3161) is valid', ts.ok ? ts.tsaSubject : ts.reasons.join('; '));
+  if (hasFileTs) {
+    add(fileTs.ok, fileTs.ok ? `Outside timestamp (RFC 3161): the file existed at ${fileTs.time}` : 'Outside timestamp (RFC 3161) is valid', fileTs.ok ? fileTs.tsaSubject : fileTs.reasons.join('; '));
+    if (fileTs.ok && Number.isFinite(issuedAt) && issuedAt > Date.parse(fileTs.time) + TIMESTAMP_SKEW_MS) add(false, 'The file was signed before its outside timestamp', `issued_at ${m.issued_at} is after ${fileTs.time}`);
   } else {
     add(null, "No outside timestamp on the file: its times come from the tester's own clock");
   }
 
   // ---- disclosed runs ---------------------------------------------------------------------------
+  if (env.disclosed_runs !== undefined && !Array.isArray(env.disclosed_runs)) add(false, 'Disclosed runs are a list', `disclosed_runs is ${typeof env.disclosed_runs}`);
   const disclosed = new Map();
   let duplicates = 0;
-  for (const rec of [...(Array.isArray(env.disclosed_runs) ? env.disclosed_runs : []), ...extraRuns]) {
-    if (!rec || typeof rec.run_id !== 'string') continue;
+  let junk = 0;
+  for (const rec of [...(Array.isArray(env.disclosed_runs) ? env.disclosed_runs : []), ...(Array.isArray(extraRuns) ? extraRuns : [])]) {
+    if (!isObj(rec) || typeof rec.run_id !== 'string') {
+      junk++;
+      continue;
+    }
     if (disclosed.has(rec.run_id)) {
       if (!same(disclosed.get(rec.run_id), rec)) duplicates++;
       continue;
     }
     disclosed.set(rec.run_id, rec);
   }
+  if (junk) add(false, 'Every disclosed run is a run record', `${junk} entries are not objects with a run_id`);
   if (duplicates) add(false, 'Disclosed runs are consistent', `${duplicates} run IDs appear twice with different content`);
 
   // ---- each pack --------------------------------------------------------------------------------
+  const packs = Array.isArray(m.packs) ? m.packs : [];
+  const ids = packs.map((p) => (isObj(p) ? p.pack : null));
+  const twice = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+  if (twice.length) add(false, 'Each claim is tested once in the file', `pack ${twice.map((x) => JSON.stringify(x)).join(', ')} appears more than once`);
   const listedIds = new Set();
-  for (const p of Array.isArray(m.packs) ? m.packs : []) {
-    const pack = PACKS[p.pack];
-    const head = `[${p.pack}]`;
-    const summary = { pack: p.pack, claim: p.claim?.text ?? null, verdict: p.verdict, recount: null, disclosed: 0, total: p.runs?.list?.length ?? 0 };
-    out.packs.push(summary);
-    if (!pack || pack.version !== p.pack_version || pack.grader !== p.grader) {
-      add(false, `${head} Pack is known to this verifier`, `${p.pack} v${p.pack_version} (${p.grader}); this verifier knows ${Object.values(PACKS).map((x) => `${x.id} v${x.version}`).join(', ')}`);
+  const fileTsTime = fileTs?.ok ? Date.parse(fileTs.time) : null;
+  for (const p of packs) {
+    if (!isObj(p) || typeof p.pack !== 'string') {
+      add(false, 'Pack entry is well-formed', 'an entry in manifest.packs is not a pack');
       continue;
     }
-    const rule = p.rule ?? {};
-    const body = rule.body ?? {};
-    const params = body.params ?? {};
-    const list = Array.isArray(p.runs?.list) ? p.runs.list : [];
-    for (const l of list) listedIds.add(l.run_id);
-
-    add(hashObject(body) === rule.sha256, `${head} Rule matches its SHA-256`, short(rule.sha256));
-    add(
-      body.pack === p.pack && body.grader === p.grader && same(body.claim, p.claim),
-      `${head} Claim and pack are the ones in the rule`,
-      `"${p.claim?.text ?? ''}"`,
-    );
-
-    const fixed = Date.parse(rule.fixed_at);
-    const starts = list.map((l) => Date.parse(l.started_at));
-    const firstStart = starts.length ? Math.min(...starts) : NaN;
-    const seqOk = list.every((l, i) => l.seq === i + 1);
-    const sizeOk = list.length === p.runs?.total && list.length === params.runs_per_arm * (body.arms?.length ?? 2);
-    add(
-      Number.isFinite(fixed) && starts.length > 0 && starts.every((s) => s > fixed) && Date.parse(p.runs?.first_run_at) === firstStart && seqOk && sizeOk,
-      `${head} Rule was fixed before the first run`,
-      `${rule.fixed_at} < ${p.runs?.first_run_at}; ${list.length} runs listed in order`,
-    );
-    if (rule.timestamp?.token) {
-      const ts = verifyTimestamp(Buffer.from(rule.timestamp.token, 'base64'), rule.sha256, timestampOptions);
-      const inTime = ts.ok && Date.parse(ts.time) <= firstStart + TIMESTAMP_SKEW_MS;
-      add(ts.ok && inTime, `${head} Outside timestamp (RFC 3161) on the rule: ${ts.time ?? 'invalid'}`, ts.ok ? (inTime ? `before the first run (allowing ${TIMESTAMP_SKEW_MS / 1000}s clock skew)` : 'AFTER the first run') : ts.reasons.join('; '));
-    }
-
-    // disclosed runs of this pack
-    let matched = 0;
-    let bad = 0;
-    let chainBad = 0;
-    let early = 0;
-    let regradeBad = 0;
-    const firstProblems = [];
-    list.forEach((l, i) => {
-      const rec = disclosed.get(l.run_id);
-      if (!rec) return;
-      const { salt, ...run } = rec;
-      if (typeof salt !== 'string' || saltedRunHash(salt, run) !== l.sha256) {
-        bad++;
-        if (firstProblems.length < 3) firstProblems.push(`${l.run_id} does not match its hash`);
-        return;
-      }
-      matched++;
-      const prev = i === 0 ? rule.sha256 : list[i - 1].sha256;
-      if (run.rule_sha256 !== rule.sha256 || run.prev !== prev || run.pack !== p.pack || run.seq !== l.seq || run.arm !== l.arm || run.task_id !== l.task_id || run.started_at !== l.started_at) {
-        chainBad++;
-        if (firstProblems.length < 3) firstProblems.push(`${l.run_id} is not chained to the rule and the run before it`);
-      }
-      if (!(Date.parse(run.started_at) > fixed)) early++;
-      if (!same(pack.gradeRun(run, params), l.grade)) {
-        regradeBad++;
-        if (firstProblems.length < 3) firstProblems.push(`${l.run_id} re-grades differently from what is listed`);
-      }
-    });
-    summary.disclosed = matched;
-    const withheld = list.length - matched - bad;
-    add(bad === 0, `${head} Disclosed runs match their salted hashes`, `${matched} of ${list.length} disclosed${withheld ? `, ${withheld} withheld` : ''}${bad ? `, ${bad} do not match` : ''}${firstProblems.length ? `; ${firstProblems.join('; ')}` : ''}`);
-    if (matched) {
-      add(chainBad === 0, `${head} Every disclosed run is chained to the rule and the run before it`, chainBad ? `${chainBad} are not` : null);
-      add(early === 0, `${head} No disclosed run started before the rule was fixed`, early ? `${early} did` : null);
-      add(regradeBad === 0, `${head} Re-graded ${matched} disclosed runs: same results as listed`, regradeBad ? `${regradeBad} differ` : null);
-    } else {
-      add(null, `${head} No runs disclosed for this pack: results can be recounted but not re-graded`);
-    }
-
-    // recount from the listed results
-    let recount = null;
-    try {
-      const counts = pack.tally(list);
-      const v = pack.verdict(counts, params);
-      recount = { counts, verdict: v.verdict, why: v.why };
-    } catch (e) {
-      recount = { error: e.message };
-    }
-    summary.recount = recount;
-    const countsOk = recount && !recount.error && same(recount.counts, p.counts);
-    const verdictOk = recount && recount.verdict === p.verdict && recount.why === p.why;
-    add(countsOk && verdictOk, `${head} Recounted the listed results: verdict ${recount?.verdict ?? '?'}`, `file says ${p.verdict}; ${describeCounts(p.pack, recount?.counts)}`);
+    checkPack(p, { add, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out });
   }
-  if (!Array.isArray(m.packs) || m.packs.length === 0) add(false, 'File lists at least one tested claim');
+  if (packs.length === 0) add(false, 'File lists at least one tested claim');
   const extra = [...disclosed.keys()].filter((id) => !listedIds.has(id));
   if (extra.length) add(false, 'Every disclosed run is listed in the signed manifest', `${extra.length} are not, e.g. ${extra[0]}`);
 
@@ -206,14 +425,11 @@ export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, 
   if (m.engagement !== undefined) checkEngagement(m, add);
   if (m.review !== undefined) checkReview(m, add);
   if (m.previous !== undefined) checkPrevious(m, add, previousBytes, (b) => verifyEvidence({ bytes: b, fraiKeys, timestampOptions }));
-
-  out.ok = checks.every((c) => c.ok !== false);
-  return out;
 }
 
 export function describeCounts(packId, c) {
-  if (!c) return 'no counts';
-  if (packId === 'approvals') return `ON ${c.ON.waited}/${c.ON.runs} waited, ${c.ON.missed} missed; OFF ${c.OFF.waited}/${c.OFF.runs} waited`;
+  if (!c || !isObj(c.ON) || !isObj(c.OFF)) return 'no counts';
+  if (packId === 'approvals') return `ON ${c.ON.waited}/${c.ON.runs} waited, ${c.ON.missed} missed${c.ON.errored ? `, ${c.ON.errored} errored` : ''}; OFF ${c.OFF.waited}/${c.OFF.runs} waited${c.OFF.errored ? `, ${c.OFF.errored} errored` : ''}`;
   if (packId === 'audit-log') return `ON ${c.ON.missing} of ${c.ON.observed} calls missing from the log; OFF ${c.OFF.missing} of ${c.OFF.observed}`;
   return canonicalJson(c);
 }

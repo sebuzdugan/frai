@@ -6,7 +6,10 @@
  *
  * Key set shape (same as https://frai.cc/.well-known/frai-keys.json):
  *   { issuer, key_id_rule, public_key_encoding, signature, keys: [{ key_id, alg: "Ed25519",
- *     public_key: <raw 32 bytes, standard base64>, status: "active" | "retired", not_before }] }
+ *     public_key: <raw 32 bytes, standard base64>, status: "active" | "retired" | "revoked",
+ *     not_before, not_after? }] }
+ * A verifier accepts a key only while it is active or retired and the file was signed between
+ * not_before and not_after; a revoked key is never accepted.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -74,6 +77,8 @@ export function keySetProblems(doc) {
   if (!doc || typeof doc !== 'object' || !Array.isArray(doc.keys)) return ['not a key set: no "keys" array'];
   doc.keys.forEach((k, i) => {
     if (!k || k.alg !== 'Ed25519') problems.push(`key ${i}: alg is not Ed25519`);
+    else if (!['active', 'retired', 'revoked'].includes(k.status)) problems.push(`key ${i}: status ${JSON.stringify(k.status ?? null)} is not active, retired or revoked`);
+    else if ([k.not_before, k.not_after].some((d) => d !== undefined && d !== null && Number.isNaN(Date.parse(d)))) problems.push(`key ${i}: not_before or not_after is not a date`);
     else {
       try {
         if (keyId(publicKeyFromRaw(k.public_key)) !== k.key_id) problems.push(`key ${i}: key_id does not match its public key`);

@@ -13,6 +13,7 @@
  */
 import { canonicalJson, hashObject, sha256Hex } from './canonical.js';
 import { PACKS } from './packs/index.js';
+import { parseStrictJson } from './strict-json.js';
 
 export const ENGAGEMENT_FORMAT = 'frai-engagement/1';
 export const REVIEW_FORMAT = 'frai-review/1';
@@ -192,7 +193,8 @@ export function checkReview(m, add) {
   add(problems.length === 0, `Review: ${r?.reviewer?.name ?? '?'} decided every failing run`, problems.length ? problems.join('; ') : `${due.length} failing runs; agreed with ${agreed}, disagreed with ${disagreed}`);
 
   // Blind first, on the tester's clock: runs, then every decision, then the draft verdicts, then signing.
-  const lastRun = Math.max(...packs.flatMap((p) => (p.runs?.list ?? []).map((l) => time(l.started_at))));
+  let lastRun = -Infinity;
+  for (const p of packs) for (const l of p?.runs?.list ?? []) lastRun = Math.max(lastRun, time(l?.started_at));
   const start = time(r?.started_at);
   const shown = time(r?.draft_shown_at);
   const issued = time(m.issued_at);
@@ -220,9 +222,9 @@ export function checkPrevious(m, add, previousBytes, verifyPrevious) {
   if (sha256Hex(previousBytes) !== pv.file_sha256) problems.push('the given file does not have that SHA-256');
   let prev = null;
   try {
-    prev = JSON.parse(Buffer.isBuffer(previousBytes) ? previousBytes.toString('utf8') : String(previousBytes));
-  } catch {
-    problems.push('the given file is not JSON');
+    prev = parseStrictJson(Buffer.isBuffer(previousBytes) ? previousBytes.toString('utf8') : String(previousBytes));
+  } catch (e) {
+    problems.push(`the given file is not strict JSON (${e.message})`);
   }
   if (prev) {
     const pm = prev.manifest ?? {};

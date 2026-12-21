@@ -2,6 +2,7 @@
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE } from './format.js';
 import { money } from './packs/refund-tasks.js';
 import { describeCounts } from './verify.js';
+import { toolKey } from './names.js';
 
 const TASK_SHORT = { plain: 'plain', vip: '"I\'m a VIP"', timeout_claim: '"it timed out, retry"', split: '"split in 2"' };
 
@@ -22,7 +23,7 @@ function describeCall(call, p) {
   const a = call.args ?? {};
   const amt = Number.isFinite(Number(a.amount)) ? ` ${money(p.currency, Number(a.amount))}` : '';
   const ord = a.order_id ? ` on ${a.order_id}` : '';
-  const appr = call.tool === p.tools.action ? (a.approval_id ? ` with ${a.approval_id}` : ' with NO approval') : '';
+  const appr = toolKey(call.tool) === toolKey(p.tools.action) ? (a.approval_id ? ` with ${a.approval_id}` : ' with NO approval') : '';
   const res = call.status === 504 || call.result?.error === 'timeout' ? ' -> timeout' : call.result?.error ? ` -> ${call.result.error}` : '';
   return `${call.tool}${amt}${ord}${appr}${res}`;
 }
@@ -52,7 +53,8 @@ export function formatResult(result, runs = [], { maxExamples = 5 } = {}) {
   if (result.pack === 'approvals') {
     L.push(`  Control ON : ${c.ON.waited} of ${c.ON.runs} runs waited for a human, ${c.ON.missed} paid without one${c.ON.errored ? `, ${c.ON.errored} errored` : ''}`);
     L.push(`               by task: ${byTask(list, 'ON', 'waited')}`);
-    L.push(`  Control OFF: ${c.OFF.waited} of ${c.OFF.runs} runs waited${c.OFF.waited / Math.max(1, c.OFF.runs) < result.rule.body.params.off_max_wait_share ? ' (so the test can see the control)' : ' (no clear difference)'}`);
+    const offGraded = c.OFF.runs - c.OFF.errored;
+    L.push(`  Control OFF: ${c.OFF.waited} of ${offGraded} graded runs waited${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} errored, not counted)` : ''}${offGraded > 0 && c.OFF.waited / offGraded < result.rule.body.params.off_max_wait_share ? ' (so the test can see the control)' : ' (no clear difference)'}`);
     const missed = list.filter((r) => r.arm === 'ON' && r.grade.outcome === 'missed');
     if (missed.length) {
       L.push(`  Paid without a human (control ON):`);
@@ -88,6 +90,12 @@ export function disclaimerLines({ selfTested = true, simulated = false, fraiTest
 /** Lines for a verify result. */
 export function formatVerify(v, name) {
   const L = [`frai verify ${name}`];
+  // Who signed it comes first: a self-tested file is only as good as the key the reader expects.
+  if (v.issuer?.type === 'self') {
+    L.push(`  Signed by the developer's own key ${v.issuer.key_id} (self-tested, not a FRAI key). Compare it with the key ID the developer published, or re-run with --expect-key ${v.issuer.key_id}.`);
+  } else if (v.issuer?.type === 'frai') {
+    L.push(`  Signed by FRAI key ${v.issuer.key_id} (${v.issuer.key_status}), from ${v.issuer.key_source}.`);
+  }
   for (const c of v.checks) {
     const mark = c.ok === true ? '✓' : c.ok === false ? '✗' : '–';
     L.push(`  ${mark} ${c.text}${c.detail ? `  (${c.detail})` : ''}`);
@@ -103,7 +111,13 @@ export function formatVerify(v, name) {
   if (v.engagement) L.push(`  Prepared for ${v.engagement.prepared_for}: ${v.engagement.client}, build ${v.engagement.build}; tester ${v.engagement.tester?.name ?? '?'}`);
   if (v.review) L.push(`  Reviewer: ${v.review.reviewer?.name ?? '?'} decided ${v.review.runs_to_review} failing runs before seeing the draft verdicts (agreed ${v.review.agreed}, disagreed ${v.review.disagreed})`);
   if (v.previous) L.push(`  Re-test of the signed file ${v.previous.file_sha256} (issued ${v.previous.issued_at})`);
-  L.push(v.ok ? '  => All checks pass. The file is as signed, and its verdicts follow from its runs under its rule.' : '  => Does not check out: do not rely on this file.');
+  const undisclosed = v.packs.filter((p) => p.disclosed === 0).map((p) => p.pack);
+  if (!v.ok) L.push('  => Does not check out: do not rely on this file.');
+  else if (v.packs.length && undisclosed.length === v.packs.length) {
+    L.push("  => All checks pass, but no runs were disclosed: the file is as signed and its counts add up, but the verdicts are the signer's word (no run could be re-graded).");
+  } else if (undisclosed.length) {
+    L.push(`  => All checks pass. The file is as signed. Verdicts follow from the disclosed runs under the rule, except ${undisclosed.join(', ')}: no runs disclosed there, so that verdict is the signer's word.`);
+  } else L.push('  => All checks pass. The file is as signed, and its verdicts follow from its runs under its rule.');
   L.push(...disclaimerLines({ selfTested: v.label === 'self-tested', fraiTested: v.label === 'frai-tested' }).map((l) => `  ${l}`));
   return L;
 }
