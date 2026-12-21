@@ -94,6 +94,13 @@ export const FORMAT_DOC = 'https://github.com/sebuzdugan/frai/blob/main/packages
  */
 export const README_UNSIGNED = 'This note is not signed. frai verify warns when it differs from the manifest, and the manifest is the record.';
 
+/** A file name as one shell word: plain names as they are, others in single quotes. */
+export function shellArg(name) {
+  const s = String(name ?? '');
+  return /^[A-Za-z0-9._@+=,/-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
+}
+const SHELL_WORD = /^(?:[A-Za-z0-9._@+=,/-]+|'(?:[^']|'\\'')*')$/;
+
 /** True when `lines` is the note readmeLines would write for this file, under any file name. */
 export function readmeMatches(env, lines) {
   if (!Array.isArray(lines) || !lines.every((l) => typeof l === 'string')) return false;
@@ -103,7 +110,8 @@ export function readmeMatches(env, lines) {
     if (!w.includes('\u0000')) return w === lines[i];
     // The re-check line names the file, which may have been renamed since.
     const [before, after] = w.split('\u0000');
-    return lines[i].startsWith(before) && lines[i].endsWith(after) && /^\S+$/.test(lines[i].slice(before.length, lines[i].length - after.length));
+    // Only a plain name or a single-quoted one: nothing the shell would run.
+    return lines[i].startsWith(before) && lines[i].endsWith(after) && SHELL_WORD.test(lines[i].slice(before.length, lines[i].length - after.length));
   });
 }
 
@@ -117,7 +125,7 @@ export function readmeLines(env, { fileName = 'frai-evidence.frai' } = {}) {
     self
       ? `Self-tested: signed with the developer's own key ${m.key_id}, not by FRAI. FRAI did not run or review it.`
       : `Signed with FRAI key ${m.key_id}; check it against FRAI's published key set.`,
-    `Re-check it offline (Node 18 or later): npx frai verify ${fileName}${self ? ` --expect-key ${m.key_id}` : ' --fetch-keys'}`,
+    `Re-check it offline (Node 18 or later): npx frai verify ${fileName === '\u0000' ? fileName : shellArg(fileName)}${self ? ` --expect-key ${m.key_id}` : ' --fetch-keys'}`,
     README_UNSIGNED,
     `Format: ${FORMAT_DOC}`,
     m.disclaimer ?? DISCLAIMER,

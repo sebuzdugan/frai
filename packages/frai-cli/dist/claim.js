@@ -199,7 +199,7 @@ async function runTest(packId, options) {
         for (const l of Claim.report.formatResult(result, runs, { style: st, width: termWidth() }))
             console.log(l);
         for (const n of result.notes.control_errors)
-            console.log(row(st, 'Note', n));
+            console.log(row(st, 'Note', Claim.printable(n)));
         console.log(row(st, 'Saved', `${relative(result.session_dir)}  ${st.dim('(every run, the rule and the result)')}`));
         console.log('');
         console.log(`Next: ${Claim.report.nextStepFor(result).replace('frai seal', st.bold('frai seal'))}`);
@@ -300,7 +300,7 @@ async function runSeal(options, cliVersion) {
     if (htmlOut)
         console.log(row(st, 'Report', `${htmlOut}  ${st.dim('(the HTML report, for people; the .frai file is the record)')}`));
     console.log('');
-    console.log(`Anyone can re-check it offline: ${st.bold(`npx frai verify ${out}`)}`);
+    console.log(`Anyone can re-check it offline: ${st.bold(`npx frai verify ${Claim.shellArg(out)}`)}`);
     for (const l of Claim.report.disclaimerLines({ selfTested: self, fraiTested: label === Claim.LABELS.frai }))
         console.log(st.dim(l));
     return 0;

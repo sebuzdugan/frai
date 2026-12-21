@@ -279,7 +279,7 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   console.log(row(st, 'Runs', `${env.disclosed_runs.length} of ${total} disclosed${env.disclosed_runs.length < total ? ' (each withheld run keeps its salted hash in the file)' : ''}`));
   if (htmlOut) console.log(row(st, 'Report', `${htmlOut}  ${st.dim('(the HTML report, for people; the .frai file is the record)')}`));
   console.log('');
-  console.log(`Anyone can re-check it offline: ${st.bold(`npx frai verify ${out}`)}`);
+  console.log(`Anyone can re-check it offline: ${st.bold(`npx frai verify ${Claim.shellArg(out)}`)}`);
   for (const l of Claim.report.disclaimerLines({ selfTested: self, fraiTested: label === Claim.LABELS.frai })) console.log(st.dim(l));
   return 0;
 }

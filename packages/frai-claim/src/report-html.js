@@ -10,7 +10,7 @@
  * next printed page, but its heading always stays with its first lines.
  * The same quiet style as FRAI's paid Claim Check report.
  */
-import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS } from './format.js';
+import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS, shellArg } from './format.js';
 import { money } from './packs/refund-tasks.js';
 import { describeMiss, missingActions, runNumbers } from './report.js';
 import { printable, utcTime } from './text.js';
@@ -206,7 +206,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     })
     .join('');
 
-  const recheck = [`npx frai verify ${fileName}${self ? ` --expect-key ${keyId}` : ' --fetch-keys'}`];
+  const recheck = [`npx frai verify ${shellArg(fileName)}${self ? ` --expect-key ${keyId}` : ' --fetch-keys'}`];
   const banner = self
     ? `<div class="label self"><p class="label-big">Self-tested</p><p>Signed with the developer's own key <span class="mono">${esc(keyId)}</span>, not by FRAI. FRAI did not run or review this test. Check that key ID against the one ${esc(m.issuer?.name)} published.</p></div>`
     : `<div class="label frai"><p class="label-big">FRAI-tested</p><p>Signed with FRAI key <span class="mono">${esc(keyId)}</span>. Check it against FRAI's published key set with <span class="mono">--fetch-keys</span>.</p></div>`;
