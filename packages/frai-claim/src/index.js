@@ -1,0 +1,40 @@
+/**
+ * frai-claim: the engine behind `frai demo | test | seal | verify`. One engine and one signed-file
+ * format for both the free self-tested kit and FRAI's paid check (which signs with FRAI's key).
+ * Plain code only: no AI model in the harness or the verdict.
+ */
+export { canonicalJson, sha256Hex, hashObject, newSalt, saltedRunHash } from './canonical.js';
+export {
+  KEY_SET_URL,
+  BUNDLED_FRAI_KEYS,
+  FRAI_PRODUCTION_PUBLIC_KEY_PEM,
+  rawPublicKey,
+  keyId,
+  keyIdForPrivateKey,
+  publicKeyFromRaw,
+  publishKey,
+  keySetDocument,
+  keySetProblems,
+  findKey,
+  configDir,
+  selfKeyPath,
+  cachedKeySetPath,
+  loadOrCreateSelfKey,
+  loadPrivateKeyFile,
+  loadFraiKeySet,
+  fetchFraiKeySet,
+} from './keys.js';
+export { signDigest, verifyDigest, signManifest, sealEvidence } from './sign.js';
+export { EVIDENCE_FORMAT, EVIDENCE_SCHEMA, LABELS, VERDICTS, VERDICT_DEFINITIONS, DISCLAIMER, SELF_TESTED_NOTE, SIMULATED_NOTE, buildManifest, packEntry } from './format.js';
+export { verifyEvidence, describeCounts } from './verify.js';
+export { PERMIT_FORMAT, DEFAULT_PERMIT_FILE, PermitError, createPermit, loadPermit, checkPermit, resolveTarget, permitSha256, runsUsed, addRunsUsed } from './permit.js';
+export { PACKS, getPack, resolveParams, approvalsPack, auditLogPack } from './packs/index.js';
+export { ARMS, buildRule, runPack, readSession, latestSessions } from './runner.js';
+export { startProxy } from './proxy.js';
+export { ADAPTER_VERSION, makeAdapter, parseLogExport } from './adapter.js';
+export { verifyTimestamp } from './timestamp/verify.js';
+export { requestTimestamp, timestampRequest } from './timestamp/request.js';
+export { mulberry32, seedFrom } from './prng.js';
+export { VERSION, ENGINE } from './version.js';
+export * as report from './report.js';
+export { runDemo } from './demo.js';

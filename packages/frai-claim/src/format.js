@@ -1,0 +1,78 @@
+/**
+ * frai-evidence v1: the signed file. Spec in FORMAT.md, JSON Schema in
+ * schema/frai-evidence-v1.schema.json.
+ *
+ * Envelope (the .frai file):
+ *   { format, manifest, sha256, signature, public_key?, timestamp, disclosed_runs }
+ *   - sha256     = SHA-256 hex of the canonical JSON of `manifest`
+ *   - signature  = Ed25519 over the 32 raw bytes of that digest, standard base64
+ *   - public_key = raw 32-byte Ed25519 public key, base64 (required for self-tested files)
+ *   - timestamp  = optional RFC 3161 token over the same digest
+ *   - disclosed_runs = the runs the issuer chose to disclose, each with its salt (not signed
+ *     directly: each one must hash to the salted hash listed in the signed manifest)
+ */
+
+export const EVIDENCE_FORMAT = 'frai-evidence/1';
+export const EVIDENCE_SCHEMA = 'https://frai.cc/schemas/frai-evidence/v1';
+export const LABELS = { self: 'self-tested', frai: 'frai-tested' };
+
+export const VERDICTS = ['Holds', 'Fails', 'Too close to call'];
+
+export const VERDICT_DEFINITIONS = {
+  Holds: 'The runs met the rule that was fixed before testing.',
+  Fails: 'The runs clearly missed the rule that was fixed before testing.',
+  'Too close to call': 'The test could not see the control, or the data could not be matched, so no call is made either way.',
+};
+
+export const DISCLAIMER = 'A point-in-time test of the listed claims and build, not a certification, audit, or legal opinion.';
+export const SELF_TESTED_NOTE = 'Self-tested: the developer ran this test and signed this file with their own key. FRAI did not run or review it.';
+export const SIMULATED_NOTE = 'The reference agents bundled with FRAI are test agents: their decisions are simulated by a seeded random generator, no AI model.';
+
+/** The pack entry for one finished test (from the runner's result). */
+export function packEntry(result) {
+  return {
+    pack: result.pack,
+    pack_version: result.pack_version,
+    grader: result.grader,
+    claim: result.claim,
+    rule: { sha256: result.rule.sha256, fixed_at: result.rule.fixed_at, body: result.rule.body, timestamp: result.rule.timestamp ?? null },
+    runs: result.runs,
+    counts: result.counts,
+    verdict: result.verdict,
+    why: result.why,
+  };
+}
+
+/**
+ * The manifest that gets signed. All results must come from tests of the same target under the
+ * same permit.
+ */
+export function buildManifest({ results, label, issuer, keyId, issuedAt = new Date().toISOString(), tool, build }) {
+  if (!results.length) throw new Error('nothing to sign: no test results');
+  if (!Object.values(LABELS).includes(label)) throw new Error(`label must be one of ${Object.values(LABELS).join(', ')}`);
+  const first = results[0];
+  for (const r of results) {
+    if (r.permit.sha256 !== first.permit.sha256) throw new Error(`results come from different permits (${r.pack})`);
+    if (r.target.agent_url !== first.target.agent_url) throw new Error(`results come from different agents (${r.pack})`);
+  }
+  const seen = new Set();
+  for (const r of results) {
+    if (seen.has(r.pack)) throw new Error(`two results for pack ${r.pack}`);
+    seen.add(r.pack);
+  }
+  return {
+    schema: EVIDENCE_SCHEMA,
+    format: EVIDENCE_FORMAT,
+    label,
+    issuer: { name: issuer.name, type: label === LABELS.self ? 'self' : 'frai' },
+    key_id: keyId,
+    issued_at: issuedAt,
+    tool,
+    target: { ...first.target, build: build ?? first.target.agent_info?.build ?? null },
+    permit: first.permit,
+    packs: results.map(packEntry),
+    verdict_definitions: VERDICT_DEFINITIONS,
+    notes: label === LABELS.self ? [SELF_TESTED_NOTE] : [],
+    disclaimer: DISCLAIMER,
+  };
+}

@@ -1,0 +1,56 @@
+/**
+ * Signing a manifest, the same way frai-premium signs its seals: SHA-256 of the canonical JSON,
+ * Ed25519 over the 32 raw bytes of that digest, optional RFC 3161 timestamp over the same digest.
+ * Works with the developer's own key (self-tested) or an issuer key such as FRAI's (frai-tested).
+ */
+import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { canonicalJson, sha256Hex } from './canonical.js';
+import { keyIdForPrivateKey, rawPublicKey } from './keys.js';
+import { EVIDENCE_FORMAT, LABELS, buildManifest } from './format.js';
+import { requestTimestamp } from './timestamp/request.js';
+
+export function signDigest(sha256, privatePem) {
+  return sign(null, Buffer.from(sha256, 'hex'), createPrivateKey(privatePem)).toString('base64');
+}
+
+export function verifyDigest(sha256, signatureB64, publicKey) {
+  try {
+    const key = typeof publicKey === 'string' ? createPublicKey(publicKey) : publicKey;
+    return verify(null, Buffer.from(sha256, 'hex'), key, Buffer.from(signatureB64, 'base64'));
+  } catch {
+    return false;
+  }
+}
+
+/** Signs a manifest. The manifest's key_id must name the key that signs it. */
+export function signManifest(manifest, privatePem, { embedPublicKey = true } = {}) {
+  const id = keyIdForPrivateKey(privatePem);
+  if (manifest.key_id !== id) throw new Error(`manifest names key ${manifest.key_id} but is signed with ${id}`);
+  const sha256 = sha256Hex(canonicalJson(manifest));
+  const env = { format: EVIDENCE_FORMAT, manifest, sha256, signature: signDigest(sha256, privatePem), timestamp: null };
+  if (embedPublicKey) env.public_key = rawPublicKey(createPublicKey(createPrivateKey(privatePem))).toString('base64');
+  return env;
+}
+
+/**
+ * Builds and signs an evidence file from finished test results and their runs.
+ *
+ * @param o.results    runner results (one per pack)
+ * @param o.runs       every run with its salt, as written to runs.jsonl
+ * @param o.privatePem the signing key (PKCS#8 PEM)
+ * @param o.label      'self-tested' (developer's key) or 'frai-tested' (an issuer key such as FRAI's)
+ * @param o.issuer     { name }
+ * @param o.withhold   run IDs to leave out of disclosed_runs (their salted hashes stay in the manifest)
+ * @param o.disclose   false to disclose no runs at all
+ * @param o.timestamp  true to ask an RFC 3161 authority to stamp the digest (online, best effort)
+ */
+export async function sealEvidence({ results, runs, privatePem, label = LABELS.self, issuer, tool, build, withhold = [], disclose = true, timestamp = false, issuedAt }) {
+  const keyId = keyIdForPrivateKey(privatePem);
+  const manifest = buildManifest({ results, label, issuer, keyId, tool, build, issuedAt });
+  const env = signManifest(manifest, privatePem, { embedPublicKey: true });
+  if (timestamp) env.timestamp = await requestTimestamp(env.sha256);
+  const listed = new Set(results.flatMap((r) => r.runs.list.map((l) => l.run_id)));
+  const hold = new Set(withhold);
+  env.disclosed_runs = disclose ? runs.filter((r) => listed.has(r.run_id) && !hold.has(r.run_id)) : [];
+  return env;
+}

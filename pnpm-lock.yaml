@@ -61,6 +61,15 @@ importers:
         specifier: ^1.4.0
         version: 1.6.1(@types/node@20.19.23)
 
+  packages/frai-claim:
+    devDependencies:
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+      vitest:
+        specifier: ^1.4.0
+        version: 1.6.1(@types/node@20.19.23)
+
   packages/frai-cli:
     dependencies:
       commander:
@@ -69,6 +78,9 @@ importers:
       dotenv:
         specifier: ^16.5.0
         version: 16.6.1
+      frai-claim:
+        specifier: ^0.1.0
+        version: link:../frai-claim
       frai-core:
         specifier: ^0.0.5
         version: link:../frai-core

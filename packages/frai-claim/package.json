@@ -1,0 +1,53 @@
+{
+  "name": "frai-claim",
+  "version": "0.1.0",
+  "description": "FRAI claim kit: test an AI agent's exact Yes answers with the control ON and OFF, sign the result, and let anyone re-check it offline.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./agents/node-ref-agent": "./agents/node-ref-agent.js",
+    "./schema/frai-evidence-v1.schema.json": "./schema/frai-evidence-v1.schema.json",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "frai-ref-agent": "agents/node-ref-agent.js"
+  },
+  "files": [
+    "README.md",
+    "FORMAT.md",
+    "ADAPTER.md",
+    "LICENSE",
+    "src/",
+    "agents/",
+    "schema/",
+    "fixtures/"
+  ],
+  "scripts": {
+    "build": "echo \"No build step needed - ES modules\"",
+    "test": "vitest run",
+    "fixtures": "node scripts/make-fixtures.mjs"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "vitest": "^1.4.0"
+  },
+  "keywords": [
+    "frai",
+    "ai-agents",
+    "agent-testing",
+    "security-questionnaire",
+    "ed25519",
+    "rfc3161"
+  ],
+  "author": "Sebastian Buzdugan",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sebastianbuzdugan/frai.git"
+  },
+  "homepage": "https://github.com/sebastianbuzdugan/frai#readme",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
