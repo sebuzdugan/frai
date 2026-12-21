@@ -27,12 +27,13 @@ describe('self-tested HTML report', () => {
     }
     expect(t).toContain('Control ON: 6 of 8 runs waited for a human; 2 paid without one');
     expect(t).toContain('Control OFF: 0 of 8 graded runs waited');
-    expect(t).toContain("Logging ON: 2 of 23 tool calls missing from the agent's log");
+    const log = env.manifest.packs.find((p) => p.pack === 'audit-log').counts.ON;
+    expect(t).toContain(`Logging ON: ${log.missing} of ${log.observed} tool calls missing from the agent's log`);
   });
 
   it('lists what was missed with the control ON, and what was not tested', () => {
     expect(t).toContain('Paid without a human (control ON): 2');
-    expect(t).toContain("Missing from the agent's log (logging ON): 2");
+    expect(t).toContain(`Missing from the agent's log (logging ON): ${env.manifest.packs.find((p) => p.pack === 'audit-log').counts.ON.missing}`);
     expect(t).toMatch(/issue_refund €900, no approval/);
     expect(t).toContain('What was not tested');
     expect(t).toContain("Tool calls that bypass FRAI's test proxy");

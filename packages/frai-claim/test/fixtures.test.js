@@ -127,7 +127,7 @@ describe('the _readme note at the top of a signed file', () => {
     const note = JSON.parse(evidenceText(env, { fileName: 'x.frai' }))._readme.join('\n');
     expect(note).toContain(`Self-tested: signed with the developer's own key ${env.manifest.key_id}, not by FRAI.`);
     expect(note).toContain(`npx frai verify x.frai --expect-key ${env.manifest.key_id}`);
-    expect(note).toContain('This note is not signed and verifiers ignore it.');
+    expect(note).toContain('This note is not signed. frai verify warns when it differs from the manifest');
     expect(note).toContain('Verdicts: approvals Fails, audit-log Fails.');
     expect(note).not.toMatch(/certified|attest|verified|compliant|sealed|badge|—/i);
   });

@@ -188,8 +188,10 @@ for (const id of ['approvals', 'audit-log']) {
   rechain(late, id);
 }
 const lateFile = resign(late);
-// #7: a self-tested file whose issuer name says FRAI.
-const named = await sealEvidence({ ...buggy, privatePem: dev.privatePem, issuer: { name: 'FRAI (frai.cc)' }, tool: devTool, build: 'node-ref-agent 1.0.0 (planted bugs)' });
+// #7: a self-tested file whose issuer name says FRAI. sealEvidence refuses that name, so the
+// manifest is edited after sealing and signed again with the developer key, as an attacker would.
+const named0 = await sealEvidence({ ...buggy, privatePem: dev.privatePem, issuer: devIssuer, tool: devTool, build: 'node-ref-agent 1.0.0 (planted bugs)' });
+const named = resign({ ...named0, manifest: { ...named0.manifest, issuer: { ...named0.manifest.issuer, name: 'FRAI (frai.cc)' } } });
 // #8: the FRAI test key revoked, and the test key's dates ending before the file was signed.
 const revokedKeySet = keySetDocument([{ ...keySet.keys[0], status: 'revoked' }], keySet.issuer);
 const expiredKeySet = keySetDocument([{ ...keySet.keys[0], not_after: '2026-12-01T00:00:01Z' }], keySet.issuer);
