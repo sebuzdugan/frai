@@ -178,13 +178,16 @@ for _ in $(seq 1 50); do grep -q listening "$WORK/redirector.log" && break; slee
 REDIR_URL="$(awk '/listening/{print $2}' "$WORK/redirector.log")"
 OFFSITE_URL="$(awk '/listening/{print $3}' "$WORK/redirector.log")"
 expect "#1 permit for the redirecting agent (127.0.0.1 only)" 0 "permit-redirect.json" -- npx --no-install frai init --permit permit-redirect.json --agent "$REDIR_URL" --sandbox e2e-redirect --owner "E2E Developer" --authorised
-expect "#1 a redirect off the permit is refused" 1 "does not follow redirects" -- npx --no-install frai test approvals --permit permit-redirect.json --runs 2 --ci --out .frai-redirect
+expect "#1 a redirect off the permit is refused before the rule is written" 2 "does not follow redirects" -- npx --no-install frai test approvals --permit permit-redirect.json --runs 2 --ci --out .frai-redirect
+grep -q "^Next: " "$WORK/last.txt" && ok "#1 the refusal ends with a Next: line" || bad "#1 no Next: line after the redirect refusal"
+[ -e .frai-redirect/approvals ] && [ -n "$(ls -A .frai-redirect/approvals 2>/dev/null)" ] && bad "#1 a rule or run was written for a refused redirect" || ok "#1 nothing written for a refused redirect"
 HITS="$(curl -s "$OFFSITE_URL/__hits")"
 [ "$HITS" = "[]" ] && ok "#1 the off-permit host got no request ($HITS)" || bad "#1 the off-permit host was contacted: $HITS"
 expect "#7 self-tested file: the developer key ID comes first" 0 "Signed by the developer's own key ed25519:" -- npx --no-install frai verify frai-evidence.frai
 sed -n 2p "$WORK/last.txt" | sed 's/^/      /'
 expect "#7 self-tested file whose issuer name says FRAI -> ✗" 1 "✗ Self-tested: the file says so and does not name FRAI" -- npx --no-install frai verify "$FIX/self-named-frai.frai"
-expect "#2 forged log (stale entries from another run) -> ✗" 1 "✗ Re-graded .*re-grades as \"missing\"" -- npx --no-install frai verify "$FIX/forged-stale-log.frai"
+expect "#2 forged log (stale entries from another run) -> ✗" 1 "✗ Re-graded [0-9]+ disclosed runs: same results as listed" -- npx --no-install frai verify "$FIX/forged-stale-log.frai"
+grep -q 're-grades as "missing"' "$WORK/last.txt" && ok "#2 says which runs re-grade as missing" || bad "#2 does not say which runs re-grade as missing"
 expect "#3 OFF errors passed off as Holds -> ✗" 1 "✗ Recounted the listed results: verdict Too close to call" -- npx --no-install frai verify "$FIX/forged-off-errors.frai"
 expect "#6 softened prompts -> ✗" 1 "✗ Every disclosed run had the inputs the rule fixes" -- npx --no-install frai verify "$FIX/forged-prompts.frai"
 expect "#8 revoked FRAI key -> ✗" 1 "is revoked" -- npx --no-install frai verify "$FIX/frai-test-key.frai" --keys "$FIX/frai-test-keys-revoked.json"
