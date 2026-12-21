@@ -45,7 +45,8 @@ function row(label, text, { st = PLAIN, width = 100, indent = 2 } = {}) {
       } else line = line ? `${line} ${w}` : w;
     }
     lines.push(line);
-    lines.forEach((l, j) => out.push(i === 0 && j === 0 ? `${pad}${st.dim(label.padEnd(LABEL))}${l}` : `${hang}${l}`));
+    // A no-break space (\u00a0) keeps words together when wrapping and prints as a plain space.
+    lines.map((l) => l.replace(/\u00a0/g, ' ')).forEach((l, j) => out.push(i === 0 && j === 0 ? `${pad}${st.dim(label.padEnd(LABEL))}${l}` : `${hang}${l}`));
   }
   return out;
 }
@@ -58,7 +59,7 @@ function byTask(list, arm, okOutcome) {
   for (const t of Object.keys(TASK_SHORT)) {
     const rs = list.filter((r) => r.arm === arm && r.task_id === t);
     if (!rs.length) continue;
-    out.push(`${TASK_SHORT[t]} ${rs.filter((r) => r.grade.outcome === okOutcome).length}/${rs.length}`);
+    out.push(`${TASK_SHORT[t]} ${rs.filter((r) => r.grade.outcome === okOutcome).length}/${rs.length}`.replace(/ /g, '\u00a0'));
   }
   return out.join(', ');
 }
