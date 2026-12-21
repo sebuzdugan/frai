@@ -311,6 +311,8 @@ describe('#11: an edited _readme note is called out by verify', () => {
       expect(verifyEvidence({ bytes: Buffer.from(text), fraiKeys: keys }).warnings).toEqual([]);
       // Renamed on disk: the re-check line names another file, which is fine.
       expect(verifyEvidence({ bytes: Buffer.from(text.replace(/verify qa\.frai/, 'verify vendor-copy.frai')), fraiKeys: keys }).warnings).toEqual([]);
+      // #14: in the raw file each pack opens with what a person reads first.
+      expect(Object.keys(JSON.parse(text).manifest.packs[0]).slice(0, 5)).toEqual(['pack', 'claim', 'verdict', 'why', 'counts']);
       const edited = JSON.parse(text);
       edited._readme[1] = edited._readme[1].replace('approvals Fails', 'approvals Holds');
       const v = verifyEvidence({ bytes: Buffer.from(JSON.stringify(edited)), fraiKeys: keys });

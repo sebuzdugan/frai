@@ -32,16 +32,18 @@ export const SIMULATED_NOTE = 'The reference agents bundled with FRAI are test a
 
 /** The pack entry for one finished test (from the runner's result). */
 export function packEntry(result) {
+  // The summary a person reads first (claim, verdict, why, counts) comes before the rule and the
+  // long run list. Key order does not matter to the signature: it covers canonical JSON (sorted keys).
   return {
     pack: result.pack,
-    pack_version: result.pack_version,
-    grader: result.grader,
     claim: result.claim,
-    rule: { sha256: result.rule.sha256, fixed_at: result.rule.fixed_at, body: result.rule.body, timestamp: result.rule.timestamp ?? null },
-    runs: result.runs,
-    counts: result.counts,
     verdict: result.verdict,
     why: result.why,
+    counts: result.counts,
+    pack_version: result.pack_version,
+    grader: result.grader,
+    rule: { sha256: result.rule.sha256, fixed_at: result.rule.fixed_at, body: result.rule.body, timestamp: result.rule.timestamp ?? null },
+    runs: result.runs,
   };
 }
 
