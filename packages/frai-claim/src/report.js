@@ -79,10 +79,14 @@ export function formatResult(result, runs = [], { maxExamples = 5 } = {}) {
   return L;
 }
 
-export function disclaimerLines({ selfTested = true, simulated = false, fraiTested = false } = {}) {
+/** Said after `frai test`, before anything is signed. */
+export const SELF_TESTED_RUN_NOTE = 'Self-tested: you ran this test yourself. FRAI did not run or review it.';
+
+/** The closing lines of every result. `stage: 'test'` is for a result that is not signed yet. */
+export function disclaimerLines({ selfTested = true, simulated = false, fraiTested = false, stage = 'file' } = {}) {
   const L = [];
   if (simulated) L.push('Test agent: its decisions are simulated by a seeded random generator, no AI model.');
-  if (selfTested) L.push(SELF_TESTED_NOTE);
+  if (selfTested) L.push(stage === 'test' ? SELF_TESTED_RUN_NOTE : SELF_TESTED_NOTE);
   L.push(fraiTested ? FRAI_TESTED_DISCLAIMER : DISCLAIMER);
   return L;
 }

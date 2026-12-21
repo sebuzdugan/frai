@@ -25,6 +25,19 @@ import { ENGINE } from './version.js';
 export const ARMS = ['ON', 'OFF'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Nothing answered at the agent's address, so the test did not start (no rule, no runs, no budget used). */
+export class AgentUnreachable extends Error {
+  constructor(target, cause) {
+    super(`could not reach the agent at ${target.agent_url}: ${cause.message}`);
+    this.name = 'AgentUnreachable';
+    this.reasons = [
+      `nothing answered at ${target.agent_url} (${cause.message.replace(/^could not reach \S+ \((.*)\)$/, '$1')})`,
+      'Is the agent running, at the address in the permit? To try the bundled test agent, run "frai demo-agent" in another terminal.',
+    ];
+    this.cause = cause;
+  }
+}
+
 /** A run's ID: pack, first 8 hex of the rule hash, arm, task index (3 digits). */
 export const runIdFor = (packId, ruleSha256, arm, index) => `${packId}.${String(ruleSha256).slice(0, 8)}.${arm}.${String(index).padStart(3, '0')}`;
 
@@ -70,6 +83,10 @@ export async function runPack({
   const target = checkPermit(permit, { plannedRuns, used: runsUsed(outDir, permit), now: now() });
   const adapter = makeAdapter(target);
   const claim = { ...pack.defaultClaim(params), ...(claimOverride ?? {}) };
+  // One GET to the agent's info endpoint before anything else: when nothing is listening, stop here
+  // with a plain reason, before a rule is written or any of the budget is used.
+  const probe = await adapter.probe();
+  if (probe.unreachable) throw new AgentUnreachable(target, probe.unreachable);
   // The whole run budget is reserved before anything is sent to the agent (permit.js).
   const reservation = reserveRuns(outDir, permit, plannedRuns, { now: now() });
   const expiresAt = Date.parse(permit.expires);
@@ -80,7 +97,7 @@ export async function runPack({
   };
 
   // ---- 1. the rule, before any run --------------------------------------------------------------
-  const agentInfo = await adapter.info(); // never throws: null when the agent does not say
+  const agentInfo = probe.info; // null when the agent does not say
   const rule = buildRule({ pack, params, claim, seed, target, agentInfo, permitHash });
   const fixedAt = now().toISOString();
   let ruleTimestamp = null;

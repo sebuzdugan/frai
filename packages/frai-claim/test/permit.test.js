@@ -128,3 +128,26 @@ describe('adapter', () => {
     await expect(bad.setControl('approvals', 'on')).rejects.toThrow(/exited 3/);
   });
 });
+
+describe('first-run messages', () => {
+  it('says what is wrong with an --agent that is not a full URL', () => {
+    expect(refusal(() => createPermit({ ...base, agent_url: 'localhost:4410' }))).toContain('--agent must be a full http:// or https:// URL');
+    expect(refusal(() => createPermit({ ...base, agent_url: undefined }))).toContain('--agent <url> is required');
+  });
+
+  it('an agent that is not running: refused in plain words, before a rule is written or budget used', async () => {
+    const free = await new Promise((resolve) => {
+      const s = http.createServer().listen(0, '127.0.0.1', () => {
+        const { port } = s.address();
+        s.close(() => resolve(port));
+      });
+    });
+    const permit = createPermit({ ...base, agent_url: `http://127.0.0.1:${free}`, budget: 10 });
+    const outDir = path.join(tmp, 'unreachable');
+    const err = await runPack({ permit, pack: approvalsPack, overrides: { runs_per_arm: 2 }, outDir }).catch((e) => e);
+    expect(err.name).toBe('AgentUnreachable');
+    expect(err.reasons.join(' ')).toMatch(/connection refused.*frai demo-agent/);
+    expect(fs.existsSync(path.join(outDir, 'sessions'))).toBe(false);
+    expect(fs.existsSync(path.join(outDir, 'usage.json'))).toBe(false);
+  });
+});

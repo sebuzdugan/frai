@@ -100,7 +100,8 @@ export function resolveTarget(target) {
 /** Builds a permit from flags. Throws with every missing or bad field listed. */
 export function createPermit(input, now = new Date()) {
   const problems = [];
-  if (!input.agent_url || !hostOf(input.agent_url)) problems.push('--agent <url> is required (the agent\'s adapter base URL)');
+  if (!input.agent_url) problems.push('--agent <url> is required (the agent\'s adapter base URL, e.g. http://127.0.0.1:4410)');
+  else if (!/^https?:\/\//i.test(String(input.agent_url)) || !hostOf(input.agent_url)) problems.push(`--agent must be a full http:// or https:// URL, e.g. http://127.0.0.1:4410 (got ${JSON.stringify(String(input.agent_url))})`);
   if (!input.sandbox) problems.push('--sandbox <name> is required (the sandbox or tenant the test runs in)');
   if (!input.owner) problems.push('--owner <name> is required (who authorises this test)');
   if (!input.authorised && !input.statement) problems.push('--authorised is required: confirm you own this agent or are authorised by its owner to test it');

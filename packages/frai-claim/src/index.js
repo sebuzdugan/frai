@@ -30,9 +30,9 @@ export { ENGAGEMENT_FORMAT, REVIEW_FORMAT, REVIEW_DECISIONS, REVIEW_METHOD, isFa
 export { verifyEvidence, describeCounts } from './verify.js';
 export { PERMIT_FORMAT, DEFAULT_PERMIT_FILE, USAGE_FORMAT, PermitError, createPermit, loadPermit, checkPermit, resolveTarget, permitSha256, permitIdentity, parseAllowedHost, endpointOf, runsUsed, reserveRuns, recordRun, closeReservation } from './permit.js';
 export { PACKS, getPack, resolveParams, approvalsPack, auditLogPack } from './packs/index.js';
-export { ARMS, buildRule, runIdFor, runPack, readSession, latestSessions } from './runner.js';
+export { ARMS, AgentUnreachable, buildRule, runIdFor, runPack, readSession, latestSessions } from './runner.js';
 export { startProxy } from './proxy.js';
-export { ADAPTER_VERSION, RedirectRefused, fetchNoRedirect, logEntryProblem, makeAdapter, parseLogExport } from './adapter.js';
+export { ADAPTER_VERSION, RedirectRefused, NetworkError, fetchNoRedirect, logEntryProblem, makeAdapter, parseLogExport } from './adapter.js';
 export { verifyTimestamp } from './timestamp/verify.js';
 export { requestTimestamp, timestampRequest } from './timestamp/request.js';
 export { mulberry32, seedFrom, runSeed } from './prng.js';

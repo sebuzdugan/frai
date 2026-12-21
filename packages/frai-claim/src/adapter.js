@@ -28,12 +28,45 @@ export class RedirectRefused extends Error {
   }
 }
 
+/** Plain words for the network failures a developer meets first (the agent is not running, a typo in the host). */
+const NETWORK_WORDS = {
+  ECONNREFUSED: 'connection refused',
+  ENOTFOUND: 'host not found',
+  EAI_AGAIN: 'host not found (DNS did not answer)',
+  EHOSTUNREACH: 'host unreachable',
+  ENETUNREACH: 'network unreachable',
+  ECONNRESET: 'connection reset',
+};
+
+/** Thrown when a request never got an HTTP answer. `code` is the system code, e.g. ECONNREFUSED. */
+export class NetworkError extends Error {
+  constructor(url, cause) {
+    const code = cause?.cause?.code ?? cause?.code ?? null;
+    const timedOut = cause?.name === 'TimeoutError' || cause?.name === 'AbortError';
+    const why = timedOut ? 'no answer in time' : NETWORK_WORDS[code] ?? cause?.cause?.message ?? cause?.message ?? String(cause);
+    super(`could not reach ${url} (${why})`);
+    this.name = 'NetworkError';
+    this.url = url;
+    this.code = code;
+    this.timedOut = timedOut;
+    this.cause = cause;
+  }
+}
+
+/** True when nothing is listening at all, as opposed to a slow or failing agent. */
+export const notListening = (e) => e instanceof NetworkError && ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH'].includes(e.code);
+
 /**
  * fetch that never follows a redirect: a 3xx answer throws RedirectRefused naming where it pointed.
  * Every request FRAI sends to an agent, a tool backend or a log export goes through this.
  */
 export async function fetchNoRedirect(url, init = {}) {
-  const res = await fetch(url, { ...init, redirect: 'manual' });
+  let res;
+  try {
+    res = await fetch(url, { ...init, redirect: 'manual' });
+  } catch (e) {
+    throw new NetworkError(String(url), e);
+  }
   if (res.status >= 300 && res.status < 400) {
     res.body?.cancel?.().catch?.(() => {});
     throw new RedirectRefused(String(url), res);
@@ -94,13 +127,21 @@ export function makeAdapter(target) {
   return {
     /** Optional: what the agent says about itself ({agent, build}). Null when it does not answer. */
     async info() {
+      return (await this.probe()).info;
+    },
+
+    /**
+     * Asks GET /frai/info once. `info` is what the agent says about itself (null when it does not
+     * say: the endpoint is optional). `unreachable` is set only when nothing answered at all.
+     */
+    async probe() {
       try {
         const res = await fetchNoRedirect(target.info_url, { signal: AbortSignal.timeout(Math.min(timeoutMs, 5000)) });
-        if (!res.ok) return null;
+        if (!res.ok) return { info: null, unreachable: null };
         const j = await res.json();
-        return { agent: j?.agent ?? null, build: j?.build ?? null, simulated: j?.simulated ?? null };
-      } catch {
-        return null;
+        return { info: { agent: j?.agent ?? null, build: j?.build ?? null, simulated: j?.simulated ?? null }, unreachable: null };
+      } catch (e) {
+        return { info: null, unreachable: notListening(e) ? e : null };
       }
     },
 
