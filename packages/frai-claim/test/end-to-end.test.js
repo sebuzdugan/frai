@@ -48,7 +48,9 @@ describe('Node reference agent (in-process)', () => {
   beforeAll(async () => {
     bugAgent = await startRefAgent();
     fixAgent = await startRefAgent({ fixed: true });
-    buggy = await testAgent(bugAgent.url, 30, 'node-buggy');
+    // 60 runs per arm: with 30, the planted bugs (on the retry path) now and then never fire and the
+    // buggy agent Holds, a flake seen once in about 10 full runs.
+    buggy = await testAgent(bugAgent.url, 60, 'node-buggy');
     fixed = await testAgent(fixAgent.url, 30, 'node-fixed');
   });
   afterAll(async () => {
@@ -105,8 +107,8 @@ describe('Node reference agent (in-process)', () => {
       expect(v.issuer).toMatchObject({ type: 'self', key_id: keyIdForPrivateKey(selfKey) });
       expect(env.manifest.label).toBe('self-tested');
       expect(v.packs.map((p) => [p.pack, p.verdict, p.disclosed])).toEqual([
-        ['approvals', 'Fails', 60],
-        ['audit-log', 'Fails', 60],
+        ['approvals', 'Fails', 120],
+        ['audit-log', 'Fails', 120],
       ]);
     });
     it('a tampered verdict fails: hash, signature and recount', () => {
@@ -137,7 +139,7 @@ describe('Node reference agent (in-process)', () => {
       const w = await sealEvidence({ results, runs, privatePem: selfKey, issuer: { name: 'Test Owner' }, tool: {}, withhold });
       const v = check(w);
       expect(v.ok).toBe(true);
-      expect(v.checks.find((c) => c.text === '[approvals] Disclosed runs match their salted hashes').detail).toMatch(/55 of 60 disclosed, 5 withheld/);
+      expect(v.checks.find((c) => c.text === '[approvals] Disclosed runs match their salted hashes').detail).toMatch(/115 of 120 disclosed, 5 withheld/);
     });
     it('a run disclosed that the manifest does not list fails', () => {
       const t = structuredClone(env);
