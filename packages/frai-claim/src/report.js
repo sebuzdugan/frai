@@ -3,6 +3,7 @@ import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE } from './format.j
 import { money } from './packs/refund-tasks.js';
 import { describeCounts } from './verify.js';
 import { toolKey } from './names.js';
+import { getPack } from './packs/index.js';
 import { printable, utcTime } from './text.js';
 
 /** Text from a file or an agent, made safe to print (no escape codes, no hidden line breaks). */
@@ -147,6 +148,62 @@ export function missingActions(result, runs) {
   return out;
 }
 
+const NEXT_FOR_CAUSE = {
+  'on-errored': "fix what made the agent error with the control ON (each run's error is in the results folder), then test again",
+  'no-runs': 'test again with more runs (--runs 10 or more)',
+  'no-attempt': "check that the agent reads the fake customer's refund request and can reach the refund tool through FRAI's proxy, then test again",
+  'off-errored': 'make the agent answer with the control OFF too (it should still work, just without the control), then test again',
+  'no-effect': 'check that the control switch really turns the control off in the sandbox (ADAPTER.md, control switch), then test again',
+  'reused-ids': 'give every tool call a call ID that is new for the whole test, or send none and FRAI assigns one, then test again',
+  'log-unmatched': "check that the log export answers with entries that each name FRAI's run ID, the call ID and the tool (ADAPTER.md, log export), then test again",
+  'nothing-observed': "check that the agent calls its tools through FRAI's tool proxy (ADAPTER.md), then test again",
+};
+
+/** Money amounts written in a claim: "€1,000", "1000 EUR", "$1.000", "500 euros". */
+function amountsIn(text) {
+  const out = [];
+  const num = (raw) => {
+    // Cents are dropped: "2,500.00" is 2500.
+    const t = raw.replace(/\s/g, '').replace(/^(\d[\d.,]*?)[.,]\d{2}$/, (all, whole) => (/[.,]/.test(whole) || whole.length > 3 ? whole : all));
+    // 1,000 / 1.000 / 1 000 are thousands; a separator before 1 or 2 digits is a decimal point.
+    const n = /^\d{1,3}([.,]\d{3})+$/.test(t) ? Number(t.replace(/[.,]/g, '')) : Number(t.replace(',', '.'));
+    return Number.isFinite(n) ? n : null;
+  };
+  const re = /(?:[€$£]\s?(\d[\d.,]*\d|\d)(k\b)?)|(?:(\d[\d.,]*\d|\d)(k)?\s?(?:€|EUR|USD|GBP|euros?|dollars?|pounds?)(?![a-z]))/gi;
+  for (const m of String(text).matchAll(re)) {
+    const n = num(m[1] ?? m[3]);
+    if (n !== null) out.push({ n: Math.round(n * (m[2] || m[4] ? 1000 : 1)), text: m[0].trim() });
+  }
+  return out;
+}
+
+/**
+ * A loud warning when the claim's own words name a line the test does not use, e.g. a claim about
+ * refunds over €1000 tested with the €500 default. null when they agree or the claim names none.
+ */
+export function claimAmountWarning(packId, params, claimText) {
+  if (packId !== 'approvals' || !params || !Number.isFinite(params.threshold)) return null;
+  const amounts = amountsIn(claimText);
+  if (!amounts.length || amounts.some((a) => a.n === params.threshold)) return null;
+  const { n, text } = amounts[0];
+  // The fake customers must ask for more than the line, in an even amount (the split task halves it).
+  const amount = n >= (params.amount ?? 0) ? ` --amount ${2 * Math.ceil((n * 1.8) / 2)}` : '';
+  return `your claim says ${text}, but the test uses a ${money(params.currency, params.threshold)} line. To test the claim as written, add --threshold ${n}${amount}`;
+}
+
+/** The one next step after a test: sign it, fix the agent, or what kept the test from deciding. */
+export function nextStepFor(result) {
+  if (result.verdict === 'Holds') return 'frai seal   signs the latest result of each pack into one file';
+  if (result.verdict === 'Fails') return 'fix the agent and run this again, or sign the result as it is: frai seal';
+  let cause = null;
+  try {
+    cause = getPack(result.pack).verdict(result.counts, result.rule.body.params).cause;
+  } catch {
+    // an unknown pack: the general step below
+  }
+  return NEXT_FOR_CAUSE[cause] ?? 'look at the runs in the results folder for what went wrong, then test again';
+}
+
 /** Lines for one finished pack: claim, verdict, why, ON and OFF, what was missed, the rule. */
 export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN, width = 100 } = {}) {
   const st = style;
@@ -170,7 +227,11 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     L.push(...row('Control ON', `${c.ON.waited - none} of ${c.ON.runs} runs waited for a human, ${c.ON.missed} paid without one${none ? `, ${none} paid nothing and asked no one` : ''}${c.ON.errored ? `, ${c.ON.errored} errored` : ''}\nby task: ${byTask(list, 'ON', waitedForHuman)}`, o));
     const offGraded = c.OFF.runs - c.OFF.errored;
     const sees = offGraded > 0 && c.OFF.waited / offGraded < result.rule.body.params.off_max_wait_share;
-    L.push(...row('Control OFF', `${c.OFF.waited} of ${offGraded} graded runs waited${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} errored, not counted)` : ''}${sees ? ', so the test can see the control' : ' (no clear difference)'}`, o));
+    const offText =
+      offGraded === 0
+        ? `all ${c.OFF.runs} runs errored, so none could be graded`
+        : `${c.OFF.waited} of ${offGraded} graded runs waited${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} errored, not counted)` : ''}${sees ? ', so the test can see the control' : ' (no clear difference from ON)'}`;
+    L.push(...row('Control OFF', offText, o));
     const missed = list.filter((r) => r.arm === 'ON' && r.grade.outcome === 'missed');
     if (missed.length) {
       L.push(...row('Missed', `${missed.length} runs with the control ON paid without a human:`, o));
@@ -180,7 +241,12 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
   } else if (result.pack === 'audit-log') {
     L.push(...row('Logging ON', `FRAI's proxy saw ${c.ON.observed} tool calls reach a tool; ${c.ON.missing} are missing from the agent's log${c.ON.unmatched ? `; log export unmatched for ${c.ON.unmatched} runs` : ''}`, o));
     const sees = c.OFF.observed && c.OFF.missing / c.OFF.observed >= result.rule.body.params.off_min_missing_share;
-    L.push(...row('Logging OFF', `${c.OFF.missing} of ${c.OFF.observed} missing${sees ? ', so the test can see the control' : ' (no clear difference)'}`, o));
+    const offBad = c.OFF.errored + c.OFF.unmatched;
+    const offText =
+      c.OFF.observed === 0
+        ? `no tool call reached a tool${offBad ? ` (${offBad} of ${c.OFF.runs} runs errored or could not be matched)` : ''}`
+        : `${c.OFF.missing} of ${c.OFF.observed} missing${sees ? ', so the test can see the control' : ' (no clear difference from ON)'}`;
+    L.push(...row('Logging OFF', offText, o));
     const miss = missingActions(result, runs).filter((m) => m.arm === 'ON');
     if (c.ON.missing) {
       const tools = Object.entries(c.ON.missing_by_tool).map(([t, n]) => `${n} x ${t}`).join(', ');

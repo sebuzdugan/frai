@@ -136,12 +136,21 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
   const say = (s: string) => {
     if (!json) console.log(s);
   };
+  const overrides = { runs_per_arm: options.runs, threshold: options.threshold, amount: options.amount, currency: options.currency };
+  // A claim that names another line than the test uses is tested as the rule says, but never quietly.
+  try {
+    const params = Claim.resolveParams(pack, overrides);
+    const warn = Claim.report.claimAmountWarning(pack.id, params, claim.text ?? pack.defaultClaim(params).text);
+    if (warn) console.error(st.yellow(`${st.bold('Warning:')} ${Claim.printable(warn)}`));
+  } catch {
+    // bad overrides: runPack below says what is wrong
+  }
   let result;
   try {
     result = await Claim.runPack({
       permit: loaded.permit,
       pack,
-      overrides: { runs_per_arm: options.runs, threshold: options.threshold, amount: options.amount, currency: options.currency },
+      overrides,
       claim,
       seed: options.seed,
       outDir: options.out,
@@ -170,8 +179,7 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
     for (const n of result.notes.control_errors) console.log(row(st, 'Note', n));
     console.log(row(st, 'Saved', `${relative(result.session_dir)}  ${st.dim('(every run, the rule and the result)')}`));
     console.log('');
-    if (result.verdict === 'Holds') console.log(`Next: ${st.bold('frai seal')}   signs the latest result of each pack into one file`);
-    else console.log(`Next: fix the agent and run this again, or sign the result as it is: ${st.bold('frai seal')}`);
+    console.log(`Next: ${Claim.report.nextStepFor(result).replace('frai seal', st.bold('frai seal'))}`);
     for (const l of Claim.report.disclaimerLines({ selfTested: true, stage: 'test', simulated: Boolean(result.target.agent_info?.simulated) })) console.log(st.dim(l));
   }
   return options.ci && result.verdict !== 'Holds' ? 1 : 0;
@@ -331,9 +339,9 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
     .command('demo')
     .description('See the claim kit work in under a minute: tests a bundled test agent with planted bugs. Offline, no setup.')
     .option('--runs <n>', 'Runs per arm (control ON and OFF)', int, 50)
-    .option('--seed <n>', 'Seed for the fake customers and the simulated decisions', int, 20261221)
+    .option('--seed <n>', 'Seed for the fake customers and the test agent\'s simulated decisions: the same seed gives the same runs', int, 20261221)
     .option('--fixed', 'Use the agent with its planted bugs fixed')
-    .option('--out <dir>', 'Where to keep the runs (default: a temp directory)')
+    .option('--out <dir>', 'Keep the runs in this folder (default: a temp folder, removed at the end)')
     .action(async (options: Opts) => {
       try {
         await Claim.runDemo({ runsPerArm: options.runs, seed: options.seed, fixed: Boolean(options.fixed), outDir: options.out, style: style(), width: termWidth() });
@@ -374,7 +382,7 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
     .description(`Test one claim against the agent named in the permit, control ON then OFF. Packs: ${Object.keys(Claim.PACKS).join(', ')}`)
     .option('--permit <file>', 'Permit file', Claim.DEFAULT_PERMIT_FILE)
     .option('--runs <n>', 'Runs per arm (control ON, then the same with it OFF)', int, 50)
-    .option('--seed <n>', 'Seed for the fake customers (default: random, recorded in the rule)', int)
+    .option('--seed <n>', 'Seed for the fake customers (default: random, recorded in the rule); with the same permit and agent it gives the same tasks', int)
     .option('--claim-text <text>', "The claim word for word, as in the buyer's questionnaire")
     .option('--claim-id <id>', 'The question ID in the questionnaire, e.g. Q47')
     .option('--claim-source <text>', 'Where the claim comes from, e.g. "Bank security questionnaire"')

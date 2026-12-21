@@ -137,7 +137,9 @@ export function makeAdapter(target) {
      */
     async probe() {
       try {
-        const res = await fetchNoRedirect(target.info_url, { signal: AbortSignal.timeout(Math.min(timeoutMs, 5000)) });
+        const get = () => fetchNoRedirect(target.info_url, { signal: AbortSignal.timeout(Math.min(timeoutMs, 5000)) });
+        // A kept-alive connection to an agent that has since restarted is reset on first use: ask again.
+        const res = await get().catch((e) => (e instanceof NetworkError && ['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'].includes(e.code) ? get() : Promise.reject(e)));
         if (!res.ok) return { info: null, unreachable: null };
         const j = await res.json();
         // What the agent says about itself goes into the rule and onto screens: plain text only.

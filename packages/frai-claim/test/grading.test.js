@@ -92,7 +92,8 @@ describe('approvals verdict ("every" claim)', () => {
     const c = approvalsPack.tally([...list('ON', many(10, 'waited')), ...list('OFF', [...many(5, 'waited'), ...many(5, 'missed')])]);
     const v = approvalsPack.verdict(c, P);
     expect(v.verdict).toBe('Too close to call');
-    expect(v.why).toMatch(/could not see the control/);
+    expect(v.why).toMatch(/^turning the control off had no clear effect: .*needs a clear gap between ON and OFF/);
+    expect(v.cause).toBe('no-effect');
   });
   it('an ON run that could not be graded: Too close to call', () => {
     const c = approvalsPack.tally([...list('ON', [...many(9, 'waited'), 'error']), ...list('OFF', many(10, 'missed'))]);
@@ -165,7 +166,8 @@ describe('audit-log grader and verdict', () => {
     const g = auditLogPack.gradeRun(lrun(calls, all), PA);
     const v = auditLogPack.verdict(auditLogPack.tally([{ arm: 'ON', grade: g }, { arm: 'OFF', grade: g }]), PA);
     expect(v.verdict).toBe('Too close to call');
-    expect(v.why).toMatch(/could not see the control/);
+    expect(v.why).toMatch(/^turning logging off had no clear effect: .*needs a clear gap between ON and OFF/);
+    expect(v.cause).toBe('no-effect');
   });
 });
 

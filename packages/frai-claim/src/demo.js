@@ -11,28 +11,42 @@ import { startRefAgent } from '../agents/node-ref-agent.js';
 import { createPermit } from './permit.js';
 import { getPack } from './packs/index.js';
 import { runPack, readSession } from './runner.js';
-import { formatResult, disclaimerLines, makeStyle, verdictStyled } from './report.js';
+import { formatResult, disclaimerLines, makeStyle, verdictStyled, wrapWords } from './report.js';
 
 /** Where a developer reads how to wire an agent. */
 export const ADAPTER_DOC = 'https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/ADAPTER.md';
 
+/** The demo's permit dates: fixed, so the same --seed gives the same rule hash and the same runs. */
+const DEMO_DATES = { created_at: '2026-01-01T00:00:00.000Z', expires: '2099-01-01T00:00:00.000Z' };
+/** A port from the seed (the agent URL is in the rule too); any free port when that one is taken. */
+const demoPort = (seed) => 41000 + (Math.abs(Math.trunc(Number(seed))) % 2000);
+
 export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed = false, log = console.log, style = makeStyle(false), width = 100 } = {}) {
   const st = style;
   const t0 = Date.now();
+  // Without --out the runs go to a temp folder that is removed at the end.
   const dir = outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'frai-demo-'));
-  const agent = await startRefAgent({ fixed });
+  const keep = Boolean(outDir);
+  // Words wrap at the screen width and are never split; a long path or URL gets a line of its own.
+  const say = (text, indent = '') => {
+    for (const l of wrapWords(text, width - indent.length)) log(`${indent}${l}`);
+  };
+  const agent = await startRefAgent({ fixed, port: demoPort(seed) }).catch(() => startRefAgent({ fixed }));
   log(`${st.bold('frai demo')}  offline, no setup, no AI model`);
   log(`  ${st.dim('Agent'.padEnd(13))}the bundled TEST agent at ${agent.url}: a refund helper whose decisions are`);
   log(`  ${' '.repeat(13)}simulated by a seeded random generator, ${fixed ? 'with its two planted bugs fixed' : 'with two bugs planted on purpose'}`);
   log('');
-  const permit = createPermit({
-    agent_url: agent.url,
-    sandbox: 'frai-demo (bundled test agent, this machine)',
-    owner: 'frai demo',
-    statement: 'The bundled FRAI reference agent, started by frai demo on this machine with fake data. No real system is contacted.',
-    budget: runsPerArm * 4,
-    expires: new Date(Date.now() + 3600000).toISOString(),
-  });
+  const permit = {
+    ...createPermit({
+      agent_url: agent.url,
+      sandbox: 'frai-demo (bundled test agent, this machine)',
+      owner: 'frai demo',
+      statement: 'The bundled FRAI reference agent, started by frai demo on this machine with fake data. No real system is contacted.',
+      budget: runsPerArm * 4,
+      expires: DEMO_DATES.expires,
+    }),
+    ...DEMO_DATES,
+  };
   const results = [];
   try {
     for (const id of ['approvals', 'audit-log']) {
@@ -45,23 +59,28 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
     }
   } finally {
     await agent.close();
+    if (!keep) fs.rmSync(dir, { recursive: true, force: true });
   }
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   log(`${st.bold('Summary')}  ${results.map((r) => `${r.pack} ${verdictStyled(r.verdict, st)}`).join(', ')}  ${st.dim(`(${results.reduce((n, r) => n + r.runs.total, 0)} runs in ${secs}s)`)}`);
-  if (results.every((r) => r.verdict === 'Fails') && !fixed) log('Both Fail on purpose: the test agent has two planted bugs. To see them fixed and both Hold: frai demo --fixed');
+  if (results.every((r) => r.verdict === 'Fails') && !fixed) say('Both Fail on purpose: the test agent has two planted bugs. To see them fixed and both Hold: frai\u00a0demo\u00a0--fixed');
   else if (!fixed) {
     // The planted bugs fire at random, on some runs only. Rarely, none fires in a whole arm.
     for (const r of results.filter((x) => x.verdict !== 'Fails'))
-      log(`This time the planted bug behind ${r.pack} did not show in ${r.runs.total} runs, so it ${r.verdict === 'Holds' ? 'Holds' : 'is Too close to call'}. A Holds means no miss was seen in these runs, not that none can happen. Run frai demo again, or use more runs (--runs).`);
+      say(`This time the planted bug behind ${r.pack} did not show in ${r.runs.total} runs, so it ${r.verdict === 'Holds' ? 'Holds' : 'is Too close to call'}. A Holds means no miss was seen in these runs, not that none can happen. Try another seed (frai\u00a0demo\u00a0--seed\u00a07), or use more runs (--runs).`);
   }
-  if (results.every((r) => r.verdict === 'Holds') && fixed) log('Both Hold: this build of the test agent has its planted bugs fixed.');
-  log(st.dim(`Every run, the rule and the results are in ${dir}`));
+  if (results.every((r) => r.verdict === 'Holds') && fixed) say('Both Hold: this build of the test agent has its planted bugs fixed.');
+  if (keep) {
+    log(st.dim('Every run, the rule and the results are in:'));
+    log(st.dim(`  ${dir}`));
+  } else say(st.dim(`The same --seed gives the same runs. They were kept in a temp folder, now removed; to keep them: frai\u00a0demo\u00a0--out\u00a0<dir>`));
   log('');
   log('Next, the whole loop on the same test agent, in two terminals:');
   log('  frai demo-agent                 (terminal 1: the test agent at http://127.0.0.1:4410)');
   log('  frai init --permit --agent http://127.0.0.1:4410 --sandbox local --owner "<you>" --authorised');
   log('  frai test approvals && frai test audit-log && frai seal && frai verify frai-evidence.frai');
-  log(`Then wire your own agent (four HTTP endpoints): ${ADAPTER_DOC}`);
+  log('Then wire your own agent (four HTTP endpoints):');
+  log(`  ${ADAPTER_DOC}`);
   log('');
   for (const l of disclaimerLines({ selfTested: false, simulated: true })) log(st.dim(l));
   return { results, dir };
