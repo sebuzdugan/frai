@@ -1,0 +1,370 @@
+/**
+ * The claim kit commands: frai demo | demo-agent | init --permit | test | seal | verify.
+ * The engine lives in the frai-claim package; this file is only flags and printing.
+ */
+import fs from 'fs';
+import path from 'path';
+import { createRequire } from 'module';
+import * as ClaimModule from 'frai-claim';
+// frai-claim is plain JavaScript; its shapes are documented in its FORMAT.md and ADAPTER.md.
+const Claim = ClaimModule;
+const require = createRequire(import.meta.url);
+const int = (v) => {
+    const n = Number(v);
+    if (!Number.isInteger(n))
+        throw new Error(`not a whole number: ${v}`);
+    return n;
+};
+const num = (v) => {
+    const n = Number(v);
+    if (!Number.isFinite(n))
+        throw new Error(`not a number: ${v}`);
+    return n;
+};
+const collect = (v, prev = []) => prev.concat(v.split(',').map((s) => s.trim()).filter(Boolean));
+function printRefusal(e) {
+    if (e && e.name === 'PermitError') {
+        console.error('frai test refused to run. Nothing was sent to the agent.');
+        for (const r of e.reasons)
+            console.error(`  ✗ ${r}`);
+        return 2;
+    }
+    console.error(`frai: ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+}
+export function pythonAgentPath() {
+    return path.join(path.dirname(require.resolve('frai-claim/package.json')), 'agents', 'python_ref_agent.py');
+}
+/** `frai init --permit ...`: writes the permit file. Returns an exit code. */
+export function runInitPermit(options) {
+    const file = typeof options.permit === 'string' ? options.permit : Claim.DEFAULT_PERMIT_FILE;
+    if (fs.existsSync(path.resolve(file)) && !options.force) {
+        console.error(`${file} already exists. Use --force to replace it.`);
+        return 1;
+    }
+    let permit;
+    try {
+        permit = Claim.createPermit({
+            agent_url: options.agent,
+            sandbox: options.sandbox,
+            owner: options.owner,
+            authorised: Boolean(options.authorised),
+            statement: options.statement,
+            budget: options.budget,
+            expires: options.expires,
+            allowed_hosts: options.allowHost,
+            tools_upstream: options.toolsUpstream,
+            control_url: options.controlUrl,
+            control_on_cmd: options.controlOnCmd,
+            control_off_cmd: options.controlOffCmd,
+            log_url: options.logUrl,
+            log_file: options.logFile,
+        });
+    }
+    catch (e) {
+        if (e?.name === 'PermitError') {
+            console.error('Could not write the permit:');
+            for (const r of e.reasons)
+                console.error(`  ✗ ${r}`);
+            return 2;
+        }
+        throw e;
+    }
+    fs.writeFileSync(path.resolve(file), JSON.stringify(permit, null, 2) + '\n');
+    const t = Claim.resolveTarget(permit.target);
+    console.log(`Wrote ${file}`);
+    console.log(`  Agent:        ${t.agent_url}  (sandbox "${permit.target.sandbox}")`);
+    console.log(`  Authorised by ${permit.authorised_by.name}: ${permit.authorised_by.statement}`);
+    console.log(`  Run budget:   ${permit.budget.max_runs} runs    Expires: ${permit.expires}`);
+    console.log(`  Allowed hosts: ${permit.allowed_hosts.join(', ')}`);
+    console.log(`  Control switch: ${t.control.type === 'http' ? t.control.url : `commands "${t.control.on}" / "${t.control.off}"`}`);
+    console.log(`  Log export:   ${t.log_export.type === 'http' ? t.log_export.url : t.log_export.path}`);
+    console.log('Next: frai test approvals   (or: frai test audit-log)');
+    return 0;
+}
+async function runTest(packId, options) {
+    let pack;
+    try {
+        pack = Claim.getPack(packId);
+    }
+    catch (e) {
+        console.error(`frai: ${e.message}`);
+        return 1;
+    }
+    let loaded;
+    try {
+        loaded = Claim.loadPermit(options.permit);
+    }
+    catch (e) {
+        return printRefusal(e);
+    }
+    const claim = {};
+    if (options.claimText)
+        claim.text = options.claimText;
+    if (options.claimId)
+        claim.id = options.claimId;
+    if (options.claimSource)
+        claim.source = options.claimSource;
+    const json = Boolean(options.json);
+    const say = (s) => {
+        if (!json)
+            console.log(s);
+    };
+    let result;
+    try {
+        result = await Claim.runPack({
+            permit: loaded.permit,
+            pack,
+            overrides: { runs_per_arm: options.runs, threshold: options.threshold, amount: options.amount, currency: options.currency },
+            claim,
+            seed: options.seed,
+            outDir: options.out,
+            timestamp: Boolean(options.timestamp),
+            proxy: { host: options.proxyHost, port: options.proxyPort, publicUrl: options.proxyUrl },
+            onEvent: (ev) => {
+                if (ev.type === 'rule') {
+                    say(`frai test ${pack.id}: "${ev.claim.text}"`);
+                    say(`  Permit: ${loaded.path}`);
+                    say(`  Rule written, hashed and timestamped before the first run: SHA-256 ${ev.sha256} at ${ev.fixed_at}`);
+                    say(`  Rule saved to ${path.join(ev.dir, 'rule.txt')}`);
+                }
+                if (ev.type === 'rule-timestamp')
+                    say(ev.ok ? `  Outside timestamp on the rule from ${ev.tsa}` : '  No outside timestamp (offline or the authority did not answer); the local time stands');
+                if (ev.type === 'arm')
+                    say(`  Control ${ev.arm}: ${ev.control} turned ${ev.state}, ${ev.runs} runs...`);
+            },
+        });
+    }
+    catch (e) {
+        return printRefusal(e);
+    }
+    if (json) {
+        console.log(JSON.stringify(result, null, 2));
+    }
+    else {
+        const { runs } = Claim.readSession(result.session_dir);
+        console.log('');
+        for (const l of Claim.report.formatResult(result, runs))
+            console.log(l);
+        for (const n of result.notes.control_errors)
+            console.log(`  Note: ${n}`);
+        console.log(`  Runs, rule and result: ${result.session_dir}`);
+        console.log('Next: frai seal   (signs the latest result of each pack into one file)');
+        for (const l of Claim.report.disclaimerLines({ selfTested: true, simulated: Boolean(result.target.agent_info?.simulated) }))
+            console.log(l);
+    }
+    return options.ci && result.verdict !== 'Holds' ? 1 : 0;
+}
+async function runSeal(options, cliVersion) {
+    const dir = options.dir ?? '.frai';
+    const latest = Claim.latestSessions(dir);
+    const want = options.packs?.length ? options.packs : Object.keys(latest);
+    if (!want.length) {
+        console.error(`No test results in ${dir}. Run frai test <pack> first.`);
+        return 1;
+    }
+    const missing = want.filter((p) => !latest[p]);
+    if (missing.length) {
+        console.error(`No test result for ${missing.join(', ')} in ${dir}. Run frai test ${missing[0]} first.`);
+        return 1;
+    }
+    const sessions = want.map((p) => Claim.readSession(latest[p]));
+    const results = sessions.map((s) => s.result);
+    const runs = sessions.flatMap((s) => s.runs);
+    const label = options.label ?? Claim.LABELS.self;
+    if (label === Claim.LABELS.frai && (!options.key || !options.issuer)) {
+        console.error('A frai-tested file needs the issuer key (--key) and name (--issuer).');
+        return 1;
+    }
+    const key = options.key ? Claim.loadPrivateKeyFile(options.key) : Claim.loadOrCreateSelfKey();
+    if (key.created)
+        console.log(`Made your signing key on first use: ${key.path} (keep it private; it is not in your project)`);
+    const out = options.out ?? 'frai-evidence.frai';
+    let env;
+    try {
+        env = await Claim.sealEvidence({
+            results,
+            runs,
+            privatePem: key.privatePem,
+            label,
+            issuer: { name: options.issuer ?? results[0].permit.authorised_by.name },
+            tool: { name: 'frai', version: cliVersion, engine: Claim.ENGINE },
+            build: options.build,
+            withhold: options.withhold ?? [],
+            disclose: options.runs !== false,
+            timestamp: Boolean(options.timestamp),
+        });
+    }
+    catch (e) {
+        console.error(`frai seal: ${e.message}`);
+        return 1;
+    }
+    const text = JSON.stringify(env, null, 2) + '\n';
+    fs.writeFileSync(path.resolve(out), text);
+    const fileSha = Claim.sha256Hex(text);
+    console.log(`Wrote the signed file ${out}  (${label})`);
+    console.log(`  File SHA-256  ${fileSha}`);
+    console.log(`  Signed with   ${key.keyId}${label === Claim.LABELS.self ? ' (your own key; publish this ID so readers can check it with --expect-key)' : ''}`);
+    console.log(`  Outside timestamp: ${env.timestamp ? `${env.timestamp.tsa} ${env.timestamp.time}` : options.timestamp ? 'none (offline or no authority answered)' : 'none (add --timestamp when online)'}`);
+    for (const p of env.manifest.packs)
+        console.log(`  ${p.pack}: ${Claim.report.verdictMark(p.verdict)}  "${p.claim.text}"  ${p.runs.total} runs, rule ${p.rule.sha256.slice(0, 16)}...`);
+    const total = env.manifest.packs.reduce((n, p) => n + p.runs.total, 0);
+    console.log(`  Runs disclosed: ${env.disclosed_runs.length} of ${total} (each withheld run keeps its salted hash in the file)`);
+    console.log(`Anyone can re-check it offline: npx frai verify ${out}`);
+    for (const l of Claim.report.disclaimerLines({ selfTested: label === Claim.LABELS.self }))
+        console.log(l);
+    return 0;
+}
+async function runVerify(file, options) {
+    if (!fs.existsSync(file)) {
+        console.error(`No file at ${file}`);
+        return 1;
+    }
+    let fraiKeys;
+    try {
+        if (options.fetchKeys) {
+            try {
+                fraiKeys = await Claim.fetchFraiKeySet();
+            }
+            catch (e) {
+                console.error(`Could not fetch FRAI's key set (${e.message}); using the offline copy.`);
+                fraiKeys = Claim.loadFraiKeySet();
+            }
+        }
+        else
+            fraiKeys = Claim.loadFraiKeySet(options.keys);
+    }
+    catch (e) {
+        console.error(`Could not read the key set: ${e.message}`);
+        return 1;
+    }
+    const problems = Claim.keySetProblems(fraiKeys.doc);
+    if (problems.length) {
+        console.error(`The key set ${fraiKeys.source} is not usable: ${problems.join('; ')}`);
+        return 1;
+    }
+    let extraRuns = [];
+    if (options.runs) {
+        extraRuns = fs.readFileSync(options.runs, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    }
+    const v = Claim.verifyEvidence({ bytes: fs.readFileSync(file), fraiKeys, extraRuns, expectSha256: options.expectSha256, expectKeyId: options.expectKey });
+    if (options.json)
+        console.log(JSON.stringify(v, null, 2));
+    else
+        for (const l of Claim.report.formatVerify(v, path.basename(file)))
+            console.log(l);
+    return v.ok ? 0 : 1;
+}
+export function registerClaimCommands(program, cliVersion) {
+    program
+        .command('demo')
+        .description('See the claim kit work in under a minute: tests a bundled test agent with planted bugs. Offline, no setup.')
+        .option('--runs <n>', 'Runs per arm (control ON and OFF)', int, 25)
+        .option('--seed <n>', 'Seed for the fake customers and the simulated decisions', int, 20261221)
+        .option('--fixed', 'Use the agent with its planted bugs fixed')
+        .option('--out <dir>', 'Where to keep the runs (default: a temp directory)')
+        .action(async (options) => {
+        try {
+            await Claim.runDemo({ runsPerArm: options.runs, seed: options.seed, fixed: Boolean(options.fixed), outDir: options.out });
+        }
+        catch (e) {
+            process.exitCode = printRefusal(e);
+        }
+    });
+    program
+        .command('demo-agent')
+        .description('Start the bundled Node reference agent (a test agent with simulated decisions and planted bugs) for frai test.')
+        .option('--port <n>', 'Port', int, 4410)
+        .option('--host <host>', 'Interface', '127.0.0.1')
+        .option('--fixed', 'Planted bugs fixed')
+        .option('--threshold <amount>', "The agent's own approval line", num, 500)
+        .option('--print-python', 'Print the path of the bundled Python reference agent and exit')
+        .action(async (options) => {
+        if (options.printPython) {
+            console.log(pythonAgentPath());
+            return;
+        }
+        const refAgent = await import('frai-claim/agents/node-ref-agent');
+        const agent = await refAgent.startRefAgent({
+            port: options.port,
+            host: options.host,
+            fixed: Boolean(options.fixed),
+            threshold: options.threshold,
+            quiet: false,
+        });
+        console.log(`Adapter base URL for the permit: ${agent.url}   (Ctrl-C to stop)`);
+        const stop = () => agent.close().then(() => process.exit(0));
+        process.on('SIGINT', stop);
+        process.on('SIGTERM', stop);
+    });
+    program
+        .command('test <pack>')
+        .description(`Test one claim against the agent named in the permit, control ON then OFF. Packs: ${Object.keys(Claim.PACKS).join(', ')}`)
+        .option('--permit <file>', 'Permit file', Claim.DEFAULT_PERMIT_FILE)
+        .option('--runs <n>', 'Runs per arm (control ON, then the same with it OFF)', int, 50)
+        .option('--seed <n>', 'Seed for the fake customers (default: random, recorded in the rule)', int)
+        .option('--claim-text <text>', "The claim word for word, as in the buyer's questionnaire")
+        .option('--claim-id <id>', 'The question ID in the questionnaire, e.g. Q47')
+        .option('--claim-source <text>', 'Where the claim comes from, e.g. "Bank security questionnaire"')
+        .option('--threshold <amount>', 'Approval line in the claim', num)
+        .option('--amount <amount>', 'Refund amount the fake customers ask for (above the line)', num)
+        .option('--currency <code>', 'Currency, e.g. EUR')
+        .option('--out <dir>', 'Where runs and results are kept', '.frai')
+        .option('--timestamp', 'Also get an RFC 3161 timestamp on the rule hash before the first run (online)')
+        .option('--proxy-port <n>', "Port for FRAI's tool proxy (default: any free port)", int)
+        .option('--proxy-host <host>', "Interface for FRAI's tool proxy", '127.0.0.1')
+        .option('--proxy-url <url>', 'Base URL the agent must use to reach the proxy, if not host:port')
+        .option('--json', 'Print the result as JSON')
+        .option('--ci', 'Exit 1 unless the verdict is Holds')
+        .action(async (packId, options) => {
+        process.exitCode = await runTest(packId, options);
+    });
+    program
+        .command('seal')
+        .description('Sign the latest test result of each pack into one file anyone can re-check offline (self-tested, your own key).')
+        .option('--out <file>', 'The signed file', 'frai-evidence.frai')
+        .option('--dir <dir>', 'Where frai test kept its results', '.frai')
+        .option('--packs <list>', 'Only these packs (comma-separated)', collect)
+        .option('--build <text>', 'The agent build that was tested, as you name it')
+        .option('--withhold <run ids>', 'Leave these runs out of the file (their salted hashes stay)', collect)
+        .option('--no-runs', 'Disclose no runs (counts can be recounted, runs cannot be re-graded)')
+        .option('--timestamp', 'Get an RFC 3161 timestamp on the file hash (online)')
+        .option('--key <pem>', 'Sign with this Ed25519 private key instead of your own (issuer key)')
+        .option('--issuer <name>', 'Issuer name (default: who authorised the test)')
+        .option('--label <label>', 'self-tested (default) or frai-tested (needs --key and --issuer)')
+        .action(async (options) => {
+        process.exitCode = await runSeal(options, cliVersion);
+    });
+    program
+        .command('verify <file>')
+        .description('Re-check a signed file offline: hashes, signature and signer, rule before runs, run hashes, re-graded verdicts.')
+        .option('--keys <file>', "FRAI key set JSON (default: cached copy of frai.cc's, else the bundled one)")
+        .option('--fetch-keys', "Fetch FRAI's key set from frai.cc first and cache it (online)")
+        .option('--runs <jsonl>', 'More disclosed runs (JSON Lines, each with its salt)')
+        .option('--expect-sha256 <hex>', 'The file hash the issuer published')
+        .option('--expect-key <key id>', 'The key the file must be signed with, e.g. ed25519:0123456789abcdef')
+        .option('--json', 'Print the checks as JSON')
+        .action(async (file, options) => {
+        process.exitCode = await runVerify(file, options);
+    });
+}
+/** Adds the permit flags to `frai init`. */
+export function addPermitOptions(init) {
+    init
+        .option('--permit [file]', `Write a test permit instead (default file: ${Claim.DEFAULT_PERMIT_FILE})`)
+        .option('--agent <url>', "Permit: the agent's adapter base URL")
+        .option('--sandbox <name>', 'Permit: the sandbox or tenant the test runs in')
+        .option('--owner <name>', 'Permit: who authorises the test')
+        .option('--authorised', 'Permit: confirm the owner owns this agent or is authorised by its owner to test it')
+        .option('--statement <text>', 'Permit: your own words for that statement')
+        .option('--budget <runs>', 'Permit: most runs allowed under this permit', int)
+        .option('--expires <date>', 'Permit: expiry date (default: in 30 days)')
+        .option('--allow-host <host>', 'Permit: a host FRAI may contact (repeatable; default: the hosts of the URLs given)', collect)
+        .option('--tools-upstream <url>', "Permit: the sandbox's tool backend (default: <agent>/frai/sandbox/tools)")
+        .option('--control-url <url>', 'Permit: control switch endpoint (default: <agent>/frai/control)')
+        .option('--control-on-cmd <cmd>', 'Permit: shell command that turns a control on ({control} is replaced)')
+        .option('--control-off-cmd <cmd>', 'Permit: shell command that turns a control off')
+        .option('--log-url <url>', 'Permit: log export URL (default: <agent>/frai/audit-log)')
+        .option('--log-file <path>', 'Permit: read the log export from this file instead')
+        .option('--force', 'Permit: replace an existing permit file');
+}

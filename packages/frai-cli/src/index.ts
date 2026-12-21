@@ -9,6 +9,7 @@ import { createRequire } from 'module';
 import { Command, Option } from 'commander';
 import { runReview } from './review.js';
 import { runDraft } from './draft.js';
+import { addPermitOptions, registerClaimCommands, runInitPermit } from './claim.js';
 import inquirer from 'inquirer';
 
 import {
@@ -881,11 +882,16 @@ async function main() {
 
   program.enablePositionalOptions();
 
-  program
+  const initCommand = program
     .command('init')
-    .description('Add FRAI-SPEC.md and the CI check to this repo.')
-    .option('--out <file>', 'Write the spec somewhere else than FRAI-SPEC.md')
-    .action(async (options: { out?: string }) => {
+    .description('Add FRAI-SPEC.md and the CI check to this repo. With --permit: write a test permit for frai test.')
+    .option('--out <file>', 'Write the spec somewhere else than FRAI-SPEC.md');
+  addPermitOptions(initCommand);
+  initCommand
+    .action(async (options: { out?: string; permit?: string | boolean }) => {
+      if (options.permit !== undefined) {
+        process.exit(runInitPermit(options as Record<string, unknown>));
+      }
       const spec = options.out ?? 'FRAI-SPEC.md';
       // An existing spec is kept as it is, but CI is still set up: re-running init is how a repo
       // that already has a spec gets the workflow.
@@ -912,6 +918,8 @@ async function main() {
       process.exit(await runGateCli(args ?? []));
     });
 
+  registerClaimCommands(program, pkg.version ?? '0.0.0');
+
   program
     .command('update')
     .description('Check for new FRAI CLI releases.')
@@ -929,6 +937,14 @@ Start here:
   frai init                  add FRAI-SPEC.md and the CI check
   frai draft                 fill the spec answers from your code
   frai gate check FRAI-SPEC.md   run the gate (exits 1 on BLOCK)
+
+Test your agent's Yes answers (claim kit, offline, no AI model in the harness):
+  frai demo                  see it work on a bundled test agent with planted bugs
+  frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised
+  frai test approvals        control ON then OFF, many runs: Holds / Fails / Too close to call
+  frai test audit-log        every tool call must be in the agent's log
+  frai seal                  sign the results (self-tested, your own key)
+  frai verify <file>         re-check a signed file offline
 `
   );
 
