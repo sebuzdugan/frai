@@ -44,12 +44,40 @@ describe('golden files', () => {
     expect(f.some((x) => x.startsWith('[approvals] Recounted'))).toBe(true);
   });
   it('every file matches the JSON Schema, and the test key set has the published shape', () => {
-    for (const f of ['self-tested.frai', 'frai-test-key.frai', 'tampered.frai']) {
+    for (const f of ['self-tested.frai', 'frai-test-key.frai', 'tampered.frai', 'claim-check.frai', 'claim-check-retest.frai', 'claim-check-review-incomplete.frai']) {
       const ok = validate(JSON.parse(read(f)));
       expect(validate.errors ?? [], f).toEqual([]);
       expect(ok).toBe(true);
     }
     expect(keySetProblems(testKeys.doc)).toEqual([]);
+  });
+  it('claim-check.frai (paid Claim Check) checks out with its engagement and a blind review of every failing run', () => {
+    const e = expected.files['claim-check.frai'];
+    const v = verifyEvidence({ bytes: read('claim-check.frai'), fraiKeys: testKeys });
+    expect(failed(v)).toEqual([]);
+    expect(v.fileSha256).toBe(e.file_sha256);
+    expect(v.engagement.prepared_for).toBe(e.prepared_for);
+    expect(v.review).toMatchObject({ reviewer: { name: e.reviewer }, runs_to_review: e.runs_to_review, disagreed: e.disagreed });
+    expect(Object.fromEntries(v.packs.map((p) => [p.pack, p.verdict]))).toEqual(e.verdicts);
+    expect(v.checks.filter((c) => /^(Engagement|Review):/.test(c.text)).every((c) => c.ok === true)).toBe(true);
+  });
+  it('claim-check-retest.frai links to claim-check.frai, and only to it', () => {
+    const e = expected.files['claim-check-retest.frai'];
+    const withPrev = verifyEvidence({ bytes: read('claim-check-retest.frai'), fraiKeys: testKeys, previousBytes: read('claim-check.frai') });
+    expect(failed(withPrev)).toEqual([]);
+    expect(withPrev.checks.find((c) => c.text.startsWith('Re-test:')).ok).toBe(true);
+    expect(withPrev.previous.file_sha256).toBe(expected.files['claim-check.frai'].file_sha256);
+    expect(Object.fromEntries(withPrev.packs.map((p) => [p.pack, p.verdict]))).toEqual(e.verdicts);
+    const alone = verifyEvidence({ bytes: read('claim-check-retest.frai'), fraiKeys: testKeys });
+    expect(alone.ok).toBe(true);
+    expect(alone.checks.find((c) => c.text.startsWith('Re-test of the signed file')).ok).toBe(null);
+    const wrong = verifyEvidence({ bytes: read('claim-check-retest.frai'), fraiKeys: testKeys, previousBytes: read('self-tested.frai') });
+    expect(failed(wrong)).toEqual(['Re-test: linked to the signed file ' + e.previous_file_sha256.slice(0, 16) + '...']);
+  });
+  it('claim-check-review-incomplete.frai is signed correctly but fails on the review', () => {
+    const e = expected.files['claim-check-review-incomplete.frai'];
+    const v = verifyEvidence({ bytes: read('claim-check-review-incomplete.frai'), fraiKeys: testKeys });
+    expect(failed(v)).toEqual(e.must_fail);
   });
   it('the schema refuses a self-tested file without its public key, or an unknown verdict', () => {
     const doc = JSON.parse(read('self-tested.frai'));

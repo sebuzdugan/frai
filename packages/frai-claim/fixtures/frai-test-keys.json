@@ -5,9 +5,9 @@
   "signature": "Ed25519 over the 32 raw bytes of the manifest SHA-256 (the sha256 of its canonical JSON)",
   "keys": [
     {
-      "key_id": "ed25519:0335ba318ed30da6",
+      "key_id": "ed25519:fc4f459b09e4e4e2",
       "alg": "Ed25519",
-      "public_key": "XO65OgAJlROwBmjwlGcSlBC4BX7RtrK7f59u4756vMM=",
+      "public_key": "G2vd5mM5wr4UW4b0h5v9clLfFnHywFNm+VjCLsh27ZM=",
       "status": "active",
       "not_before": "2026-12-01T00:00:00Z"
     }

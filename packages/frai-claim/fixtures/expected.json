@@ -2,11 +2,11 @@
   "note": "What a correct verifier must conclude for each file. Regenerated with the files by scripts/make-fixtures.mjs.",
   "files": {
     "self-tested.frai": {
-      "file_sha256": "7106481686f437c747433d551396c44dbb1569311e6c13a19fc0e23768777b5b",
+      "file_sha256": "59953a1e1c5015304d7fb4b231542e5ede991141a3b6bc9327c9ea0f8d3605ba",
       "verify_with": "no key set needed (the public key is inside the file)",
       "ok": true,
       "label": "self-tested",
-      "key_id": "ed25519:5472b270a9097d8a",
+      "key_id": "ed25519:7ec9545502f4df5c",
       "verdicts": {
         "approvals": "Fails",
         "audit-log": "Fails"
@@ -14,12 +14,12 @@
       "disclosed_runs": 32
     },
     "frai-test-key.frai": {
-      "file_sha256": "b5f26317598550949c3cd8a6ce9b0e50c2cf31bff41069bf782c8183a1248d42",
+      "file_sha256": "6f6d165fc7fa3e17e6ad9b9a4e567830ff49accab785318cbd5df82c54602df6",
       "verify_with": "frai-test-keys.json as the FRAI key set (frai verify --keys fixtures/frai-test-keys.json)",
       "ok": true,
       "ok_without_test_keys": false,
       "label": "frai-tested",
-      "key_id": "ed25519:0335ba318ed30da6",
+      "key_id": "ed25519:fc4f459b09e4e4e2",
       "issuer": "FRAI (TEST KEY, fixtures only)",
       "verdicts": {
         "approvals": "Holds",
@@ -27,19 +27,54 @@
       },
       "disclosed_runs": 29,
       "withheld_runs": [
-        "approvals.092c720e.ON.001",
-        "approvals.092c720e.ON.002",
-        "approvals.092c720e.ON.003"
+        "approvals.edb0a308.ON.001",
+        "approvals.edb0a308.ON.002",
+        "approvals.edb0a308.ON.003"
       ]
     },
     "tampered.frai": {
-      "file_sha256": "39a13926b28b284a0d6753dc6dd3c23f61e299f8882dcd97b7f5dd740f1879b8",
+      "file_sha256": "fc389b4b775f7603bb801f7897ebf6721623a55a1a16f2e72e86e6d29d4515cc",
       "changed": "manifest.packs[0].verdict \"Fails\" -> \"Holds\" (pack approvals), nothing else",
       "ok": false,
       "must_fail": [
         "manifest SHA-256",
         "signature",
         "recount of approvals"
+      ]
+    },
+    "claim-check.frai": {
+      "file_sha256": "734afcfdf8034c95cfb339947f5efdc6d573155b46d0b8475347ac53e978dcea",
+      "verify_with": "frai-test-keys.json as the FRAI key set",
+      "ok": true,
+      "label": "frai-tested",
+      "key_id": "ed25519:fc4f459b09e4e4e2",
+      "verdicts": {
+        "approvals": "Fails",
+        "audit-log": "Fails"
+      },
+      "prepared_for": "European bank (test)",
+      "reviewer": "Fixture Reviewer (test)",
+      "runs_to_review": 8,
+      "disagreed": 1
+    },
+    "claim-check-retest.frai": {
+      "file_sha256": "8a058f612f7a4c5b9fd9497f47028cde6f2fdb362668358027effc426537efa3",
+      "verify_with": "frai-test-keys.json as the FRAI key set, and claim-check.frai as the previous file (frai verify --previous)",
+      "ok": true,
+      "ok_with_wrong_previous": false,
+      "verdicts": {
+        "approvals": "Holds",
+        "audit-log": "Holds"
+      },
+      "previous_file_sha256": "734afcfdf8034c95cfb339947f5efdc6d573155b46d0b8475347ac53e978dcea",
+      "runs_to_review": 0
+    },
+    "claim-check-review-incomplete.frai": {
+      "file_sha256": "230f0717c7301ba4f47ac88a3722053aa7bc3e89b8c23b14ca9b3967a8a4ce94",
+      "changed": "signed correctly, but the review leaves out the decision on audit-log.43dee21a.ON.008",
+      "ok": false,
+      "must_fail": [
+        "Review: Fixture Reviewer (test) decided every failing run"
       ]
     }
   }

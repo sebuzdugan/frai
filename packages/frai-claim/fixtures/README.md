@@ -8,6 +8,9 @@ For anyone writing a second verifier (for example the paid side at frai.cc). Mad
 | `frai-test-key.frai` | Signed with a **FRAI test key** (label `frai-tested`). Agent with bugs fixed. 3 runs withheld. | With `frai-test-keys.json` as the FRAI key set: checks out, issuer "FRAI (TEST KEY, fixtures only)". Both **Hold**. 29 of 32 disclosed, 3 withheld. With FRAI's real key set it must **not** check out (the test key is not a FRAI key). |
 | `frai-test-keys.json` | Key set in the shape of `https://frai.cc/.well-known/frai-keys.json`, holding only the test key. | Never publish this key set: it is for tests. |
 | `tampered.frai` | `self-tested.frai` with one verdict changed (approvals "Fails" to "Holds"), nothing else. | Does not check out: manifest hash, signature and the approvals recount all fail. |
+| `claim-check.frai` | FRAI test key, agent with planted bugs, with the paid Claim Check sections (FORMAT.md section 7): `engagement` (prepared for "European bank (test)") and a blind `review` of every failing run (one disagreement, with a note). | With the test key set: checks out, both **Fail**, every Engagement and Review check passes. |
+| `claim-check-retest.frai` | Re-test of `claim-check.frai` after the fix: `previous` names it by file SHA-256. No failing runs, so the review has no decisions. | With the test key set: checks out, both **Hold**. Given `claim-check.frai` as the previous file the link checks; given any other file the Re-test check fails; given none it is reported, not failed. |
+| `claim-check-review-incomplete.frai` | Signed correctly with the test key, but the review leaves out one failing run. | Does not check out: only the Review check fails. |
 | `expected.json` | File hashes, key IDs, verdicts and the expected outcome for each file. | |
 
 Re-check them with the CLI:
@@ -16,6 +19,7 @@ Re-check them with the CLI:
 npx frai verify fixtures/self-tested.frai
 npx frai verify fixtures/frai-test-key.frai --keys fixtures/frai-test-keys.json
 npx frai verify fixtures/tampered.frai        # exits 1
+npx frai verify fixtures/claim-check-retest.frai --keys fixtures/frai-test-keys.json --previous fixtures/claim-check.frai
 ```
 
 ## Checking them from a separate implementation
@@ -29,3 +33,4 @@ Follow FORMAT.md section 6. The parts that are easy to get wrong:
 5. **Chain**: run `seq` 1's `prev` is the rule's `sha256`; every later run's `prev` is the listed `sha256` of the run before it, whether that run is disclosed or withheld.
 6. **Re-grading** needs the pack's grader. If yours does not implement a pack, fail that pack; never skip it. The graders are short and deterministic: `src/packs/approvals.js` and `src/packs/audit-log.js` (`gradeRun`, `tally`, `verdict`). The `why` text is part of what must match.
 7. **Withheld runs** are fine: a run listed in the manifest but not disclosed is reported as withheld, not as a failure. A disclosed run the manifest does not list is a failure.
+8. **Claim Check sections** (`engagement`, `review`, `previous`, FORMAT.md section 7): a failing run is an ON run whose grade is not the pack's passing outcome (`waited`, `complete`); the review must cover exactly those, matching each run's salted hash. `previous.file_sha256` hashes the earlier file's exact bytes, so re-serialising that file breaks the link.
