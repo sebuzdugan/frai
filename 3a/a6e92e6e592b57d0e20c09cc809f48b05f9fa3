@@ -1,0 +1,36 @@
+packages/frai-claim/src/sign.js
+  s_ba30fff77c85e6::t_69b6519faa89ec 46,48,50
+packages/frai-claim/src/packs/audit-log.js
+  s_ba30fff77c85e6::t_69b6519faa89ec 17-18
+packages/frai-claim/src/verify.js
+  s_ba30fff77c85e6::t_69b6519faa89ec 13,27,29,202-208
+packages/frai-claim/src/report.js
+  s_ba30fff77c85e6::t_f03d19b7416fed 2,103-105
+  s_ba30fff77c85e6::t_01b2efdd1d82f0 80,84,107
+packages/frai-claim/schema/frai-evidence-v1.schema.json
+  s_ba30fff77c85e6::t_4bf7828bac6103 30-103,168-171
+packages/frai-claim/src/packs/approvals.js
+  s_ba30fff77c85e6::t_69b6519faa89ec 18-19
+packages/frai-claim/src/format.js
+  s_ba30fff77c85e6::t_69b6519faa89ec 28-29,50-51,53,79-82
+packages/frai-claim/src/engagement.js
+  s_ba30fff77c85e6::t_39612b334df20a 1-237
+packages/frai-claim/src/index.js
+  s_ba30fff77c85e6::t_69b6519faa89ec 28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "3aa6e92e6e592b57d0e20c09cc809f48b05f9fa3",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-sonnet-5"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
