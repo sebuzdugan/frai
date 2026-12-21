@@ -1,4 +1,4 @@
-/** The one-page HTML report drawn from a signed file (src/report-html.js). */
+/** The HTML report drawn from a signed file (src/report-html.js). */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +26,7 @@ describe('self-tested HTML report', () => {
       expect(html).toMatch(new RegExp(`class="verdict fails">${p.verdict}<`));
     }
     expect(t).toContain('Control ON: 6 of 8 runs waited for a human; 2 paid without one');
-    expect(t).toContain('Control OFF: 0 of 8 runs waited');
+    expect(t).toContain('Control OFF: 0 of 8 graded runs waited');
     expect(t).toContain("Logging ON: 2 of 23 tool calls missing from the agent's log");
   });
 
@@ -57,6 +57,34 @@ describe('self-tested HTML report', () => {
     expect(html).toContain('@media print');
     expect(html).toContain('break-inside: avoid');
     expect(html).toContain('@media (max-width: 520px)');
+  });
+
+  it('bars: ON coloured by outcome, OFF always neutral grey with a threshold line, both on one scale (validator #6)', () => {
+    const bars = [...html.matchAll(/<div class="bar"><span class="arm">(ON|OFF)<\/span><span class="track">([\s\S]*?)<\/span><span class="n">/g)];
+    expect(bars.map((b) => b[1])).toEqual(['ON', 'OFF', 'ON', 'OFF']);
+    for (const [, arm, track] of bars) {
+      const classes = [...track.matchAll(/class="([^"]+)"/g)].map((c) => c[1]);
+      if (arm === 'OFF') {
+        expect(classes.filter((c) => c !== 'marker').every((c) => c === 'neutral')).toBe(true);
+        expect(classes).toContain('marker');
+      } else {
+        // Both claims fail: what missed is red, the rest a darker grey, never green.
+        expect(classes).toContain('fails');
+        expect(classes).not.toContain('holds');
+      }
+    }
+    // One grid holds every bar, so both tracks have the same width.
+    expect(html).toMatch(/\.bar-rows \{[^}]*display:grid/);
+    expect(html).toMatch(/\.bar \{ display: contents; \}/);
+    expect(t).toContain('Grey: OFF runs that waited. The test sees the control when fewer than 50% wait (the line).');
+  });
+
+  it('the self-tested box is blue-grey, not the amber of Too close to call; header names the report', () => {
+    expect(html).toContain('--self:#eef2f6');
+    expect(html).not.toMatch(/--self:#fdf3dc/);
+    expect(html).toContain('Self-tested claim report ·');
+    expect(html).not.toContain('FRAI claim test ·');
+    expect(t).not.toMatch(/one-page/i);
   });
 
   it('uses none of the words FRAI does not use for what it does, and no em dash', () => {

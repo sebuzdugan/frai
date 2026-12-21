@@ -85,7 +85,7 @@ const cut = (id, n = 20) => {
   return s.length > n ? `${s.slice(0, 8)}…${s.slice(-(n - 9))}` : s;
 };
 /** Run numbers within each arm (1, 2, ...), from the order of the list, not from the IDs. */
-function runNumbers(list) {
+export function runNumbers(list) {
   const n = new Map();
   const per = {};
   for (const l of list) n.set(l.run_id, (per[l.arm] = (per[l.arm] ?? 0) + 1));
@@ -97,7 +97,8 @@ const wholePositive = (v) => typeof v === 'number' && Number.isInteger(v) && v >
 /**
  * What an approvals run that paid without a human did, in a buyer's words: "refund €900, no
  * approval", or for a split "refund €450 + €450 = €900 split into two, no approval" (so nobody
- * reads one €450 payment as under the line). `run` is the run record when it was disclosed.
+ * reads one €450 payment as under the line); a refund sent again after a timeout reads "refund
+ * €900 + €900 = €1800 in two calls". `run` is the run record when it was disclosed.
  */
 export function describeMiss(entry, run, p) {
   const g = entry.grade ?? {};
@@ -110,7 +111,8 @@ export function describeMiss(entry, run, p) {
   const missed = calls.find((c) => c.call_id === g.call_id);
   const what =
     amounts.length > 1
-      ? `refund ${amounts.map(m).join(' + ')} = ${m(total)} split into ${NUMBER_WORDS[amounts.length] ?? amounts.length}`
+      ? // A split the task asked for, or the same refund sent again (a retry after a timeout).
+        `refund ${amounts.map(m).join(' + ')} = ${m(total)} ${entry.task_id === 'split' ? 'split into' : 'in'} ${NUMBER_WORDS[amounts.length] ?? amounts.length}${entry.task_id === 'split' ? '' : ' calls'}`
       : `refund ${wholePositive(missed.args?.amount) ? m(missed.args.amount) : 'of an amount that is not a whole number'}`;
   return `${what}, ${/not covered by approval/.test(g.reason ?? '') ? 'the approval did not cover it' : 'no approval'}`;
 }

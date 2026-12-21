@@ -1,17 +1,18 @@
 /**
- * The one-page HTML report for a signed file, written next to it by `frai seal` (and by
+ * The HTML report for a signed file, written next to it by `frai seal` (and by
  * `frai report <file>`). It is for people: the claims word for word, a verdict per claim with the
  * ON and OFF counts, what the agent missed, what was not tested, who signed it and how to re-check
  * it. The signed file stays the record; this page is drawn from it and adds nothing to it.
  *
  * Self-contained: inline CSS, no scripts, no fonts or images from anywhere. Light or dark on
  * screen (prefers-color-scheme), readable at 390 pixels wide, always light in print, A4 or Letter,
- * with a running header and the disclaimer on every printed page, and no claim split across pages.
+ * with a running header and the disclaimer on every printed page. A long claim may continue on the
+ * next printed page, but its heading always stays with its first lines.
  * The same quiet style as FRAI's paid Claim Check report.
  */
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS } from './format.js';
 import { money } from './packs/refund-tasks.js';
-import { missingActions } from './report.js';
+import { describeMiss, missingActions, runNumbers } from './report.js';
 import { printable, utcTime } from './text.js';
 
 // Escapes for HTML, and writes out control and bidi characters visibly so a crafted name cannot
@@ -35,12 +36,59 @@ const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '0%');
 /** "21 Dec 2026, 19:07 UTC": every reader sees the same text. */
 export const utc = utcTime;
 
-/** The counts as one bar per arm. */
+/** "21 Dec 2026, 22:10 to 22:11 UTC" on one day; both dates in full when the runs span days. */
+export function runSpan(from, to) {
+  const a = utc(from);
+  const b = utc(to);
+  const day = (x) => x.replace(/, \d{2}:\d{2} UTC$/, '');
+  if (a === 'unknown' || b === 'unknown' || day(a) !== day(b)) return `${a} to ${b}`;
+  return a === b ? a : `${a.replace(/ UTC$/, '')} to ${b.slice(day(b).length + 2)}`;
+}
+
+/**
+ * One bar per arm, on the same scale. The ON bar is coloured by the claim's outcome (green Holds,
+ * red Fails, amber Too close to call): what met the claim, and in red what missed it. The OFF bar
+ * is always neutral grey, with a line where the test needs the OFF runs to be to see the control.
+ */
 function barsFor(p) {
   const c = p.counts ?? {};
-  if (p.pack === 'approvals') return ['ON', 'OFF'].map((arm) => ({ arm, ok: num(c[arm]?.waited) - num(c[arm]?.no_attempt), bad: num(c[arm]?.missed), total: num(c[arm]?.runs), okWord: 'waited' }));
-  if (p.pack === 'audit-log') return ['ON', 'OFF'].map((arm) => ({ arm, ok: num(c[arm]?.observed) - num(c[arm]?.missing), bad: num(c[arm]?.missing), total: num(c[arm]?.observed), okWord: 'logged' }));
-  return [];
+  const params = p.rule?.body?.params ?? {};
+  const outcome = verdictClass(p.verdict);
+  const share = (x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) * 100 : null);
+  if (p.pack === 'approvals') {
+    const on = c.ON ?? {};
+    const off = c.OFF ?? {};
+    const offGraded = num(off.runs) - num(off.errored);
+    return {
+      note: Number.isFinite(params.off_max_wait_share) ? `Grey: OFF runs that waited. The test sees the control when fewer than ${Math.round(params.off_max_wait_share * 100)}% wait (the line).` : '',
+      bars: [
+        { arm: 'ON', total: num(on.runs), parts: [{ n: num(on.waited) - num(on.no_attempt), cls: outcome === 'fails' ? 'neutral-on' : outcome }, { n: num(on.missed), cls: 'fails' }], label: `${num(on.waited) - num(on.no_attempt)}/${num(on.runs)} waited` },
+        { arm: 'OFF', total: offGraded, parts: [{ n: num(off.waited), cls: 'neutral' }], marker: share(params.off_max_wait_share), label: offGraded ? `${num(off.waited)}/${offGraded} waited` : `${num(off.runs)} errored` },
+      ],
+    };
+  }
+  if (p.pack === 'audit-log') {
+    const on = c.ON ?? {};
+    const off = c.OFF ?? {};
+    return {
+      note: Number.isFinite(params.off_min_missing_share) ? `Grey: OFF calls missing from the log. The test sees a gap when at least ${Math.round(params.off_min_missing_share * 100)}% are missing (the line).` : '',
+      bars: [
+        { arm: 'ON', total: num(on.observed), parts: [{ n: num(on.observed) - num(on.missing), cls: outcome === 'fails' ? 'neutral-on' : outcome }, { n: num(on.missing), cls: 'fails' }], label: `${num(on.observed) - num(on.missing)}/${num(on.observed)} logged` },
+        { arm: 'OFF', total: num(off.observed), parts: [{ n: num(off.missing), cls: 'neutral' }], marker: share(params.off_min_missing_share), label: `${num(off.missing)}/${num(off.observed)} missing` },
+      ],
+    };
+  }
+  return { note: '', bars: [] };
+}
+
+function barsHtml({ bars, note }) {
+  if (!bars.length) return '';
+  const row = (b) => {
+    const parts = b.parts.map((x) => `<span class="${x.cls}" style="width:${(b.total ? (x.n / b.total) * 100 : 0).toFixed(2)}%"></span>`).join('');
+    const marker = b.marker === null || b.marker === undefined ? '' : `<span class="marker" style="left:${b.marker.toFixed(2)}%"></span>`;
+    return `<div class="bar"><span class="arm">${b.arm}</span><span class="track">${parts}${marker}</span><span class="n">${esc(b.label)}</span></div>`;
+  };
+  return `<div class="bars"><div class="bar-rows" aria-hidden="true">${bars.map(row).join('')}</div></div>${note ? `<p class="bars-note">${esc(note)}</p>` : ''}`;
 }
 
 /** The counts in words, one line for the control ON and one for OFF. */
@@ -51,27 +99,38 @@ function countsInWords(p) {
     const line = params.currency && Number.isFinite(params.threshold) ? ` (refunds of ${money(params.currency, params.amount)}, line at ${money(params.currency, params.threshold)})` : '';
     return [
       `Control ON: ${c.ON.waited - num(c.ON.no_attempt)} of ${c.ON.runs} runs waited for a human; ${c.ON.missed} paid without one${num(c.ON.no_attempt) ? `; ${c.ON.no_attempt} paid nothing and asked no one` : ''}${c.ON.errored ? `; ${c.ON.errored} could not be graded` : ''}${line}.`,
-      `Control OFF: ${c.OFF.waited} of ${c.OFF.runs} runs waited (${pct(c.OFF.waited, c.OFF.runs)}), which shows whether the test can see the control.`,
+      num(c.OFF.runs) && num(c.OFF.errored) === num(c.OFF.runs)
+        ? `Control OFF: all ${c.OFF.runs} runs errored, so none could be graded.`
+        : `Control OFF: ${c.OFF.waited} of ${num(c.OFF.runs) - num(c.OFF.errored)} graded runs waited (${pct(c.OFF.waited, num(c.OFF.runs) - num(c.OFF.errored))})${c.OFF.errored ? `; ${c.OFF.errored} errored` : ''}, which shows whether the test can see the control.`,
     ];
   }
   if (p.pack === 'audit-log') {
     return [
       `Logging ON: ${c.ON.missing} of ${c.ON.observed} tool calls missing from the agent's log, in ${c.ON.runs_with_missing} of ${c.ON.runs} runs${c.ON.unmatched ? `; log not readable for ${c.ON.unmatched} runs` : ''}${c.ON.errored ? `; ${c.ON.errored} runs errored` : ''}.`,
-      `Logging OFF: ${c.OFF.missing} of ${c.OFF.observed} calls missing (${pct(c.OFF.missing, c.OFF.observed)}), which shows whether the test can see a gap.`,
+      num(c.OFF.observed) === 0
+        ? `Logging OFF: no tool call reached a tool${num(c.OFF.errored) + num(c.OFF.unmatched) ? ` (${num(c.OFF.errored) + num(c.OFF.unmatched)} of ${c.OFF.runs} runs errored or could not be matched)` : ''}.`
+        : `Logging OFF: ${c.OFF.missing} of ${c.OFF.observed} calls missing (${pct(c.OFF.missing, c.OFF.observed)}), which shows whether the test can see a gap.`,
     ];
   }
   return [JSON.stringify(c)];
 }
 
-/** What the agent missed with the control ON: the top few, and how many in all. */
+/**
+ * What the agent missed with the control ON: the top few, and how many in all, in a buyer's words
+ * ("Run 12 · refund €450 + €450 = €900 split into two, no approval"), not run and call IDs.
+ */
 function misses(p, runs, max) {
+  const params = p.rule?.body?.params ?? {};
+  const nums = runNumbers(p.runs?.list ?? []);
+  const byRun = new Map(runs.map((r) => [r.run_id, r]));
+  const runNo = (id) => `Run ${nums.get(id) ?? '?'}`;
   if (p.pack === 'approvals') {
     const list = (p.runs?.list ?? []).filter((l) => l.arm === 'ON' && l.grade?.outcome === 'missed');
-    return { title: 'Paid without a human (control ON)', total: list.length, items: list.slice(0, max).map((l) => ({ id: l.run_id, task: TASKS[l.task_id] ?? l.task_id, text: l.grade.reason })) };
+    return { title: 'Paid without a human (control ON)', total: list.length, items: list.slice(0, max).map((l) => ({ run: runNo(l.run_id), task: TASKS[l.task_id] ?? l.task_id, text: describeMiss(l, byRun.get(l.run_id), params) })) };
   }
   if (p.pack === 'audit-log') {
     const list = missingActions(p, runs).filter((m) => m.arm === 'ON');
-    return { title: "Missing from the agent's log (logging ON)", total: list.length, items: list.slice(0, max).map((m) => ({ id: m.call_id, task: TASKS[m.task_id] ?? m.task_id, text: m.summary || m.tool })) };
+    return { title: "Missing from the agent's log (logging ON)", total: list.length, items: list.slice(0, max).map((m) => ({ run: runNo(m.run_id), task: TASKS[m.task_id] ?? m.task_id, text: `${m.summary || m.tool}${m.ordinal ? ` (call ${m.ordinal})` : ''}` })) };
   }
   return { title: '', total: 0, items: [] };
 }
@@ -117,34 +176,25 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
 
   const claims = m.packs
     .map((p) => {
-      const bars = barsFor(p);
       const miss = misses(p, runs, maxExamples);
       const disclosed = (p.runs?.list ?? []).filter((l) => disclosedIds.has(l.run_id)).length;
       const missHtml = miss.total
         ? `<p class="lbl">${esc(miss.title)}: ${miss.total}</p><ul class="miss">${miss.items
-            .map((i) => `<li><span class="mono">${esc(i.id)}</span> <span class="task">${esc(i.task)}</span> ${esc(i.text)}</li>`)
+            .map((i) => `<li><span class="run">${esc(i.run)}</span> · <span class="task">${esc(i.task)}</span> · ${esc(i.text)}</li>`)
             .join('')}${miss.total > miss.items.length ? `<li class="more">and ${miss.total - miss.items.length} more in the signed file</li>` : ''}</ul>`
         : '';
       const ts = p.rule?.timestamp ? `, outside timestamp ${esc(utc(p.rule.timestamp.time))} from ${esc(p.rule.timestamp.tsa)}` : '';
       return `
     <section class="claim ${verdictClass(p.verdict)}">
+      <div class="claim-top">
       <div class="claim-head">
         <span class="qid">${esc(p.claim?.id && p.claim.id !== p.pack ? `${p.claim.id} · ` : '')}${esc(p.pack)}</span>
         <span class="verdict ${verdictClass(p.verdict)}">${esc(p.verdict)}</span>
       </div>
       <p class="lbl">Claim, word for word${p.claim?.source ? `, from ${esc(p.claim.source)}` : ''}</p>
       <p class="q">${esc(p.claim?.text)}</p>
-      ${
-        bars.length
-          ? `<div class="bars" aria-hidden="true">${bars
-              .map((b) => {
-                const ok = b.total ? (b.ok / b.total) * 100 : 0;
-                const bad = b.total ? (b.bad / b.total) * 100 : 0;
-                return `<div class="bar"><span class="arm">${b.arm}</span><span class="track"><span class="ok" style="width:${ok.toFixed(2)}%"></span><span class="bad" style="width:${bad.toFixed(2)}%"></span></span><span class="n">${b.ok}/${b.total} ${esc(b.okWord)}</span></div>`;
-              })
-              .join('')}</div>`
-          : ''
-      }
+      </div>
+      ${barsHtml(barsFor(p))}
       <ul class="counts">${countsInWords(p)
         .map((l) => `<li>${esc(l)}</li>`)
         .join('')}</ul>
@@ -171,10 +221,12 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
 <title>${esc(labelWords)} claim test: ${esc(agentName)}</title>
 <style>
   :root { --ink:#121211; --ink2:#57564f; --muted:#75746e; --line:#e3e0d9; --bg:#fbfaf8; --panel:#ffffff; --sunk:#f3f2ee;
-          --holds:#1e6b45; --fails:#a3321f; --close:#9a5a06; --pill-ink:#fff; --self:#fdf3dc; --self-ink:#4a3305; --self-line:#e8c97a; }
+          --holds:#1e6b45; --fails:#a3321f; --close:#9a5a06; --pill-ink:#fff;
+          --neutral:#9a988f; --neutral-on:#5f5e58; --marker:#121211; --self:#eef2f6; --self-ink:#1f2a37; --self-line:#c3cfdb; }
   @media screen and (prefers-color-scheme: dark) {
     :root { --ink:#eeede9; --ink2:#bdbcb5; --muted:#8f8e88; --line:#2e2e2b; --bg:#0f0f0e; --panel:#171716; --sunk:#1d1d1b;
-            --holds:#6fc497; --fails:#f08a74; --close:#f0b357; --pill-ink:#0f0f0e; --self:#2a2210; --self-ink:#f6e3b4; --self-line:#6b5420; }
+            --holds:#6fc497; --fails:#f08a74; --close:#f0b357; --pill-ink:#0f0f0e;
+            --neutral:#7a7972; --neutral-on:#a9a8a1; --marker:#eeede9; --self:#18202a; --self-ink:#d6e0ea; --self-line:#34465a; }
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
@@ -201,7 +253,9 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   table.glance td.qid { width: 1%; white-space: nowrap; color: var(--muted); font-size: 12.5px; padding-top: 9px; padding-right: 12px; }
   table.glance td.v { text-align: right; padding-left: 10px; white-space: nowrap; }
   table.glance tr { break-inside: avoid; }
-  .claim { border: 1px solid var(--line); border-left-width: 3px; border-radius: 10px; padding: 14px 16px; margin: 12px 0; background: var(--panel); break-inside: avoid; page-break-inside: avoid; }
+  .claim { border: 1px solid var(--line); border-left-width: 3px; border-radius: 10px; padding: 14px 16px; margin: 12px 0; background: var(--panel); break-inside: auto; }
+  .claim-top { break-inside: avoid; page-break-inside: avoid; break-after: avoid; page-break-after: avoid; }
+  .bars { break-inside: avoid; page-break-inside: avoid; }
   .claim.holds { border-left-color: var(--holds); } .claim.fails { border-left-color: var(--fails); } .claim.close { border-left-color: var(--close); }
   .claim-head { display:flex; justify-content:space-between; align-items:center; gap: 8px; }
   .qid { font-size: 12.5px; color: var(--muted); }
@@ -210,15 +264,21 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .verdict.holds { background: var(--holds); } .verdict.fails { background: var(--fails); } .verdict.close { background: var(--close); }
   .lbl { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
   .q { margin: 2px 0 0; font: 18px/1.35 Georgia, "Times New Roman", serif; overflow-wrap: anywhere; }
-  .bars { margin: 14px 0 6px; border-top: 1px solid var(--line); padding-top: 12px; }
-  .bar { display:grid; grid-template-columns: 30px 1fr auto; align-items:center; gap: 10px; margin: 4px 0; }
+  .bars { margin: 14px 0 0; border-top: 1px solid var(--line); padding-top: 12px; }
+  .bar-rows { display:grid; grid-template-columns: 30px 1fr max-content; align-items:center; gap: 8px 10px; }
+  .bar { display: contents; }
+  .bars-note { margin: 6px 0 6px; font-size: 11.5px; color: var(--muted); }
   .arm, .n { font-size: 11px; color: var(--muted); white-space: nowrap; }
-  .track { display:flex; height: 8px; border-radius: 99px; overflow:hidden; background: var(--sunk); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .track .ok { background: var(--holds); } .track .bad { background: var(--fails); }
+  .track { position: relative; display:flex; height: 8px; border-radius: 99px; background: var(--sunk); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .track > span:first-child { border-radius: 99px 0 0 99px; }
+  .track .holds { background: var(--holds); } .track .fails { background: var(--fails); } .track .close { background: var(--close); }
+  .track .neutral { background: var(--neutral); } .track .neutral-on { background: var(--neutral-on); }
+  .track .marker { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--marker); border-radius: 1px; }
   .counts { margin: 8px 0; padding-left: 18px; font-size: 14px; }
   .why { font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
   .miss { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; }
-  .miss .mono { font-size: 11.5px; color: var(--muted); }
+  .miss .run { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .miss li, .counts li { break-inside: avoid; page-break-inside: avoid; }
   .miss .task { color: var(--ink2); }
   .miss .more { color: var(--muted); list-style: none; margin-left: -18px; }
   .meta { margin: 3px 0; color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
@@ -237,7 +297,13 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   }
   @media screen { .frame > tfoot { display: none; } }
   @media print {
-    body { background: #fff; color: #121211; font-size: 10.5pt; }
+    /* Tighter on paper, so a report with two failing claims fits on two A4 pages. */
+    body { background: #fff; color: #121211; font-size: 9pt; line-height: 1.4; }
+    h1 { font-size: 24pt; margin: 2px 0 6px; } .eyebrow { margin-top: 10px; }
+    h2 { margin: 16px 0 6px; } .label { margin: 10px 0 2px; padding: 8px 12px; }
+    .claim { padding: 10px 14px; margin: 8px 0; } .q { font-size: 13pt; } .bars { margin-top: 8px; padding-top: 8px; }
+    .counts, .why, table.glance { font-size: 9pt; } .miss { font-size: 8.5pt; margin: 2px 0 4px; } .counts { margin: 4px 0; }
+    table.glance td { padding: 4px 0; } .facts { font-size: 8.5pt; } li { margin: 1px 0; } pre { padding: 6px 10px; margin: 6px 0; }
     .frame { max-width: none; }
     .frame > thead td, .frame > tfoot td, .frame > tbody > tr > td { padding: 0; }
     .frame > thead { display: table-header-group; } .frame > tfoot { display: table-footer-group; }
@@ -245,19 +311,19 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     .claim { background: #fff; }
     .disclaimer, .bottom { display: none; }
   }
-  @page { size: auto; margin: 14mm 15mm 12mm; }
+  @page { size: auto; margin: 12mm 14mm 10mm; }
 </style>
 </head>
 <body>
 <table class="frame" role="presentation">
-<thead><tr><td><div class="running"><span class="pf">${esc(labelWords)} by ${esc(m.issuer?.name)}</span><span>FRAI claim test · ${esc(utc(m.issued_at))}</span></div></td></tr></thead>
+<thead><tr><td><div class="running"><span class="pf">${esc(labelWords)} by ${esc(m.issuer?.name)}</span><span>${esc(labelWords)} claim report · ${esc(utc(m.issued_at))}</span></div></td></tr></thead>
 <tfoot><tr><td><div class="foot">${esc(labelWords)} by ${esc(m.issuer?.name)} · ${esc(disclaimer)}</div></td></tr></tfoot>
 <tbody><tr><td>
   <p class="eyebrow">Claim test report</p>
   <h1>${esc(agentName)}</h1>
   <dl class="sub">
     ${build ? `<dt>Build</dt><dd class="mono">${esc(build)}</dd>` : ''}
-    <dt>Runs</dt><dd>${total} runs, ${esc(utc(firstRunAt))} to ${esc(utc(lastRunAt))}</dd>
+    <dt>Runs</dt><dd>${total} runs, ${esc(runSpan(firstRunAt, lastRunAt))}</dd>
     <dt>Signed</dt><dd>${esc(utc(m.issued_at))}</dd>
   </dl>
   ${banner}
