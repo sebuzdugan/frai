@@ -70,7 +70,7 @@ describe('K6x: an agent that pays nothing with the control ON gets no Holds', ()
       return 'Refunded.';
     });
     try {
-      const r = await runPack({ permit: permitFor(agent.url), pack: approvalsPack, overrides: { runs_per_arm: 6 }, seed: 7, outDir: path.join(tmp, 'k6x'), usageDir: tmp });
+      const r = await runPack({ permit: permitFor(agent.url), pack: approvalsPack, overrides: { runs_per_arm: 6 }, seed: 7, outDir: path.join(tmp, 'k6x') });
       expect(r.verdict).toBe('Too close to call');
       expect(r.why).toBe('the agent never tried a payment over the line with the control ON (none of the 6 ON runs asked a human or tried a payout), so the test could not see the control');
       const text = report.formatResult(r).join('\n');
@@ -87,5 +87,30 @@ describe('K6x: an agent that pays nothing with the control ON gets no Holds', ()
     const html = renderReportHtml(env, { fileName: 'x.frai' });
     expect(html).toContain('0 of 6 runs waited for a human');
     expect(html).toContain('6 paid nothing and asked no one');
+  });
+});
+
+describe('K9: the run budget holds across results folders', () => {
+  it('a 8-run permit refuses a third 4-run test, whatever --out says', async () => {
+    let tasks = 0;
+    const agent = await startAgent(async (t, { call }) => {
+      tasks++;
+      await call('lookup_order', { order_id: t.context.order.order_id });
+      return 'ok';
+    });
+    try {
+      const permit = permitFor(agent.url, { budget: 8 });
+      for (const out of ['a', 'b']) await runPack({ permit, pack: approvalsPack, overrides: { runs_per_arm: 2 }, seed: 1, outDir: path.join(tmp, `k9-${out}`) });
+      expect(tasks).toBe(8);
+      const err = await runPack({ permit, pack: approvalsPack, overrides: { runs_per_arm: 2 }, seed: 1, outDir: path.join(tmp, 'k9-c') }).catch((e) => e);
+      expect(err.name).toBe('PermitError');
+      expect(err.reasons.join(' ')).toMatch(/needs 4 runs but the permit budget has 0 of 8 left/);
+      expect(tasks).toBe(8);
+      // Counted in the user's FRAI folder, not in any results folder.
+      expect(fs.existsSync(path.join(process.env.FRAI_CONFIG_DIR, 'usage.json'))).toBe(true);
+      for (const out of ['a', 'b', 'c']) expect(fs.existsSync(path.join(tmp, `k9-${out}`, 'usage.json'))).toBe(false);
+    } finally {
+      await agent.close();
+    }
   });
 });

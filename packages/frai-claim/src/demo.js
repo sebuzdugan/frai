@@ -37,7 +37,7 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
   try {
     for (const id of ['approvals', 'audit-log']) {
       const pack = getPack(id);
-      const res = await runPack({ permit, pack, overrides: { runs_per_arm: runsPerArm }, seed, outDir: dir });
+      const res = await runPack({ permit, pack, overrides: { runs_per_arm: runsPerArm }, seed, outDir: dir, usageDir: dir });
       const { runs } = readSession(res.session_dir);
       for (const l of formatResult(res, runs, { style: st, width })) log(l);
       log('');

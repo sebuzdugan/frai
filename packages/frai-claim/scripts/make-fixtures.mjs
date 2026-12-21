@@ -31,7 +31,7 @@ async function test({ fixed, seed, dir, claims = {}, gaming = false }) {
     const results = [];
     const runs = [];
     for (const id of ['approvals', 'audit-log']) {
-      const r = await runPack({ permit, pack: getPack(id), overrides: { runs_per_arm: 8 }, seed, outDir: path.join(work, dir), claim: claims[id] });
+      const r = await runPack({ permit, pack: getPack(id), overrides: { runs_per_arm: 8 }, seed, outDir: path.join(work, dir), usageDir: path.join(work, dir), claim: claims[id] });
       results.push(r);
       runs.push(...readSession(r.session_dir).runs);
     }

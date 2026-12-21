@@ -8,6 +8,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { hashObject } from './canonical.js';
 import { unsafeChars } from './text.js';
+import { configDir } from './keys.js';
 
 export const PERMIT_FORMAT = 'frai-permit/1';
 export const DEFAULT_PERMIT_FILE = 'frai.permit.json';
@@ -224,14 +225,18 @@ export function checkPermit(permit, { plannedRuns, used = 0, now = new Date() } 
 
 // ---- run budget accounting ----------------------------------------------------------------------
 //
-// .frai/usage.json counts the runs spent under each permit, keyed by the permit's identity (who
-// may test which agent in which sandbox, and the permit's dates), not by the hash of the whole
-// file, so editing an unrelated field does not reset the count. A test reserves all its planned
+// usage.json in the user's FRAI folder (configDir(): $FRAI_CONFIG_DIR, else ~/.config/frai) counts
+// the runs spent under each permit, keyed by the permit's identity (who may test which agent in
+// which sandbox, and the permit's dates), not by the hash of the whole file, so editing an
+// unrelated field does not reset the count. It lives there, not in the results folder, so a new
+// --out folder does not start a new budget either. A test reserves all its planned
 // runs before it contacts the agent, under a lock file, so two tests at once cannot both spend the
 // same budget; each finished run is recorded as it ends; a test that stops early (Ctrl-C, crash)
 // keeps its whole reservation counted.
 
 export const USAGE_FORMAT = 'frai-usage/2';
+/** Where run budgets are counted by default: the user's FRAI folder, shared by every results folder. */
+export const defaultUsageDir = () => configDir();
 const usageFile = (dir) => path.join(dir, 'usage.json');
 
 /** The fields that identify a permit for its run budget. */

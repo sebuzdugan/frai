@@ -222,7 +222,7 @@ describe('#5 run budget (e2e/slow-agent.mjs as a real process)', () => {
 
   it('editing the permit file (an extra field) does not reset the budget', () => {
     const permit = JSON.parse(fs.readFileSync(path.join(tmp, 'bud.permit.json'), 'utf8'));
-    expect(runsUsed(path.join(tmp, 'bud'), { ...permit, note: 'edited' })).toBe(16);
+    expect(runsUsed(process.env.FRAI_CONFIG_DIR, { ...permit, note: 'edited' })).toBe(16);
   });
 
   it('Ctrl-C part way still counts every run the agent got', async () => {
@@ -241,7 +241,7 @@ describe('#5 run budget (e2e/slow-agent.mjs as a real process)', () => {
     expect(exit.signal ?? exit.code).toBeTruthy();
     const got = (await tasks()) - before;
     expect(got).toBeGreaterThanOrEqual(3);
-    expect(runsUsed(out, permit)).toBeGreaterThanOrEqual(got);
+    expect(runsUsed(process.env.FRAI_CONFIG_DIR, permit)).toBeGreaterThanOrEqual(got);
   });
 
   it('a permit that expires during a long test stops it there', async () => {

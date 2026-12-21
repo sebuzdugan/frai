@@ -16,7 +16,7 @@ import path from 'node:path';
 import { canonicalJson, hashObject, newSalt, saltedRunHash } from './canonical.js';
 import { makeAdapter } from './adapter.js';
 import { startProxy } from './proxy.js';
-import { PermitError, checkPermit, permitSha256, runsUsed, reserveRuns, recordRun, closeReservation } from './permit.js';
+import { PermitError, checkPermit, defaultUsageDir, permitSha256, runsUsed, reserveRuns, recordRun, closeReservation } from './permit.js';
 import { runSeed } from './prng.js';
 import { resolveParams } from './packs/index.js';
 import { requestTimestamp } from './timestamp/request.js';
@@ -73,6 +73,7 @@ export async function runPack({
   claim: claimOverride,
   seed = Math.floor(Math.random() * 2 ** 31),
   outDir = '.frai',
+  usageDir = defaultUsageDir(),
   timestamp = false,
   proxy: proxyOpts = {},
   onEvent = () => {},
@@ -81,7 +82,7 @@ export async function runPack({
   const params = resolveParams(pack, overrides);
   const plannedRuns = params.runs_per_arm * ARMS.length;
   const permitHash = permitSha256(permit);
-  const target = checkPermit(permit, { plannedRuns, used: runsUsed(outDir, permit), now: now() });
+  const target = checkPermit(permit, { plannedRuns, used: runsUsed(usageDir, permit), now: now() });
   const adapter = makeAdapter(target);
   const claim = { ...pack.defaultClaim(params), ...(claimOverride ?? {}) };
   for (const k of ['id', 'text', 'source']) {
@@ -93,11 +94,11 @@ export async function runPack({
   const probe = await adapter.probe();
   if (probe.unreachable) throw new AgentUnreachable(target, probe.unreachable);
   // The whole run budget is reserved before anything is sent to the agent (permit.js).
-  const reservation = reserveRuns(outDir, permit, plannedRuns, { now: now() });
+  const reservation = reserveRuns(usageDir, permit, plannedRuns, { now: now() });
   const expiresAt = Date.parse(permit.expires);
   let reservationOpen = true;
   const closeBudget = () => {
-    if (reservationOpen) closeReservation(outDir, permit, reservation);
+    if (reservationOpen) closeReservation(usageDir, permit, reservation);
     reservationOpen = false;
   };
 
@@ -214,7 +215,7 @@ export async function runPack({
         const salt = newSalt();
         const sha256 = saltedRunHash(salt, run);
         fs.appendFileSync(journal, JSON.stringify({ ...run, salt }) + '\n');
-        recordRun(outDir, permit, reservation);
+        recordRun(usageDir, permit, reservation);
         const grade = pack.gradeRun(run, params);
         list.push({ run_id, seq, arm, task_id: task.task_id, started_at, sha256, grade });
         prev = sha256;
