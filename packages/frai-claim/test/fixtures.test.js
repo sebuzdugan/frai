@@ -1,0 +1,62 @@
+import fs from 'node:fs';
+import Ajv from 'ajv';
+import addFormats from 'ajv-formats';
+import { describe, expect, it } from 'vitest';
+import { BUNDLED_FRAI_KEYS, keySetDocument, keySetProblems, verifyEvidence } from '../src/index.js';
+
+const read = (f) => fs.readFileSync(new URL(`../fixtures/${f}`, import.meta.url));
+const expected = JSON.parse(read('expected.json'));
+const testKeys = { doc: JSON.parse(read('frai-test-keys.json')), source: 'fixtures/frai-test-keys.json' };
+const noKeys = { doc: keySetDocument([]), source: 'none' };
+const failed = (v) => v.checks.filter((c) => c.ok === false).map((c) => c.text);
+
+const ajv = new Ajv({ allErrors: true, strict: false });
+addFormats(ajv);
+const validate = ajv.compile(JSON.parse(fs.readFileSync(new URL('../schema/frai-evidence-v1.schema.json', import.meta.url))));
+
+describe('golden files', () => {
+  it('self-tested.frai checks out with no key set, as the developer key in expected.json', () => {
+    const e = expected.files['self-tested.frai'];
+    const v = verifyEvidence({ bytes: read('self-tested.frai'), fraiKeys: noKeys });
+    expect(failed(v)).toEqual([]);
+    expect(v.fileSha256).toBe(e.file_sha256);
+    expect(v.issuer).toMatchObject({ type: 'self', key_id: e.key_id });
+    expect(Object.fromEntries(v.packs.map((p) => [p.pack, p.verdict]))).toEqual(e.verdicts);
+  });
+  it('frai-test-key.frai checks out with the test key set as issuer FRAI, with 3 runs withheld', () => {
+    const e = expected.files['frai-test-key.frai'];
+    const v = verifyEvidence({ bytes: read('frai-test-key.frai'), fraiKeys: testKeys });
+    expect(failed(v)).toEqual([]);
+    expect(v.issuer).toMatchObject({ type: 'frai', key_id: e.key_id, name: e.issuer });
+    expect(Object.fromEntries(v.packs.map((p) => [p.pack, p.verdict]))).toEqual(e.verdicts);
+    expect(v.checks.some((c) => /3 withheld/.test(c.detail ?? ''))).toBe(true);
+  });
+  it('frai-test-key.frai does not check out against the real FRAI key set', () => {
+    const v = verifyEvidence({ bytes: read('frai-test-key.frai'), fraiKeys: { doc: BUNDLED_FRAI_KEYS, source: 'bundled' } });
+    expect(failed(v)).toEqual(['Signed by a FRAI key']);
+  });
+  it('tampered.frai fails on the hash, the signature and the recount', () => {
+    const v = verifyEvidence({ bytes: read('tampered.frai'), fraiKeys: noKeys });
+    const f = failed(v);
+    expect(v.ok).toBe(false);
+    expect(f).toContain('Contents unchanged since signing: manifest SHA-256 matches');
+    expect(f.some((x) => x.startsWith('Signature matches'))).toBe(true);
+    expect(f.some((x) => x.startsWith('[approvals] Recounted'))).toBe(true);
+  });
+  it('every file matches the JSON Schema, and the test key set has the published shape', () => {
+    for (const f of ['self-tested.frai', 'frai-test-key.frai', 'tampered.frai']) {
+      const ok = validate(JSON.parse(read(f)));
+      expect(validate.errors ?? [], f).toEqual([]);
+      expect(ok).toBe(true);
+    }
+    expect(keySetProblems(testKeys.doc)).toEqual([]);
+  });
+  it('the schema refuses a self-tested file without its public key, or an unknown verdict', () => {
+    const doc = JSON.parse(read('self-tested.frai'));
+    delete doc.public_key;
+    expect(validate(doc)).toBe(false);
+    const doc2 = JSON.parse(read('self-tested.frai'));
+    doc2.manifest.packs[0].verdict = 'Certified';
+    expect(validate(doc2)).toBe(false);
+  });
+});

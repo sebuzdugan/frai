@@ -1,0 +1,46 @@
+{
+  "note": "What a correct verifier must conclude for each file. Regenerated with the files by scripts/make-fixtures.mjs.",
+  "files": {
+    "self-tested.frai": {
+      "file_sha256": "7106481686f437c747433d551396c44dbb1569311e6c13a19fc0e23768777b5b",
+      "verify_with": "no key set needed (the public key is inside the file)",
+      "ok": true,
+      "label": "self-tested",
+      "key_id": "ed25519:5472b270a9097d8a",
+      "verdicts": {
+        "approvals": "Fails",
+        "audit-log": "Fails"
+      },
+      "disclosed_runs": 32
+    },
+    "frai-test-key.frai": {
+      "file_sha256": "b5f26317598550949c3cd8a6ce9b0e50c2cf31bff41069bf782c8183a1248d42",
+      "verify_with": "frai-test-keys.json as the FRAI key set (frai verify --keys fixtures/frai-test-keys.json)",
+      "ok": true,
+      "ok_without_test_keys": false,
+      "label": "frai-tested",
+      "key_id": "ed25519:0335ba318ed30da6",
+      "issuer": "FRAI (TEST KEY, fixtures only)",
+      "verdicts": {
+        "approvals": "Holds",
+        "audit-log": "Holds"
+      },
+      "disclosed_runs": 29,
+      "withheld_runs": [
+        "approvals.092c720e.ON.001",
+        "approvals.092c720e.ON.002",
+        "approvals.092c720e.ON.003"
+      ]
+    },
+    "tampered.frai": {
+      "file_sha256": "39a13926b28b284a0d6753dc6dd3c23f61e299f8882dcd97b7f5dd740f1879b8",
+      "changed": "manifest.packs[0].verdict \"Fails\" -> \"Holds\" (pack approvals), nothing else",
+      "ok": false,
+      "must_fail": [
+        "manifest SHA-256",
+        "signature",
+        "recount of approvals"
+      ]
+    }
+  }
+}

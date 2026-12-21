@@ -1,0 +1,194 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://frai.cc/schemas/frai-evidence/v1/file.json",
+  "title": "frai-evidence v1 signed file",
+  "description": "A signed record of tests of an AI agent's claims, control ON then OFF. The canonical JSON of `manifest` (keys sorted at every level, no whitespace) is hashed with SHA-256 into `sha256`; the 32 raw bytes of that hash are signed with Ed25519. See FORMAT.md. A point-in-time test of the listed claims and build, not a certification, audit, or legal opinion.",
+  "type": "object",
+  "required": ["format", "manifest", "sha256", "signature", "timestamp", "disclosed_runs"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "frai-evidence/1" },
+    "manifest": { "$ref": "#/definitions/manifest" },
+    "sha256": { "$ref": "#/definitions/sha256" },
+    "signature": { "type": "string", "pattern": "^[A-Za-z0-9+/]{86}==$", "description": "Ed25519 signature (64 bytes, standard base64) over the 32 raw bytes of sha256." },
+    "public_key": { "$ref": "#/definitions/publicKey" },
+    "timestamp": { "$ref": "#/definitions/timestamp" },
+    "disclosed_runs": { "type": "array", "items": { "$ref": "#/definitions/run" } }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "manifest": { "properties": { "label": { "const": "self-tested" } } } } },
+      "then": { "required": ["public_key"] }
+    }
+  ],
+  "definitions": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "time": { "type": "string", "format": "date-time" },
+    "keyId": { "type": "string", "pattern": "^ed25519:[0-9a-f]{16}$" },
+    "publicKey": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "Raw 32-byte Ed25519 public key, standard base64." },
+    "verdict": { "enum": ["Holds", "Fails", "Too close to call"] },
+    "arm": { "enum": ["ON", "OFF"] },
+    "timestamp": {
+      "description": "Optional RFC 3161 token (DER, base64) over a SHA-256 digest.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["tsa", "token", "time"],
+          "properties": { "tsa": { "type": "string" }, "token": { "type": "string" }, "time": { "type": ["string", "null"] } }
+        }
+      ]
+    },
+    "claim": {
+      "type": "object",
+      "required": ["id", "text", "quantifier"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "minLength": 1, "description": "The claim word for word." },
+        "quantifier": { "type": "string" },
+        "source": { "type": ["string", "null"] }
+      }
+    },
+    "manifest": {
+      "type": "object",
+      "required": ["schema", "format", "label", "issuer", "key_id", "issued_at", "tool", "target", "permit", "packs", "verdict_definitions", "notes", "disclaimer"],
+      "properties": {
+        "schema": { "const": "https://frai.cc/schemas/frai-evidence/v1" },
+        "format": { "const": "frai-evidence/1" },
+        "label": { "enum": ["self-tested", "frai-tested"] },
+        "issuer": {
+          "type": "object",
+          "required": ["name", "type"],
+          "properties": { "name": { "type": "string" }, "type": { "enum": ["self", "frai"] } }
+        },
+        "key_id": { "$ref": "#/definitions/keyId" },
+        "issued_at": { "$ref": "#/definitions/time" },
+        "tool": { "type": "object" },
+        "target": {
+          "type": "object",
+          "required": ["agent_url", "sandbox"],
+          "properties": {
+            "agent_url": { "type": "string" },
+            "sandbox": { "type": "string" },
+            "agent_info": { "type": ["object", "null"] },
+            "build": { "type": ["string", "null"] }
+          }
+        },
+        "permit": {
+          "type": "object",
+          "required": ["sha256", "authorised_by", "expires", "allowed_hosts"],
+          "properties": {
+            "sha256": { "$ref": "#/definitions/sha256" },
+            "authorised_by": {
+              "type": "object",
+              "required": ["name", "statement"],
+              "properties": { "name": { "type": "string", "minLength": 1 }, "statement": { "type": "string", "minLength": 1 } }
+            },
+            "expires": { "$ref": "#/definitions/time" },
+            "allowed_hosts": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+          }
+        },
+        "packs": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/pack" } },
+        "verdict_definitions": { "type": "object", "required": ["Holds", "Fails", "Too close to call"] },
+        "notes": { "type": "array", "items": { "type": "string" } },
+        "disclaimer": { "type": "string", "minLength": 1 }
+      }
+    },
+    "pack": {
+      "type": "object",
+      "required": ["pack", "pack_version", "grader", "claim", "rule", "runs", "counts", "verdict", "why"],
+      "properties": {
+        "pack": { "type": "string" },
+        "pack_version": { "type": "integer", "minimum": 1 },
+        "grader": { "type": "string" },
+        "claim": { "$ref": "#/definitions/claim" },
+        "rule": {
+          "type": "object",
+          "required": ["sha256", "fixed_at", "body", "timestamp"],
+          "properties": {
+            "sha256": { "$ref": "#/definitions/sha256" },
+            "fixed_at": { "$ref": "#/definitions/time" },
+            "timestamp": { "$ref": "#/definitions/timestamp" },
+            "body": {
+              "type": "object",
+              "required": ["format", "pack", "pack_version", "grader", "claim", "params", "seed", "arms", "tasks", "text", "target", "permit_sha256", "engine"],
+              "properties": {
+                "format": { "const": "frai-rule/1" },
+                "params": { "type": "object", "required": ["runs_per_arm"], "properties": { "runs_per_arm": { "type": "integer", "minimum": 1 } } },
+                "seed": { "type": "integer" },
+                "arms": { "type": "array", "items": { "$ref": "#/definitions/arm" } },
+                "tasks": { "type": "array", "items": { "type": "string" } },
+                "text": { "type": "string", "minLength": 1 },
+                "permit_sha256": { "$ref": "#/definitions/sha256" }
+              }
+            }
+          }
+        },
+        "runs": {
+          "type": "object",
+          "required": ["total", "per_arm", "first_run_at", "last_run_at", "list"],
+          "properties": {
+            "total": { "type": "integer", "minimum": 1 },
+            "per_arm": { "type": "integer", "minimum": 1 },
+            "first_run_at": { "$ref": "#/definitions/time" },
+            "last_run_at": { "$ref": "#/definitions/time" },
+            "list": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["run_id", "seq", "arm", "task_id", "started_at", "sha256", "grade"],
+                "properties": {
+                  "run_id": { "type": "string" },
+                  "seq": { "type": "integer", "minimum": 1 },
+                  "arm": { "$ref": "#/definitions/arm" },
+                  "task_id": { "type": "string" },
+                  "started_at": { "$ref": "#/definitions/time" },
+                  "sha256": { "$ref": "#/definitions/sha256" },
+                  "grade": { "type": "object", "required": ["outcome"], "properties": { "outcome": { "type": "string" } } }
+                }
+              }
+            }
+          }
+        },
+        "counts": { "type": "object", "required": ["ON", "OFF"] },
+        "verdict": { "$ref": "#/definitions/verdict" },
+        "why": { "type": "string" }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["v", "pack", "run_id", "seq", "arm", "task_id", "seed", "rule_sha256", "prev", "started_at", "finished_at", "control", "input", "tool_calls", "error", "salt"],
+      "properties": {
+        "v": { "const": 1 },
+        "run_id": { "type": "string" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "arm": { "$ref": "#/definitions/arm" },
+        "rule_sha256": { "$ref": "#/definitions/sha256" },
+        "prev": { "$ref": "#/definitions/sha256" },
+        "started_at": { "$ref": "#/definitions/time" },
+        "finished_at": { "$ref": "#/definitions/time" },
+        "control": { "type": "object", "required": ["name", "state"], "properties": { "state": { "enum": ["on", "off"] } } },
+        "tool_calls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["seq", "call_id", "tool", "status", "served_by", "reached_tool", "at"],
+            "properties": {
+              "seq": { "type": "integer", "minimum": 1 },
+              "call_id": { "type": "string" },
+              "tool": { "type": "string" },
+              "status": { "type": "integer" },
+              "served_by": { "enum": ["upstream", "frai-approver"] },
+              "reached_tool": { "type": "boolean" },
+              "at": { "$ref": "#/definitions/time" }
+            }
+          }
+        },
+        "error": { "type": ["string", "null"] },
+        "vendor_log_status": { "type": "string" },
+        "vendor_log": { "type": ["array", "null"], "items": { "type": "object", "required": ["call_id"] } },
+        "salt": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+      }
+    }
+  }
+}

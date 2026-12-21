@@ -83,6 +83,7 @@ Drop `--offline` to also fail when the live site has no notice. The gate is dete
 | [`frai`](https://www.npmjs.com/package/frai) | The CLI. |
 | [`frai-gate`](https://www.npmjs.com/package/frai-gate) | The gate alone: `npx frai-gate check FRAI-SPEC.md`, or `import { validateSpec } from 'frai-gate'`. |
 | [`frai-core`](https://www.npmjs.com/package/frai-core) | Scanners and document helpers under the CLI. |
+| [`frai-claim`](packages/frai-claim) | Test an agent's Yes answers with the control ON then OFF, sign the result, re-check it offline: the engine under `frai demo`, `frai test`, `frai seal`, `frai verify`. |
 
 Building with coding agents? `npx skills add sebuzdugan/frai-skills` teaches them to write specs that include the gate.
 
