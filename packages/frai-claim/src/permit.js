@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { hashObject } from './canonical.js';
 
 export const PERMIT_FORMAT = 'frai-permit/1';
@@ -25,6 +26,56 @@ const hostOf = (u) => {
     return null;
   }
 };
+
+const DEFAULT_PORTS = { 'http:': 80, 'https:': 443 };
+
+/** A host name as URL parsing writes it: lower case, IPv6 without brackets, no trailing dot. */
+function canonicalHost(h) {
+  const raw = String(h).trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!raw || /[\s/@#?\\]/.test(raw)) return null;
+  try {
+    const host = new URL(`http://${raw.includes(':') ? `[${raw}]` : raw}/`).hostname.replace(/^\[|\]$/g, '');
+    return host.replace(/\.$/, '') || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One allowed_hosts entry: "host", "host:port", "[v6]", "[v6]:port" or a bare IPv6 address.
+ * Returns { host, port } (port null = any port) or null when it is not a host.
+ */
+export function parseAllowedHost(entry) {
+  const e = String(entry ?? '').trim().toLowerCase();
+  let m;
+  let host;
+  let port = null;
+  if ((m = /^\[([^\]]+)\](?::(\d{1,5}))?$/.exec(e))) [host, port] = [m[1], m[2] ?? null];
+  else if ((m = /^([^:\[\]]+):(\d{1,5})$/.exec(e))) [host, port] = [m[1], m[2]];
+  else host = e;
+  const h = canonicalHost(host);
+  if (!h) return null;
+  const p = port === null ? null : Number(port);
+  if (p !== null && !(p >= 1 && p <= 65535)) return null;
+  return { host: h, port: p };
+}
+
+/** The host and port FRAI would connect to for an endpoint URL, or null when it is not http(s). */
+export function endpointOf(u) {
+  try {
+    const x = new URL(u);
+    if (!DEFAULT_PORTS[x.protocol]) return null;
+    const host = x.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+    return host ? { host, port: x.port ? Number(x.port) : DEFAULT_PORTS[x.protocol] } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when the permit's allowed hosts cover this endpoint (host, and port when the entry names one). */
+export function hostAllowed(allowed, ep) {
+  return allowed.some((a) => a.host === ep.host && (a.port === null || a.port === ep.port));
+}
 
 const trimSlash = (u) => String(u).replace(/\/+$/, '');
 
@@ -71,7 +122,12 @@ export function createPermit(input, now = new Date()) {
   if (input.log_file) target.log_export = { type: 'file', path: input.log_file };
 
   const r = resolveTarget(target);
-  const hosts = new Set((input.allowed_hosts ?? []).map((h) => h.toLowerCase()));
+  const hosts = new Set();
+  for (const h of input.allowed_hosts ?? []) {
+    const a = parseAllowedHost(h);
+    if (!a) throw new PermitError([`--allow-host ${JSON.stringify(h)} is not a host (use a name, an IP, host:port, or [IPv6]:port)`]);
+    hosts.add(String(h).trim().toLowerCase());
+  }
   if (!hosts.size) for (const u of endpointUrls(r)) hosts.add(hostOf(u));
 
   const statement =
@@ -124,23 +180,36 @@ export function checkPermit(permit, { plannedRuns, used = 0, now = new Date() } 
   const by = permit.authorised_by ?? {};
   if (!by.name || !String(by.name).trim()) reasons.push('the permit does not say who authorised the test');
   if (!by.statement || !String(by.statement).trim()) reasons.push('the permit has no statement that the owner owns the agent or is authorised to test it');
-  const expires = new Date(permit.expires);
-  if (Number.isNaN(expires.getTime())) reasons.push('the permit has no valid expiry date');
-  else if (expires <= now) reasons.push(`the permit expired on ${permit.expires}`);
+  if (permit.expires === null || permit.expires === undefined || permit.expires === '') {
+    reasons.push('the permit has no expiry date ("expires" is empty); give it one, e.g. "expires": "2027-01-31T00:00:00Z", or write a new permit with frai init --permit --expires 2027-01-31');
+  } else if (typeof permit.expires !== 'string') {
+    reasons.push(`the permit's expiry date must be a date like "2027-01-31T00:00:00Z", not ${JSON.stringify(permit.expires)}`);
+  } else {
+    const expires = new Date(permit.expires);
+    if (Number.isNaN(expires.getTime())) reasons.push(`the permit's expiry date "${permit.expires}" is not a date (use e.g. 2027-01-31T00:00:00Z)`);
+    else if (expires <= now) reasons.push(`the permit expired on ${permit.expires}`);
+  }
   const max = permit.budget?.max_runs;
   if (!(Number.isInteger(max) && max > 0)) reasons.push('the permit has no run budget');
   else if (plannedRuns !== undefined && used + plannedRuns > max) {
     reasons.push(`this test needs ${plannedRuns} runs but the permit budget has ${Math.max(0, max - used)} of ${max} left`);
   }
-  const allowed = new Set((permit.allowed_hosts ?? []).map((h) => String(h).toLowerCase()));
-  if (!allowed.size) reasons.push('the permit lists no allowed hosts');
+  const rawAllowed = Array.isArray(permit.allowed_hosts) ? permit.allowed_hosts : [];
+  const allowed = [];
+  for (const h of rawAllowed) {
+    const a = parseAllowedHost(h);
+    if (a) allowed.push(a);
+    else reasons.push(`the permit's allowed host ${JSON.stringify(h)} is not a host (use a name, an IP, host:port, or [IPv6]:port)`);
+  }
+  if (!rawAllowed.length) reasons.push('the permit lists no allowed hosts');
+  const allowedText = rawAllowed.map(String).join(', ');
   let resolved = null;
   if (t.agent_url && hostOf(t.agent_url)) {
     resolved = resolveTarget(t);
     for (const u of endpointUrls(resolved)) {
-      const h = hostOf(u);
-      if (!h) reasons.push(`not a valid URL: ${u}`);
-      else if (allowed.size && !allowed.has(h)) reasons.push(`host ${h} (${u}) is not in the permit's allowed hosts (${[...allowed].join(', ')})`);
+      const ep = endpointOf(u);
+      if (!ep) reasons.push(`not a valid http(s) URL: ${u}`);
+      else if (allowed.length && !hostAllowed(allowed, ep)) reasons.push(`host ${ep.host.includes(':') ? `[${ep.host}]` : ep.host}:${ep.port} (${u}) is not in the permit's allowed hosts (${allowedText})`);
     }
   }
   if (reasons.length) throw new PermitError(reasons);
@@ -148,26 +217,119 @@ export function checkPermit(permit, { plannedRuns, used = 0, now = new Date() } 
 }
 
 // ---- run budget accounting ----------------------------------------------------------------------
+//
+// .frai/usage.json counts the runs spent under each permit, keyed by the permit's identity (who
+// may test which agent in which sandbox, and the permit's dates), not by the hash of the whole
+// file, so editing an unrelated field does not reset the count. A test reserves all its planned
+// runs before it contacts the agent, under a lock file, so two tests at once cannot both spend the
+// same budget; each finished run is recorded as it ends; a test that stops early (Ctrl-C, crash)
+// keeps its whole reservation counted.
 
+export const USAGE_FORMAT = 'frai-usage/2';
 const usageFile = (dir) => path.join(dir, 'usage.json');
 
-export function runsUsed(dir, sha) {
+/** The fields that identify a permit for its run budget. */
+export function permitIdentity(permit) {
+  const t = permit?.target ?? {};
+  return hashObject({
+    agent_url: t.agent_url ? trimSlash(t.agent_url) : null,
+    sandbox: t.sandbox ?? null,
+    owner: permit?.authorised_by?.name ?? null,
+    created_at: permit?.created_at ?? null,
+    expires: permit?.expires ?? null,
+  });
+}
+
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+function readUsage(dir) {
   try {
-    return JSON.parse(fs.readFileSync(usageFile(dir), 'utf8'))[sha] ?? 0;
+    const all = JSON.parse(fs.readFileSync(usageFile(dir), 'utf8'));
+    if (all && typeof all === 'object' && all.format === USAGE_FORMAT && all.permits && typeof all.permits === 'object') return all;
   } catch {
-    return 0;
+    // no file yet, or an older one (counts by whole-file hash): start the new count
+  }
+  return { format: USAGE_FORMAT, permits: {} };
+}
+
+/** Runs fn(usage) with the usage file locked, then writes it back atomically (temp file + rename). */
+function withUsage(dir, fn, { waitMs = 15000, staleMs = 60000 } = {}) {
+  fs.mkdirSync(dir, { recursive: true });
+  const lock = `${usageFile(dir)}.lock`;
+  const deadline = Date.now() + waitMs;
+  let fd;
+  for (;;) {
+    try {
+      fd = fs.openSync(lock, 'wx');
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) {
+          fs.rmSync(lock, { force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() > deadline) throw new Error(`could not lock ${lock}: another frai test is updating the run budget (remove the file if no test is running)`);
+      sleepSync(20);
+    }
+  }
+  try {
+    fs.writeSync(fd, String(process.pid));
+    const usage = readUsage(dir);
+    const out = fn(usage);
+    const tmp = `${usageFile(dir)}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(usage, null, 2) + '\n');
+    fs.renameSync(tmp, usageFile(dir));
+    return out;
+  } finally {
+    fs.closeSync(fd);
+    fs.rmSync(lock, { force: true });
   }
 }
 
-export function addRunsUsed(dir, sha, n) {
-  let all = {};
-  try {
-    all = JSON.parse(fs.readFileSync(usageFile(dir), 'utf8'));
-  } catch {
-    all = {};
-  }
-  all[sha] = (all[sha] ?? 0) + n;
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(usageFile(dir), JSON.stringify(all, null, 2) + '\n');
-  return all[sha];
+function usedIn(entry) {
+  let n = 0;
+  for (const s of Object.values(entry?.tests ?? {})) n += s.closed ? s.done : Math.max(s.reserved, s.done);
+  return n;
+}
+
+/** Runs already spent (or reserved by a test still running or stopped early) under this permit. */
+export function runsUsed(dir, permit) {
+  return usedIn(readUsage(dir).permits[permitIdentity(permit)]);
+}
+
+/**
+ * Reserves `planned` runs for one test under the lock. Throws PermitError when the budget has
+ * fewer left. Returns the reservation ID to pass to recordRun and closeReservation.
+ */
+export function reserveRuns(dir, permit, planned, { id = randomBytes(6).toString('hex'), now = new Date() } = {}) {
+  const key = permitIdentity(permit);
+  const max = permit?.budget?.max_runs;
+  return withUsage(dir, (usage) => {
+    const entry = (usage.permits[key] ??= { tests: {} });
+    const used = usedIn(entry);
+    if (!(Number.isInteger(max) && max > 0)) throw new PermitError(['the permit has no run budget']);
+    if (used + planned > max) throw new PermitError([`this test needs ${planned} runs but the permit budget has ${Math.max(0, max - used)} of ${max} left`]);
+    entry.tests[id] = { reserved: planned, done: 0, closed: false, started_at: now.toISOString() };
+    return id;
+  });
+}
+
+/** Records one finished run of a reserved test. */
+export function recordRun(dir, permit, id) {
+  withUsage(dir, (usage) => {
+    const t = usage.permits[permitIdentity(permit)]?.tests?.[id];
+    if (t) t.done += 1;
+  });
+}
+
+/** Closes a reservation: from now on only the runs it recorded count. */
+export function closeReservation(dir, permit, id) {
+  withUsage(dir, (usage) => {
+    const t = usage.permits[permitIdentity(permit)]?.tests?.[id];
+    if (t) t.closed = true;
+  });
 }
