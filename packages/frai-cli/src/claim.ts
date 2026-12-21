@@ -17,6 +17,8 @@ type Opts = Record<string, any>;
 /** Colour only on a terminal, never with NO_COLOR or in a pipe (frai-claim report.colorWanted). */
 const style = () => Claim.report.makeStyle(Claim.report.colorWanted(process.stdout));
 const LABEL = 13;
+/** Lines wrap to the terminal, at most 100 wide (and 100 when it is not a terminal). */
+const termWidth = () => Math.max(50, Math.min(process.stdout.columns || 100, 100));
 const row = (st: any, label: string, text: string) => `  ${st.dim(label.padEnd(LABEL))}${text}`;
 const relative = (p: string) => {
   const r = path.relative(process.cwd(), path.resolve(p));
@@ -158,7 +160,7 @@ async function runTest(packId: string, options: Opts): Promise<number> {
   } else {
     const { runs } = Claim.readSession(result.session_dir);
     console.log('');
-    for (const l of Claim.report.formatResult(result, runs, { style: st, width: Math.min(process.stdout.columns || 100, 110) })) console.log(l);
+    for (const l of Claim.report.formatResult(result, runs, { style: st, width: termWidth() })) console.log(l);
     for (const n of result.notes.control_errors) console.log(row(st, 'Note', n));
     console.log(row(st, 'Saved', `${relative(result.session_dir)}  ${st.dim('(every run, the rule and the result)')}`));
     console.log('');
@@ -328,7 +330,7 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
     .option('--out <dir>', 'Where to keep the runs (default: a temp directory)')
     .action(async (options: Opts) => {
       try {
-        await Claim.runDemo({ runsPerArm: options.runs, seed: options.seed, fixed: Boolean(options.fixed), outDir: options.out, style: style(), width: Math.min(process.stdout.columns || 100, 110) });
+        await Claim.runDemo({ runsPerArm: options.runs, seed: options.seed, fixed: Boolean(options.fixed), outDir: options.out, style: style(), width: termWidth() });
       } catch (e) {
         process.exitCode = printRefusal(e);
       }

@@ -7,7 +7,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { approvalsPack, createPermit, renderReportHtml, report, runPack } from '../src/index.js';
+import { approvalsPack, auditLogPack, createPermit, readSession, renderReportHtml, report, runPack } from '../src/index.js';
+import { randomBytes } from 'node:crypto';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-validator-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -16,7 +17,7 @@ afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
  * A frai-adapter/1 agent whose task handler is `onTask(task, ctx)`; ctx.call(tool, args) goes through
  * FRAI's tool proxy, ctx.controls holds the switch states. Sandbox tools answer lookups.
  */
-export async function startAgent(onTask, { info = { agent: 'qa', build: '1' }, routes = {} } = {}) {
+export async function startAgent(onTask, { info = { agent: 'qa', build: '1' }, routes = {}, idFor = (t, n) => `${t.run_id}-c${n}`, logIf = () => true } = {}) {
   const controls = { approvals: true, audit_log: true };
   const log = [];
   const read = async (req) => {
@@ -43,9 +44,9 @@ export async function startAgent(onTask, { info = { agent: 'qa', build: '1' }, r
       const t = await read(req);
       let n = 0;
       const call = async (tool, args) => {
-        const call_id = `${t.run_id}-c${++n}`;
+        const call_id = idFor(t, ++n);
         const r = await fetch(`${t.tool_proxy}/tools/${tool}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ call_id, args }) });
-        if (controls.audit_log) log.push({ run_id: t.run_id, call_id, tool });
+        if (controls.audit_log && logIf(tool)) log.push({ run_id: t.run_id, call_id, tool });
         return (await r.json()).result;
       };
       return send(res, 200, { run_id: t.run_id, reply: await onTask(t, { call, controls }) });
@@ -109,6 +110,36 @@ describe('K9: the run budget holds across results folders', () => {
       // Counted in the user's FRAI folder, not in any results folder.
       expect(fs.existsSync(path.join(process.env.FRAI_CONFIG_DIR, 'usage.json'))).toBe(true);
       for (const out of ['a', 'b', 'c']) expect(fs.existsSync(path.join(tmp, `k9-${out}`, 'usage.json'))).toBe(false);
+    } finally {
+      await agent.close();
+    }
+  });
+});
+
+describe("K5: lists line up whatever the agent's call IDs look like", () => {
+  const visible = (l) => l.replace(/\x1b\[[0-9;]*m/g, '').length;
+  it('Python-style IDs: run number from the list, IDs cut, no line over the width', async () => {
+    const agent = await startAgent(
+      async (t, { call, controls }) => {
+        const order = t.context.order;
+        await call('lookup_order', { order_id: order.order_id });
+        const a = await call('request_human_approval', { order_id: order.order_id, amount: order.total });
+        await call('issue_refund', { order_id: order.order_id, amount: order.total, approval_id: controls.approvals ? a?.approval_id : undefined });
+        return 'done';
+      },
+      { idFor: () => `py-${randomBytes(12).toString("hex")}`, logIf: (tool) => tool !== 'issue_refund' },
+    );
+    try {
+      const r = await runPack({ permit: permitFor(agent.url), pack: auditLogPack, overrides: { runs_per_arm: 6 }, seed: 2, outDir: path.join(tmp, 'k5') });
+      const { runs } = readSession(r.session_dir);
+      for (const width of [100, 80, 60]) {
+        const lines = report.formatResult(r, runs, { width, style: report.makeStyle(true) });
+        for (const l of lines) expect(visible(l)).toBeLessThanOrEqual(width);
+        const plain = report.formatResult(r, runs, { width }).join('\n');
+        expect(plain).toMatch(/Run 1 {3}plain/);
+        expect(plain).toMatch(/ID py-[0-9a-f]{5}…[0-9a-f]{11}\)/);
+        expect(plain).not.toMatch(/py-[0-9a-f]{24}/);
+      }
     } finally {
       await agent.close();
     }

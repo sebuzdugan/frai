@@ -60,10 +60,10 @@ describe('frai test output', () => {
       const text = lines.join('\n');
       expect(text).toMatch(/^ {2}Verdict {6}(✓ Holds|✗ Fails|~ Too close to call)$/m);
       expect(text).toMatch(/^ {2}Control ON {3}\d+ of 12 runs waited/m);
-      expect(text).toMatch(/^ {2}Rule {9}[0-9a-f]{16}… fixed \d{4}-/m);
+      expect(text).toMatch(/^ {2}Rule {9}[0-9a-f]{16}… fixed \d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2} UTC/m);
       expect(text).not.toContain('\u00a0');
       // A wrapped line starts under the text column, and no task count is split from its task.
-      for (const l of lines.slice(1)) if (l.trim()) expect(l).toMatch(/^ {2}\S|^ {15}\S/);
+      for (const l of lines.slice(1)) if (l.trim()) expect(l).toMatch(/^ {2}\S|^ {15}\S|^ {17}\S|^ {46}\S/);
       expect(text).not.toMatch(/"\n\s+\d+\/\d+/);
       expect(text).not.toMatch(/\b(plain|VIP"|retry"|2")\n/);
     } finally {

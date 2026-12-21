@@ -12,7 +12,7 @@
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS } from './format.js';
 import { money } from './packs/refund-tasks.js';
 import { missingActions } from './report.js';
-import { printable } from './text.js';
+import { printable, utcTime } from './text.js';
 
 // Escapes for HTML, and writes out control and bidi characters visibly so a crafted name cannot
 // hide or reorder the text around it.
@@ -33,14 +33,7 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '0%');
 
 /** "21 Dec 2026, 19:07 UTC": every reader sees the same text. */
-export function utc(iso) {
-  if (!iso) return 'unknown';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'unknown';
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const two = (n) => String(n).padStart(2, '0');
-  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
-}
+export const utc = utcTime;
 
 /** The counts as one bar per arm. */
 function barsFor(p) {

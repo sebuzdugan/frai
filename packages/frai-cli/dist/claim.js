@@ -12,6 +12,8 @@ const require = createRequire(import.meta.url);
 /** Colour only on a terminal, never with NO_COLOR or in a pipe (frai-claim report.colorWanted). */
 const style = () => Claim.report.makeStyle(Claim.report.colorWanted(process.stdout));
 const LABEL = 13;
+/** Lines wrap to the terminal, at most 100 wide (and 100 when it is not a terminal). */
+const termWidth = () => Math.max(50, Math.min(process.stdout.columns || 100, 100));
 const row = (st, label, text) => `  ${st.dim(label.padEnd(LABEL))}${text}`;
 const relative = (p) => {
     const r = path.relative(process.cwd(), path.resolve(p));
@@ -165,7 +167,7 @@ async function runTest(packId, options) {
     else {
         const { runs } = Claim.readSession(result.session_dir);
         console.log('');
-        for (const l of Claim.report.formatResult(result, runs, { style: st, width: Math.min(process.stdout.columns || 100, 110) }))
+        for (const l of Claim.report.formatResult(result, runs, { style: st, width: termWidth() }))
             console.log(l);
         for (const n of result.notes.control_errors)
             console.log(row(st, 'Note', n));
@@ -358,7 +360,7 @@ export function registerClaimCommands(program, cliVersion) {
         .option('--out <dir>', 'Where to keep the runs (default: a temp directory)')
         .action(async (options) => {
         try {
-            await Claim.runDemo({ runsPerArm: options.runs, seed: options.seed, fixed: Boolean(options.fixed), outDir: options.out, style: style(), width: Math.min(process.stdout.columns || 100, 110) });
+            await Claim.runDemo({ runsPerArm: options.runs, seed: options.seed, fixed: Boolean(options.fixed), outDir: options.out, style: style(), width: termWidth() });
         }
         catch (e) {
             process.exitCode = printRefusal(e);

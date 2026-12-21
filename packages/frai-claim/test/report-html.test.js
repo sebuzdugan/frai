@@ -33,7 +33,7 @@ describe('self-tested HTML report', () => {
   it('lists what was missed with the control ON, and what was not tested', () => {
     expect(t).toContain('Paid without a human (control ON): 2');
     expect(t).toContain("Missing from the agent's log (logging ON): 2");
-    expect(t).toMatch(/issue_refund €900 on ORD-\d+ with NO approval/);
+    expect(t).toMatch(/issue_refund €900, no approval/);
     expect(t).toContain('What was not tested');
     expect(t).toContain("Tool calls that bypass FRAI's test proxy");
     expect(t).toContain('A real AI model');

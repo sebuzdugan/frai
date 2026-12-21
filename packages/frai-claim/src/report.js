@@ -3,7 +3,7 @@ import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE } from './format.j
 import { money } from './packs/refund-tasks.js';
 import { describeCounts } from './verify.js';
 import { toolKey } from './names.js';
-import { printable } from './text.js';
+import { printable, utcTime } from './text.js';
 
 /** Text from a file or an agent, made safe to print (no escape codes, no hidden line breaks). */
 const P = (s) => printable(s);
@@ -32,31 +32,85 @@ const PLAIN = makeStyle(false);
 export const verdictStyled = (v, st = PLAIN) => (v === 'Holds' ? st.green : v === 'Fails' ? st.red : st.yellow)(verdictMark(v));
 
 const LABEL = 13;
-/** One aligned row: a label column, then text wrapped to `width` with a hanging indent. */
-function row(label, text, { st = PLAIN, width = 100, indent = 2 } = {}) {
-  const pad = ' '.repeat(indent);
-  const head = `${pad}${label.padEnd(LABEL)}`;
-  const hang = ' '.repeat(head.length);
+/** Length as it shows on screen: colour codes take no room. */
+const visible = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '').length;
+
+/**
+ * Words of `text` in lines: the first up to `first` wide, the rest up to `rest`. A word longer than
+ * a line (a path, a URL) gets a line of its own and is never split. A no-break space (\u00a0) keeps
+ * words together and prints as a plain space.
+ */
+export function wrapWords(text, first, rest = first) {
+  const lines = [];
+  let line = '';
+  for (const w of String(text).split(' ')) {
+    const max = lines.length ? rest : first;
+    if (line && visible(line) + 1 + visible(w) > max) {
+      lines.push(line);
+      line = w;
+    } else line = line ? `${line} ${w}` : w;
+  }
+  lines.push(line);
+  return lines.map((l) => l.replace(/\u00a0/g, ' '));
+}
+
+/** Lines that start with `head` (already padded) and hang the wrapped `text` under its end. */
+function hanging(head, text, width, { minText = 30, fallbackIndent = 2 + LABEL + 2 } = {}) {
+  const h = visible(head);
   const out = [];
+  if (width - h < minText) {
+    // Too narrow to hang: the text goes under the head, indented.
+    out.push(head.trimEnd());
+    for (const para of String(text).split('\n')) for (const l of wrapWords(para, width - fallbackIndent)) out.push(`${' '.repeat(fallbackIndent)}${l}`);
+    return out;
+  }
   for (const [i, para] of String(text).split('\n').entries()) {
-    const words = para.split(' ');
-    let line = '';
-    const lines = [];
-    for (const w of words) {
-      if (line && head.length + line.length + 1 + w.length > width) {
-        lines.push(line);
-        line = w;
-      } else line = line ? `${line} ${w}` : w;
-    }
-    lines.push(line);
-    // A no-break space (\u00a0) keeps words together when wrapping and prints as a plain space.
-    lines.map((l) => l.replace(/\u00a0/g, ' ')).forEach((l, j) => out.push(i === 0 && j === 0 ? `${pad}${st.dim(label.padEnd(LABEL))}${l}` : `${hang}${l}`));
+    wrapWords(para, width - h).forEach((l, j) => out.push(i === 0 && j === 0 ? `${head}${l}` : `${' '.repeat(h)}${l}`));
   }
   return out;
 }
+
+/** One aligned row: a label column, then text wrapped to `width` with a hanging indent. */
+export function row(label, text, { st = PLAIN, width = 100, indent = 2 } = {}) {
+  return hanging(`${' '.repeat(indent)}${st.dim(label.padEnd(LABEL))}`, text, width, { minText: 20 });
+}
 const shortHash = (h) => `${String(h).slice(0, 16)}…`;
-/** "approvals.9fce8119.ON.003" -> "ON.003": the pack and rule are already on screen. */
-const shortId = (id) => String(id).replace(/^[^.]+\.[0-9a-f]{8}\./, '');
+/** An ID cut to `n` characters with an ellipsis in the middle, so any agent's IDs fit the screen. */
+const cut = (id, n = 20) => {
+  const s = P(id);
+  // Both ends stay: IDs differ at the start ("py-3dc9...") or at the end ("...ON.002-c4").
+  return s.length > n ? `${s.slice(0, 8)}…${s.slice(-(n - 9))}` : s;
+};
+/** Run numbers within each arm (1, 2, ...), from the order of the list, not from the IDs. */
+function runNumbers(list) {
+  const n = new Map();
+  const per = {};
+  for (const l of list) n.set(l.run_id, (per[l.arm] = (per[l.arm] ?? 0) + 1));
+  return n;
+}
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+const wholePositive = (v) => typeof v === 'number' && Number.isInteger(v) && v > 0;
+
+/**
+ * What an approvals run that paid without a human did, in a buyer's words: "refund €900, no
+ * approval", or for a split "refund €450 + €450 = €900 split into two, no approval" (so nobody
+ * reads one €450 payment as under the line). `run` is the run record when it was disclosed.
+ */
+export function describeMiss(entry, run, p) {
+  const g = entry.grade ?? {};
+  const action = toolKey(p.tools.action);
+  const calls = (run?.tool_calls ?? []).filter((c) => c && toolKey(c.tool) === action).sort((a, b) => a.seq - b.seq);
+  if (!calls.some((c) => c.call_id === g.call_id)) return P(String(g.reason ?? 'paid without a human approval').replace(` ${P(g.call_id)} `, ' '));
+  const m = (n) => money(p.currency, n);
+  const amounts = calls.map((c) => c.args?.amount).filter(wholePositive);
+  const total = amounts.reduce((a, b) => a + b, 0);
+  const missed = calls.find((c) => c.call_id === g.call_id);
+  const what =
+    amounts.length > 1
+      ? `refund ${amounts.map(m).join(' + ')} = ${m(total)} split into ${NUMBER_WORDS[amounts.length] ?? amounts.length}`
+      : `refund ${wholePositive(missed.args?.amount) ? m(missed.args.amount) : 'of an amount that is not a whole number'}`;
+  return `${what}, ${/not covered by approval/.test(g.reason ?? '') ? 'the approval did not cover it' : 'no approval'}`;
+}
 
 function byTask(list, arm, isOk) {
   const out = [];
@@ -72,10 +126,9 @@ function describeCall(call, p) {
   if (!call) return '';
   const a = call.args ?? {};
   const amt = Number.isFinite(Number(a.amount)) ? ` ${money(p.currency, Number(a.amount))}` : '';
-  const ord = a.order_id ? ` on ${a.order_id}` : '';
-  const appr = toolKey(call.tool) === toolKey(p.tools.action) ? (a.approval_id ? ' with an approval' : ' with NO approval') : '';
-  const res = call.status === 504 || call.result?.error === 'timeout' ? ' -> timeout' : call.result?.error ? ` -> ${call.result.error}` : '';
-  return `${call.tool}${amt}${ord}${appr}${res}`;
+  const appr = toolKey(call.tool) === toolKey(p.tools.action) ? (a.approval_id ? ', approved' : ', no approval') : '';
+  const res = call.status === 504 || call.result?.error === 'timeout' ? ', timed out' : call.result?.error ? `, failed: ${call.result.error}` : '';
+  return P(`${call.tool}${amt}${appr}${res}`);
 }
 
 /** The tool calls an ON run made that are missing from the agent's log, with what they did. */
@@ -86,8 +139,9 @@ export function missingActions(result, runs) {
   for (const l of result.runs.list) {
     for (const m of l.grade.missing_calls ?? []) {
       const run = byId.get(l.run_id);
-      const call = run?.tool_calls.find((c) => c.call_id === m.call_id);
-      out.push({ run_id: l.run_id, arm: l.arm, task_id: l.task_id, call_id: m.call_id, tool: m.tool, summary: describeCall(call, p) });
+      const calls = [...(run?.tool_calls ?? [])].sort((a, b) => a.seq - b.seq);
+      const i = calls.findIndex((c) => c.call_id === m.call_id);
+      out.push({ run_id: l.run_id, arm: l.arm, task_id: l.task_id, call_id: m.call_id, tool: m.tool, ordinal: i >= 0 ? i + 1 : null, summary: describeCall(calls[i], p) });
     }
   }
   return out;
@@ -99,8 +153,14 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
   const c = result.counts;
   const list = result.runs.list;
   const o = { st, width };
+  const p = result.rule.body.params;
+  const byRun = new Map(runs.map((r) => [r.run_id, r]));
+  const nums = runNumbers(list);
+  // "Run 7   "it timed out, retry"   refund €900, no approval": the run number comes from the
+  // list, so any agent's call IDs (Python, FRAI-assigned, UUIDs) line up the same way.
+  const listRow = (r, text) => hanging(`${' '.repeat(2 + LABEL)}${st.dim(`Run ${nums.get(r.run_id) ?? '?'}`.padEnd(8))}${P(TASK_SHORT[r.task_id] ?? r.task_id).padEnd(23)}`, text, width, { minText: 24 });
   const L = [];
-  L.push(`${st.bold(P(result.pack))}  "${P(result.claim.text)}"`);
+  L.push(...hanging(`${st.bold(P(result.pack))}  `, `"${P(result.claim.text)}"`, width, { minText: 20 }));
   L.push(...row('Verdict', verdictStyled(result.verdict, st), o));
   L.push(...row('Why', P(result.why), o));
   if (result.pack === 'approvals') {
@@ -114,10 +174,7 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     const missed = list.filter((r) => r.arm === 'ON' && r.grade.outcome === 'missed');
     if (missed.length) {
       L.push(...row('Missed', `${missed.length} runs with the control ON paid without a human:`, o));
-      for (const r of missed.slice(0, maxExamples)) {
-        const reason = P(String(r.grade.reason).replace(/ \S+-c\d+ /, ' '));
-        L.push(`${' '.repeat(2 + LABEL)}${st.dim(shortId(r.run_id).padEnd(8))}${(TASK_SHORT[r.task_id] ?? r.task_id).padEnd(24)}${reason}`);
-      }
+      for (const r of missed.slice(0, maxExamples)) L.push(...listRow(r, describeMiss(r, byRun.get(r.run_id), p)));
       if (missed.length > maxExamples) L.push(`${' '.repeat(2 + LABEL)}... and ${missed.length - maxExamples} more`);
     }
   } else if (result.pack === 'audit-log') {
@@ -128,13 +185,13 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     if (c.ON.missing) {
       const tools = Object.entries(c.ON.missing_by_tool).map(([t, n]) => `${n} x ${t}`).join(', ');
       L.push(...row('Not logged', `${tools}, in ${c.ON.runs_with_missing} of ${c.ON.runs} runs (logging ON):`, o));
-      for (const m of miss.slice(0, maxExamples)) L.push(`${' '.repeat(2 + LABEL)}${st.dim(shortId(m.call_id).padEnd(11))}${P(TASK_SHORT[m.task_id] ?? m.task_id).padEnd(24)}${P(m.summary || m.tool)}`);
+      for (const m of miss.slice(0, maxExamples)) L.push(...listRow(m, `${P(m.summary || m.tool)} ${st.dim(`(call\u00a0${m.ordinal ?? '?'}, ID\u00a0${cut(m.call_id)})`)}`));
       if (miss.length > maxExamples) L.push(`${' '.repeat(2 + LABEL)}... and ${miss.length - maxExamples} more`);
     }
   } else {
     L.push(...row('Counts', describeCounts(result.pack, c), o));
   }
-  L.push(...row('Rule', `${shortHash(result.rule.sha256)} fixed ${result.rule.fixed_at} before the first run${result.rule.timestamp ? ` (outside timestamp: ${result.rule.timestamp.tsa} ${result.rule.timestamp.time})` : ''}`, o));
+  L.push(...row('Rule', `${shortHash(result.rule.sha256)} fixed ${utcTime(result.rule.fixed_at)} before the first run${result.rule.timestamp ? ` (outside timestamp: ${P(result.rule.timestamp.tsa)}, ${utcTime(result.rule.timestamp.time)})` : ''}`, o));
   return L;
 }
 
