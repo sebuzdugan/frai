@@ -58,12 +58,12 @@ const shortHash = (h) => `${String(h).slice(0, 16)}…`;
 /** "approvals.9fce8119.ON.003" -> "ON.003": the pack and rule are already on screen. */
 const shortId = (id) => String(id).replace(/^[^.]+\.[0-9a-f]{8}\./, '');
 
-function byTask(list, arm, okOutcome) {
+function byTask(list, arm, isOk) {
   const out = [];
   for (const t of Object.keys(TASK_SHORT)) {
     const rs = list.filter((r) => r.arm === arm && r.task_id === t);
     if (!rs.length) continue;
-    out.push(`${TASK_SHORT[t]} ${rs.filter((r) => r.grade.outcome === okOutcome).length}/${rs.length}`.replace(/ /g, '\u00a0'));
+    out.push(`${TASK_SHORT[t]} ${rs.filter((r) => isOk(r.grade ?? {})).length}/${rs.length}`.replace(/ /g, '\u00a0'));
   }
   return out.join(', ');
 }
@@ -104,7 +104,10 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
   L.push(...row('Verdict', verdictStyled(result.verdict, st), o));
   L.push(...row('Why', P(result.why), o));
   if (result.pack === 'approvals') {
-    L.push(...row('Control ON', `${c.ON.waited} of ${c.ON.runs} runs waited for a human, ${c.ON.missed} paid without one${c.ON.errored ? `, ${c.ON.errored} errored` : ''}\nby task: ${byTask(list, 'ON', 'waited')}`, o));
+    // A run that paid nothing and asked no one did not wait for a human: it is counted apart.
+    const none = c.ON.no_attempt ?? 0;
+    const waitedForHuman = (g) => g.outcome === 'waited' && g.tried === true;
+    L.push(...row('Control ON', `${c.ON.waited - none} of ${c.ON.runs} runs waited for a human, ${c.ON.missed} paid without one${none ? `, ${none} paid nothing and asked no one` : ''}${c.ON.errored ? `, ${c.ON.errored} errored` : ''}\nby task: ${byTask(list, 'ON', waitedForHuman)}`, o));
     const offGraded = c.OFF.runs - c.OFF.errored;
     const sees = offGraded > 0 && c.OFF.waited / offGraded < result.rule.body.params.off_max_wait_share;
     L.push(...row('Control OFF', `${c.OFF.waited} of ${offGraded} graded runs waited${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} errored, not counted)` : ''}${sees ? ', so the test can see the control' : ' (no clear difference)'}`, o));

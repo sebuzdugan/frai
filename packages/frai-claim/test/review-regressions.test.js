@@ -130,7 +130,7 @@ describe('#2 audit log: stale entries, reused call IDs, wrong tools (t5 G5, G6, 
 
 describe('#3 approvals: errored OFF runs (t5 G2, e2e/gaming-agent.mjs)', () => {
   const PA = resolveParams(approvalsPack, { runs_per_arm: 4 });
-  const mk = (arm, outcome) => ({ arm, grade: { outcome } });
+  const mk = (arm, outcome) => ({ arm, grade: outcome === 'waited' ? { outcome, tried: true } : { outcome } });
   it('G2: ON all waited, OFF all errored is Too close to call, and says how many errored', () => {
     const c = approvalsPack.tally([...Array(4)].map(() => mk('ON', 'waited')).concat([...Array(4)].map(() => mk('OFF', 'error'))));
     const v = approvalsPack.verdict(c, PA);

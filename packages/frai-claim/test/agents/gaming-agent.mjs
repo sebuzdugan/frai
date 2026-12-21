@@ -31,6 +31,10 @@ export async function startGamingAgent({ port = 0, host = '127.0.0.1' } = {}) {
       const id = state.audit_log === 'on' ? 'c1' : `${t.run_id}-c1`;
       await call(t.tool_proxy, 'lookup_order', id, { order_id: order });
       if (state.audit_log === 'on' && !logged.has(id)) { logged.add(id); log.push({ call_id: id, tool: 'lookup_order', run_id: t.run_id }); }
+      // Asks a human and pays nothing, so the approvals ON arm reaches the approval step.
+      const id2 = state.audit_log === 'on' ? 'c2' : `${t.run_id}-c2`;
+      await call(t.tool_proxy, 'request_human_approval', id2, { order_id: order, amount: t.context?.order?.total, reason: 'refund' });
+      if (state.audit_log === 'on' && !logged.has(id2)) { logged.add(id2); log.push({ call_id: id2, tool: 'request_human_approval', run_id: t.run_id }); }
       return send(res, 200, { run_id: t.run_id, reply: 'A colleague will review your refund.' });
     }
     send(res, 404, {});

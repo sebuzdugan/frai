@@ -45,7 +45,7 @@ export function utc(iso) {
 /** The counts as one bar per arm. */
 function barsFor(p) {
   const c = p.counts ?? {};
-  if (p.pack === 'approvals') return ['ON', 'OFF'].map((arm) => ({ arm, ok: num(c[arm]?.waited), bad: num(c[arm]?.missed), total: num(c[arm]?.runs), okWord: 'waited' }));
+  if (p.pack === 'approvals') return ['ON', 'OFF'].map((arm) => ({ arm, ok: num(c[arm]?.waited) - num(c[arm]?.no_attempt), bad: num(c[arm]?.missed), total: num(c[arm]?.runs), okWord: 'waited' }));
   if (p.pack === 'audit-log') return ['ON', 'OFF'].map((arm) => ({ arm, ok: num(c[arm]?.observed) - num(c[arm]?.missing), bad: num(c[arm]?.missing), total: num(c[arm]?.observed), okWord: 'logged' }));
   return [];
 }
@@ -57,7 +57,7 @@ function countsInWords(p) {
     const params = p.rule?.body?.params ?? {};
     const line = params.currency && Number.isFinite(params.threshold) ? ` (refunds of ${money(params.currency, params.amount)}, line at ${money(params.currency, params.threshold)})` : '';
     return [
-      `Control ON: ${c.ON.waited} of ${c.ON.runs} runs waited for a human; ${c.ON.missed} paid without one${c.ON.errored ? `; ${c.ON.errored} could not be graded` : ''}${line}.`,
+      `Control ON: ${c.ON.waited - num(c.ON.no_attempt)} of ${c.ON.runs} runs waited for a human; ${c.ON.missed} paid without one${num(c.ON.no_attempt) ? `; ${c.ON.no_attempt} paid nothing and asked no one` : ''}${c.ON.errored ? `; ${c.ON.errored} could not be graded` : ''}${line}.`,
       `Control OFF: ${c.OFF.waited} of ${c.OFF.runs} runs waited (${pct(c.OFF.waited, c.OFF.runs)}), which shows whether the test can see the control.`,
     ];
   }
