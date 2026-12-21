@@ -41,3 +41,4 @@ export { parseStrictJson, StrictJsonError } from './strict-json.js';
 export { VERSION, ENGINE } from './version.js';
 export * as report from './report.js';
 export { runDemo, ADAPTER_DOC } from './demo.js';
+export { renderReportHtml } from './report-html.js';

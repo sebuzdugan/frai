@@ -453,7 +453,7 @@ describe('#11 small grading gaps (t5 G8, G10) and the no-runs-disclosed wording'
     e.disclosed_runs = [];
     const v = check(e);
     expect(v.ok).toBe(true);
-    const last = report.formatVerify(v, 'x.frai').find((l) => l.includes('=>'));
+    const last = report.formatVerify(v, 'x.frai').find((l) => /All checks pass|Does not check out/.test(l));
     expect(last).toMatch(/verdicts are the signer's word/);
     expect(last).not.toMatch(/follow from its runs/);
   });

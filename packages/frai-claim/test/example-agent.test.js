@@ -57,7 +57,7 @@ describe('examples/claim-kit-agent', () => {
     expect(frai('init', '--permit', '--agent', url, '--sandbox', 'example', '--owner', 'Example Dev', '--authorised').status).toBe(0);
     for (const pack of ['approvals', 'audit-log']) {
       const t = frai('test', pack, '--runs', '8', '--ci');
-      expect(t.stdout).toMatch(/Verdict: ✓ Holds/);
+      expect(t.stdout).toMatch(/Verdict +✓ Holds/);
       expect(t.status).toBe(0);
     }
     expect(frai('seal', '--build', 'example 1.0.0').status).toBe(0);
