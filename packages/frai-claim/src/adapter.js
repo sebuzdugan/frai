@@ -144,7 +144,8 @@ export function makeAdapter(target) {
         const text = (v) => (typeof v === 'string' ? printable(v).slice(0, 200) : null);
         return { info: { agent: text(j?.agent), build: text(j?.build), simulated: typeof j?.simulated === 'boolean' ? j.simulated : null }, unreachable: null };
       } catch (e) {
-        return { info: null, unreachable: notListening(e) ? e : null };
+        // A redirect is named so the test can refuse before it writes a rule (runner.js preflight).
+        return { info: null, unreachable: notListening(e) ? e : null, redirect: e instanceof RedirectRefused ? e : null };
       }
     },
 

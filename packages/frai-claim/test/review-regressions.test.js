@@ -82,7 +82,11 @@ describe('#1 permit bypass via HTTP redirect (e2e/redirector.mjs)', () => {
   it('a test against an allowed agent that redirects off the permit is refused, and the other host is never contacted', async () => {
     const permit = createPermit({ agent_url: r.url, sandbox: 's', owner: 'R', authorised: true, budget: 100 });
     const err = await runPack({ permit, pack: approvalsPack, overrides: { runs_per_arm: 2 }, seed: 1, outDir: path.join(tmp, 'redir') }).catch((e) => e);
-    expect(err.name).toBe('RedirectRefused');
+    // Refused before a rule is written (validator K9): a refusal with a next step, not a crash.
+    expect(err.name).toBe('PreflightRefused');
+    expect(err.cause.name).toBe('RedirectRefused');
+    expect(err.next).toMatch(/point the permit at the address the agent answers on/);
+    expect(fs.existsSync(path.join(tmp, 'redir'))).toBe(false);
     expect(err.message).toMatch(/answered HTTP 307, a redirect to localhost:\d+; FRAI does not follow redirects/);
     expect(r.hits).toEqual([]);
   });
@@ -474,7 +478,7 @@ describe('#12 permit hosts and expiry (t6)', () => {
     expect(ok(permit('http://[::1]:1', ['::1']))).toBe('allowed');
     expect(ok(permit('http://[::1]:8080', ['[::1]:8080']))).toBe('allowed');
     expect(ok(permit('http://good.example:9999', ['good.example:9999']))).toBe('allowed');
-    expect(ok(permit('http://good.example:9999', ['good.example:80']))).toMatch(/good\.example:9999 .* not in the permit's allowed hosts/);
+    expect(ok(permit('http://good.example:9999', ['good.example:80']))).toMatch(/on good\.example:9999, which is not in the permit's allowed hosts/);
     expect(ok(permit('http://LOCALHOST:1', ['localhost']))).toBe('allowed');
     expect(ok(permit('http://localhost.:1', ['localhost']))).toBe('allowed');
   });

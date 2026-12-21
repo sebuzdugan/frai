@@ -14,11 +14,26 @@ export const PERMIT_FORMAT = 'frai-permit/1';
 export const DEFAULT_PERMIT_FILE = 'frai.permit.json';
 
 export class PermitError extends Error {
-  constructor(reasons) {
+  constructor(reasons, next = nextStep(reasons)) {
     super(`Refused: ${reasons.join('; ')}`);
     this.name = 'PermitError';
     this.reasons = reasons;
+    /** One thing to do about it, for the "Next:" line every refusal ends with. */
+    this.next = next;
   }
+}
+
+const INIT = 'frai init --permit --force --agent <url> --sandbox <name> --owner "<you>" --authorised';
+/** The next step for a refusal, from its first reason that has a known fix. */
+function nextStep(reasons) {
+  const all = reasons.join('\n');
+  if (/^no permit at /m.test(all)) return 'write one: frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised';
+  if (/budget has \d+ of \d+ left/.test(all)) return 'test with fewer runs (--runs), or write a new permit with a larger --budget';
+  if (/expired|expiry date/.test(all)) return `write a new permit with a later date: ${INIT} --expires <yyyy-mm-dd>`;
+  if (/not in the permit's allowed hosts/.test(all)) return 'point the permit at the address the agent answers on, or list the host: frai init --permit --force ... --allow-host <host:port>';
+  if (/is not valid JSON/.test(all)) return `fix the JSON, or write a new permit: ${INIT}`;
+  if (/--authorised is required/.test(all)) return 'add --authorised if you own this agent or its owner allowed the test';
+  return `fix the permit, or write a new one: ${INIT}`;
 }
 
 const hostOf = (u) => {
@@ -161,7 +176,7 @@ export function endpointUrls(r) {
 
 export function loadPermit(file = DEFAULT_PERMIT_FILE) {
   const abs = path.resolve(file);
-  if (!fs.existsSync(abs)) throw new PermitError([`no permit at ${file}. Write one with: frai init --permit --agent <url> --sandbox <name> --owner <name> --authorised`]);
+  if (!fs.existsSync(abs)) throw new PermitError([`no permit at ${file}`]);
   let permit;
   try {
     permit = JSON.parse(fs.readFileSync(abs, 'utf8'));
@@ -213,10 +228,20 @@ export function checkPermit(permit, { plannedRuns, used = 0, now = new Date() } 
   let resolved = null;
   if (t.agent_url && hostOf(t.agent_url)) {
     resolved = resolveTarget(t);
-    for (const u of endpointUrls(resolved)) {
+    // One line per host that is not allowed, however many of the agent's endpoints use it.
+    const urls = endpointUrls(resolved);
+    const off = new Map();
+    for (const u of urls) {
       const ep = endpointOf(u);
       if (!ep) reasons.push(`not a valid http(s) URL: ${u}`);
-      else if (allowed.length && !hostAllowed(allowed, ep)) reasons.push(`host ${ep.host.includes(':') ? `[${ep.host}]` : ep.host}:${ep.port} (${u}) is not in the permit's allowed hosts (${allowedText})`);
+      else if (allowed.length && !hostAllowed(allowed, ep)) {
+        const hp = `${ep.host.includes(':') ? `[${ep.host}]` : ep.host}:${ep.port}`;
+        off.set(hp, [...(off.get(hp) ?? []), u]);
+      }
+    }
+    for (const [hp, us] of off) {
+      const which = us.length === urls.length ? "the agent's endpoints are" : us.length === 1 ? `${us[0]} is` : `${us.length} of the agent's endpoints are`;
+      reasons.push(`${which} on ${hp}, which is not in the permit's allowed hosts (${allowedText})`);
     }
   }
   if (reasons.length) throw new PermitError(reasons);

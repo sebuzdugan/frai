@@ -62,7 +62,7 @@ describe('the permit gate', () => {
   });
   it('refuses when the target host is not in the permit', () => {
     const p = { ...good(), target: { ...good().target, agent_url: 'http://evil.example.com:80' } };
-    expect(refusal(() => checkPermit(p, { plannedRuns: 10, now }))).toMatch(/evil\.example\.com:80 .* not in the permit's allowed hosts/);
+    expect(refusal(() => checkPermit(p, { plannedRuns: 10, now }))).toMatch(/^the agent's endpoints are on evil\.example\.com:80, which is not in the permit's allowed hosts/);
   });
   it('refuses when any endpoint (e.g. the log export) is off the allowed hosts', () => {
     const p = { ...good(), target: { ...good().target, log_export: { type: 'http', url: 'http://elsewhere.example/log' } } };

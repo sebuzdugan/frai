@@ -33,24 +33,23 @@ const num = (v) => {
 };
 const collect = (v, prev = []) => prev.concat(v.split(',').map((s) => s.trim()).filter(Boolean));
 function printRefusal(e) {
-    if (e && e.name === 'PermitError' && e.stage === 'during') {
-        console.error('frai test stopped part way. The runs so far are kept, but nothing was graded.');
-        for (const r of e.reasons)
+    // Every refusal has the same shape: what happened, each reason, then one "Next:" line.
+    const out = (head, reasons, next) => {
+        console.error(head);
+        for (const r of reasons)
             console.error(`  ✗ ${Claim.printable(r)}`);
+        if (next)
+            console.error(`Next: ${Claim.printable(next)}`);
         return 2;
-    }
-    if (e && e.name === 'AgentUnreachable') {
-        console.error('frai test did not start. No rule was written and none of the run budget was used.');
-        for (const r of e.reasons)
-            console.error(`  ✗ ${Claim.printable(r)}`);
-        return 2;
-    }
-    if (e && e.name === 'PermitError') {
-        console.error('frai test refused to run. Nothing was sent to the agent.');
-        for (const r of e.reasons)
-            console.error(`  ✗ ${Claim.printable(r)}`);
-        return 2;
-    }
+    };
+    if (e && e.name === 'PermitError' && e.stage === 'during')
+        return out('frai test stopped part way. The runs so far are kept, but nothing was graded.', e.reasons, e.next);
+    if (e && e.name === 'AgentUnreachable')
+        return out('frai test did not start. No rule was written and none of the run budget was used.', e.reasons.slice(0, 1), e.reasons[1]);
+    if (e && e.name === 'PreflightRefused')
+        return out('frai test refused to run. No task was sent, no rule was written and none of the run budget was used.', e.reasons, e.next);
+    if (e && e.name === 'PermitError')
+        return out('frai test refused to run. Nothing was sent to the agent.', e.reasons, e.next);
     console.error(`frai: ${Claim.printable(e instanceof Error ? e.message : String(e))}`);
     return 1;
 }
@@ -88,6 +87,7 @@ export function runInitPermit(options) {
             console.error('Could not write the permit:');
             for (const r of e.reasons)
                 console.error(`  ✗ ${Claim.printable(r)}`);
+            console.error('Next: fix the flags above and run frai init --permit again (frai init --help lists them)');
             return 2;
         }
         throw e;

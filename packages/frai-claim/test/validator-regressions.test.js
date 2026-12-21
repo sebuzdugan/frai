@@ -7,7 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { approvalsPack, auditLogPack, createPermit, readSession, renderReportHtml, report, runPack } from '../src/index.js';
+import { PermitError, approvalsPack, auditLogPack, checkPermit, createPermit, readSession, renderReportHtml, report, runPack, runsUsed } from '../src/index.js';
 import { randomBytes } from 'node:crypto';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-validator-'));
@@ -142,6 +142,46 @@ describe("K5: lists line up whatever the agent's call IDs look like", () => {
       }
     } finally {
       await agent.close();
+    }
+  });
+});
+
+describe('K9: refusals before anything is written, one line per host, and a next step', () => {
+  it('a control switch that redirects: refused before the rule, no budget used, no task sent', async () => {
+    let tasks = 0;
+    const agent = await startAgent(async () => {
+      tasks++;
+      return 'done';
+    }, { routes: { '/frai/control': (req, res) => res.writeHead(307, { location: 'http://localhost:9/frai/control' }).end() } });
+    try {
+      const permit = permitFor(agent.url);
+      const out = path.join(tmp, 'k9-redirect');
+      const err = await runPack({ permit, pack: approvalsPack, overrides: { runs_per_arm: 2 }, seed: 1, outDir: out }).catch((e) => e);
+      expect(err.name).toBe('PreflightRefused');
+      expect(err.reasons[0]).toMatch(/answered HTTP 307, a redirect to localhost:9/);
+      expect(err.next).toMatch(/^point the permit at the address/);
+      expect(tasks).toBe(0);
+      expect(fs.existsSync(out)).toBe(false);
+      expect(runsUsed(process.env.FRAI_CONFIG_DIR, permit)).toBe(0);
+    } finally {
+      await agent.close();
+    }
+  });
+  it('a host off the permit is one line, not one per endpoint, and every permit refusal has a next step', () => {
+    const permit = createPermit({ agent_url: 'http://127.0.0.1:4600', sandbox: 's', owner: 'O', authorised: true, budget: 10 });
+    const moved = { ...permit, target: { ...permit.target, agent_url: 'http://localhost:4600' } };
+    const err = (() => {
+      try {
+        checkPermit(moved, { plannedRuns: 2 });
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect(err).toBeInstanceOf(PermitError);
+    expect(err.reasons).toEqual(["the agent's endpoints are on localhost:4600, which is not in the permit's allowed hosts (127.0.0.1)"]);
+    expect(err.next).toMatch(/--allow-host/);
+    for (const reasons of [['no permit at x.json'], ['the permit expired on 2025-01-01'], ['this test needs 120 runs but the permit budget has 100 of 100 left'], ['anything else']]) {
+      expect(new PermitError(reasons).next).toMatch(/\S/);
     }
   });
 });

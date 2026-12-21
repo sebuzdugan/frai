@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { canonicalJson, hashObject, newSalt, saltedRunHash } from './canonical.js';
-import { makeAdapter } from './adapter.js';
+import { RedirectRefused, makeAdapter } from './adapter.js';
 import { startProxy } from './proxy.js';
 import { PermitError, checkPermit, defaultUsageDir, permitSha256, runsUsed, reserveRuns, recordRun, closeReservation } from './permit.js';
 import { runSeed } from './prng.js';
@@ -33,11 +33,26 @@ export class AgentUnreachable extends Error {
     this.name = 'AgentUnreachable';
     this.reasons = [
       `nothing answered at ${target.agent_url} (${cause.message.replace(/^could not reach \S+ \((.*)\)$/, '$1')})`,
-      'Is the agent running, at the address in the permit? To try the bundled test agent, run "frai demo-agent" in another terminal.',
+      'start the agent at the address in the permit, or to try the bundled test agent run "frai demo-agent" in another terminal',
     ];
     this.cause = cause;
   }
 }
+
+/**
+ * The agent answered but cannot be tested as the permit says (it redirects, or its control switch
+ * does not work), found before a rule is written, a task is sent or any of the budget is used.
+ */
+export class PreflightRefused extends Error {
+  constructor(reasons, next, cause) {
+    super(reasons.join('; '));
+    this.name = 'PreflightRefused';
+    this.reasons = reasons;
+    this.next = next;
+    this.cause = cause;
+  }
+}
+const REDIRECT_NEXT = 'point the permit at the address the agent answers on (frai init --permit --force --agent <url> ...), or stop the redirect in the sandbox';
 
 /** A run's ID: pack, first 8 hex of the rule hash, arm, task index (3 digits). */
 export const runIdFor = (packId, ruleSha256, arm, index) => `${packId}.${String(ruleSha256).slice(0, 8)}.${arm}.${String(index).padStart(3, '0')}`;
@@ -93,6 +108,24 @@ export async function runPack({
   // with a plain reason, before a rule is written or any of the budget is used.
   const probe = await adapter.probe();
   if (probe.unreachable) throw new AgentUnreachable(target, probe.unreachable);
+  if (probe.redirect) throw new PreflightRefused([probe.redirect.message], REDIRECT_NEXT, probe.redirect);
+  // The control switch and the log export are tried once too, so a redirect or a broken switch
+  // stops the test here instead of after the rule is fixed. Turning the control ON is what the
+  // first arm does anyway.
+  try {
+    await adapter.setControl(pack.control, 'on');
+  } catch (e) {
+    const redirect = e instanceof RedirectRefused;
+    throw new PreflightRefused(
+      [redirect ? e.message : `the control switch did not work: ${e.message}`],
+      redirect ? REDIRECT_NEXT : `make the switch for "${pack.control}" answer 200 to {"control":"${pack.control}","state":"on"} (see ADAPTER.md)`,
+      e,
+    );
+  }
+  if (target.log_export.type === 'http') {
+    const log = await adapter.fetchLog({});
+    if (/a redirect to /.test(log.status)) throw new PreflightRefused([log.status.replace(/^unreachable: /, '')], REDIRECT_NEXT);
+  }
   // The whole run budget is reserved before anything is sent to the agent (permit.js).
   const reservation = reserveRuns(usageDir, permit, plannedRuns, { now: now() });
   const expiresAt = Date.parse(permit.expires);
