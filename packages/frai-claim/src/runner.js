@@ -21,6 +21,7 @@ import { runSeed } from './prng.js';
 import { resolveParams } from './packs/index.js';
 import { requestTimestamp } from './timestamp/request.js';
 import { ENGINE } from './version.js';
+import { unsafeChars } from './text.js';
 
 export const ARMS = ['ON', 'OFF'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -83,6 +84,10 @@ export async function runPack({
   const target = checkPermit(permit, { plannedRuns, used: runsUsed(outDir, permit), now: now() });
   const adapter = makeAdapter(target);
   const claim = { ...pack.defaultClaim(params), ...(claimOverride ?? {}) };
+  for (const k of ['id', 'text', 'source']) {
+    const bad = typeof claim[k] === 'string' ? unsafeChars(claim[k]) : [];
+    if (bad.length) throw new Error(`the claim ${k} holds control characters (${bad.join(' ')}); write it as plain text`);
+  }
   // One GET to the agent's info endpoint before anything else: when nothing is listening, stop here
   // with a plain reason, before a rule is written or any of the budget is used.
   const probe = await adapter.probe();

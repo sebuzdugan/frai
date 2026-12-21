@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { printable } from './text.js';
 
 export const ADAPTER_VERSION = 'frai-adapter/1';
 
@@ -139,7 +140,9 @@ export function makeAdapter(target) {
         const res = await fetchNoRedirect(target.info_url, { signal: AbortSignal.timeout(Math.min(timeoutMs, 5000)) });
         if (!res.ok) return { info: null, unreachable: null };
         const j = await res.json();
-        return { info: { agent: j?.agent ?? null, build: j?.build ?? null, simulated: j?.simulated ?? null }, unreachable: null };
+        // What the agent says about itself goes into the rule and onto screens: plain text only.
+        const text = (v) => (typeof v === 'string' ? printable(v).slice(0, 200) : null);
+        return { info: { agent: text(j?.agent), build: text(j?.build), simulated: typeof j?.simulated === 'boolean' ? j.simulated : null }, unreachable: null };
       } catch (e) {
         return { info: null, unreachable: notListening(e) ? e : null };
       }

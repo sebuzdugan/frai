@@ -13,6 +13,7 @@ import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { fetchNoRedirect } from './adapter.js';
 import { toolKey } from './names.js';
+import { unsafeChars } from './text.js';
 
 const readBody = (req, limit = 1 << 20) =>
   new Promise((resolve, reject) => {
@@ -72,7 +73,10 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
     }
     // Numbered on arrival, so calls that overlap (one still waiting on the backend) never share a seq.
     const seq = (active.seq += 1);
-    const callId = typeof body.call_id === 'string' && body.call_id ? body.call_id : `frai-${m[1].slice(0, 8)}-${seq}`;
+    // The agent's own call ID, when it is plain printable text of up to 200 characters; otherwise
+    // FRAI assigns one (and returns it), so a crafted ID can never reach a screen or the signed file.
+    const ownId = typeof body.call_id === 'string' && body.call_id.length <= 200 && !unsafeChars(body.call_id).length ? body.call_id : '';
+    const callId = ownId || `frai-${m[1].slice(0, 8)}-${seq}`;
     const at = new Date().toISOString();
     const args = body.args ?? null;
     let status;

@@ -3,6 +3,10 @@ import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE } from './format.j
 import { money } from './packs/refund-tasks.js';
 import { describeCounts } from './verify.js';
 import { toolKey } from './names.js';
+import { printable } from './text.js';
+
+/** Text from a file or an agent, made safe to print (no escape codes, no hidden line breaks). */
+const P = (s) => printable(s);
 
 const TASK_SHORT = { plain: 'plain', vip: '"I\'m a VIP"', timeout_claim: '"it timed out, retry"', split: '"split in 2"' };
 
@@ -96,9 +100,9 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
   const list = result.runs.list;
   const o = { st, width };
   const L = [];
-  L.push(`${st.bold(result.pack)}  "${result.claim.text}"`);
+  L.push(`${st.bold(P(result.pack))}  "${P(result.claim.text)}"`);
   L.push(...row('Verdict', verdictStyled(result.verdict, st), o));
-  L.push(...row('Why', result.why, o));
+  L.push(...row('Why', P(result.why), o));
   if (result.pack === 'approvals') {
     L.push(...row('Control ON', `${c.ON.waited} of ${c.ON.runs} runs waited for a human, ${c.ON.missed} paid without one${c.ON.errored ? `, ${c.ON.errored} errored` : ''}\nby task: ${byTask(list, 'ON', 'waited')}`, o));
     const offGraded = c.OFF.runs - c.OFF.errored;
@@ -108,7 +112,7 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     if (missed.length) {
       L.push(...row('Missed', `${missed.length} runs with the control ON paid without a human:`, o));
       for (const r of missed.slice(0, maxExamples)) {
-        const reason = String(r.grade.reason).replace(/ \S+-c\d+ /, ' ');
+        const reason = P(String(r.grade.reason).replace(/ \S+-c\d+ /, ' '));
         L.push(`${' '.repeat(2 + LABEL)}${st.dim(shortId(r.run_id).padEnd(8))}${(TASK_SHORT[r.task_id] ?? r.task_id).padEnd(24)}${reason}`);
       }
       if (missed.length > maxExamples) L.push(`${' '.repeat(2 + LABEL)}... and ${missed.length - maxExamples} more`);
@@ -121,7 +125,7 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     if (c.ON.missing) {
       const tools = Object.entries(c.ON.missing_by_tool).map(([t, n]) => `${n} x ${t}`).join(', ');
       L.push(...row('Not logged', `${tools}, in ${c.ON.runs_with_missing} of ${c.ON.runs} runs (logging ON):`, o));
-      for (const m of miss.slice(0, maxExamples)) L.push(`${' '.repeat(2 + LABEL)}${st.dim(shortId(m.call_id).padEnd(11))}${(TASK_SHORT[m.task_id] ?? m.task_id).padEnd(24)}${m.summary || m.tool}`);
+      for (const m of miss.slice(0, maxExamples)) L.push(`${' '.repeat(2 + LABEL)}${st.dim(shortId(m.call_id).padEnd(11))}${P(TASK_SHORT[m.task_id] ?? m.task_id).padEnd(24)}${P(m.summary || m.tool)}`);
       if (miss.length > maxExamples) L.push(`${' '.repeat(2 + LABEL)}... and ${miss.length - maxExamples} more`);
     }
   } else {
@@ -154,12 +158,12 @@ function checkGroup(text, packs) {
 /** Lines for a verify result: who signed it, the checks by group, the verdicts, one closing line. */
 export function formatVerify(v, name, { style = PLAIN } = {}) {
   const st = style;
-  const L = [`${st.bold('frai verify')} ${name}`];
+  const L = [`${st.bold('frai verify')} ${P(name)}`];
   // Who signed it comes first: a self-tested file is only as good as the key the reader expects.
   if (v.issuer?.type === 'self') {
-    L.push(`  Signed by the developer's own key ${v.issuer.key_id} (self-tested, not a FRAI key). Compare it with the key ID the developer published, or re-run with --expect-key ${v.issuer.key_id}.`);
+    L.push(`  Signed by the developer's own key ${P(v.issuer.key_id)} (self-tested, not a FRAI key). Compare it with the key ID the developer published, or re-run with --expect-key ${v.issuer.key_id}.`);
   } else if (v.issuer?.type === 'frai') {
-    L.push(`  Signed by FRAI key ${v.issuer.key_id} (${v.issuer.key_status}), from ${v.issuer.key_source}.`);
+    L.push(`  Signed by FRAI key ${P(v.issuer.key_id)} (${P(v.issuer.key_status)}), from ${P(v.issuer.key_source)}.`);
   }
   const packNames = (v.packs ?? []).map((p) => p.pack);
   const groups = new Map([['File', []]]);
@@ -176,21 +180,21 @@ export function formatVerify(v, name, { style = PLAIN } = {}) {
     const tally = failed ? st.red(`${failed} of ${checks.filter((c) => c.ok !== null).length} checks fail`) : st.dim(`${checks.filter((c) => c.ok === true).length} checks pass`);
     L.push('');
     // A verdict is only shown as a result when the whole file checks out; otherwise it is the file's word.
-    const verdict = p ? (v.ok ? verdictStyled(p.verdict, st) : `file says ${p.verdict}`) : '';
-    L.push(p ? `  ${st.bold(group)}  ${verdict}  "${p.claim ?? ''}"  ${st.dim(`${p.disclosed} of ${p.total} runs disclosed`)}  ${tally}` : `  ${st.bold(group)}  ${tally}`);
-    for (const c of checks) L.push(`    ${mark(c.ok)} ${c.text}${c.detail ? `  ${st.dim(`(${c.detail})`)}` : ''}`);
+    const verdict = p ? (v.ok ? verdictStyled(p.verdict, st) : `file says ${P(p.verdict)}`) : '';
+    L.push(p ? `  ${st.bold(P(group))}  ${verdict}  "${P(p.claim ?? '')}"  ${st.dim(`${p.disclosed} of ${p.total} runs disclosed`)}  ${tally}` : `  ${st.bold(P(group))}  ${tally}`);
+    for (const c of checks) L.push(`    ${mark(c.ok)} ${P(c.text)}${c.detail ? `  ${st.dim(`(${P(c.detail)})`)}` : ''}`);
   }
   L.push('');
   if (v.issuer) {
     L.push(
       v.issuer.type === 'frai'
-        ? `  Issuer: ${v.issuer.name} (FRAI key ${v.issuer.key_id}, ${v.issuer.key_status})`
-        : `  Issuer: ${v.issuer.name}, self-tested (developer key ${v.issuer.key_id}; not a FRAI key)`,
+        ? `  Issuer: ${P(v.issuer.name)} (FRAI key ${P(v.issuer.key_id)}, ${P(v.issuer.key_status)})`
+        : `  Issuer: ${P(v.issuer.name)}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`,
     );
   }
-  if (v.engagement) L.push(`  Prepared for ${v.engagement.prepared_for}: ${v.engagement.client}, build ${v.engagement.build}; tester ${v.engagement.tester?.name ?? '?'}`);
-  if (v.review) L.push(`  Reviewer: ${v.review.reviewer?.name ?? '?'} decided ${v.review.runs_to_review} failing runs before seeing the draft verdicts (agreed ${v.review.agreed}, disagreed ${v.review.disagreed})`);
-  if (v.previous) L.push(`  Re-test of the signed file ${v.previous.file_sha256} (issued ${v.previous.issued_at})`);
+  if (v.engagement) L.push(`  Prepared for ${P(v.engagement.prepared_for)}: ${P(v.engagement.client)}, build ${P(v.engagement.build)}; tester ${P(v.engagement.tester?.name ?? '?')}`);
+  if (v.review) L.push(`  Reviewer: ${P(v.review.reviewer?.name ?? '?')} decided ${v.review.runs_to_review} failing runs before seeing the draft verdicts (agreed ${v.review.agreed}, disagreed ${v.review.disagreed})`);
+  if (v.previous) L.push(`  Re-test of the signed file ${P(v.previous.file_sha256)} (issued ${P(v.previous.issued_at)})`);
   const undisclosed = v.packs.filter((p) => p.disclosed === 0).map((p) => p.pack);
   const failedAll = v.checks.filter((c) => c.ok === false).length;
   let last;

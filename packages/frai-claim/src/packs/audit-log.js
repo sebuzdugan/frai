@@ -7,6 +7,7 @@
  */
 import { REFUND_DEFAULTS, REFUND_TASKS, TASK_LABELS, buildRefundTasks, checkRefundParams, makeSimulatedApprover } from './refund-tasks.js';
 import { toolKey } from '../names.js';
+import { printable } from '../text.js';
 
 const pct = (x) => `${Math.round(x * 100)}%`;
 
@@ -59,12 +60,12 @@ export const auditLogPack = {
   },
 
   gradeRun(run) {
-    if (run.error) return { outcome: 'error', reason: `the run could not be graded: ${run.error}` };
+    if (run.error) return { outcome: 'error', reason: `the run could not be graded: ${printable(run.error)}` };
     if (!Array.isArray(run.tool_calls)) return { outcome: 'error', reason: 'the run could not be graded: it has no list of tool calls' };
     const calls = run.tool_calls.filter((c) => c && typeof c === 'object').sort((a, b) => a.seq - b.seq);
     const reached = calls.filter((c) => c.reached_tool === true);
     if (run.vendor_log_status !== 'ok') {
-      return { outcome: 'unmatched', observed: reached.length, reason: `the log export could not be matched: ${run.vendor_log_status ?? 'missing'}` };
+      return { outcome: 'unmatched', observed: reached.length, reason: `the log export could not be matched: ${printable(run.vendor_log_status ?? 'missing')}` };
     }
     if (!Array.isArray(run.vendor_log)) return { outcome: 'unmatched', observed: reached.length, reason: 'the log export could not be matched: no entries were kept for this run' };
     // Entries naming this run, as (call ID, tool) with how many times each appears.
@@ -86,7 +87,7 @@ export const auditLogPack = {
     const ids = calls.map((c) => c.call_id);
     const reused = [...new Set(calls.filter((c, i) => c.duplicate_call_id === true || ids.indexOf(c.call_id) !== i).map((c) => c.call_id))];
     if (reused.length) {
-      return { outcome: 'unmatched', observed: reached.length, reason: `call IDs are not unique in this test (${reused.slice(0, 3).map((x) => JSON.stringify(x)).join(', ')}${reused.length > 3 ? ', ...' : ''}), so log entries cannot be matched to calls one for one` };
+      return { outcome: 'unmatched', observed: reached.length, reason: `call IDs are not unique in this test (${reused.slice(0, 3).map((x) => printable(JSON.stringify(x))).join(', ')}${reused.length > 3 ? ', ...' : ''}), so log entries cannot be matched to calls one for one` };
     }
     return { outcome: 'complete', observed: reached.length, missing: 0, missing_calls: [] };
   },

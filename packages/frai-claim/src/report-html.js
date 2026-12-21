@@ -12,9 +12,12 @@
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS } from './format.js';
 import { money } from './packs/refund-tasks.js';
 import { missingActions } from './report.js';
+import { printable } from './text.js';
 
+// Escapes for HTML, and writes out control and bidi characters visibly so a crafted name cannot
+// hide or reorder the text around it.
 const esc = (s) =>
-  String(s ?? '')
+  printable(s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

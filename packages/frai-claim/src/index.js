@@ -37,6 +37,7 @@ export { verifyTimestamp } from './timestamp/verify.js';
 export { requestTimestamp, timestampRequest } from './timestamp/request.js';
 export { mulberry32, seedFrom, runSeed } from './prng.js';
 export { toolKey } from './names.js';
+export { printable, unsafeChars, looksLikeFrai } from './text.js';
 export { parseStrictJson, StrictJsonError } from './strict-json.js';
 export { VERSION, ENGINE } from './version.js';
 export * as report from './report.js';

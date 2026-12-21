@@ -38,20 +38,20 @@ const collect = (v: string, prev: string[] = []) => prev.concat(v.split(',').map
 function printRefusal(e: any): number {
   if (e && e.name === 'PermitError' && e.stage === 'during') {
     console.error('frai test stopped part way. The runs so far are kept, but nothing was graded.');
-    for (const r of e.reasons) console.error(`  ✗ ${r}`);
+    for (const r of e.reasons) console.error(`  ✗ ${Claim.printable(r)}`);
     return 2;
   }
   if (e && e.name === 'AgentUnreachable') {
     console.error('frai test did not start. No rule was written and none of the run budget was used.');
-    for (const r of e.reasons) console.error(`  ✗ ${r}`);
+    for (const r of e.reasons) console.error(`  ✗ ${Claim.printable(r)}`);
     return 2;
   }
   if (e && e.name === 'PermitError') {
     console.error('frai test refused to run. Nothing was sent to the agent.');
-    for (const r of e.reasons) console.error(`  ✗ ${r}`);
+    for (const r of e.reasons) console.error(`  ✗ ${Claim.printable(r)}`);
     return 2;
   }
-  console.error(`frai: ${e instanceof Error ? e.message : String(e)}`);
+  console.error(`frai: ${Claim.printable(e instanceof Error ? e.message : String(e))}`);
   return 1;
 }
 
@@ -87,7 +87,7 @@ export function runInitPermit(options: Opts): number {
   } catch (e) {
     if ((e as any)?.name === 'PermitError') {
       console.error('Could not write the permit:');
-      for (const r of (e as any).reasons) console.error(`  ✗ ${r}`);
+      for (const r of (e as any).reasons) console.error(`  ✗ ${Claim.printable(r)}`);
       return 2;
     }
     throw e;
@@ -110,7 +110,7 @@ async function runTest(packId: string, options: Opts): Promise<number> {
   try {
     pack = Claim.getPack(packId);
   } catch (e) {
-    console.error(`frai: ${(e as Error).message}`);
+    console.error(`frai: ${Claim.printable((e as Error).message)}`);
     return 1;
   }
   let loaded;
@@ -143,7 +143,7 @@ async function runTest(packId: string, options: Opts): Promise<number> {
         if (ev.type === 'rule') {
           const t = Claim.resolveTarget(loaded.permit.target);
           say(`${st.bold(`frai test ${pack.id}`)}`);
-          say(row(st, 'Permit', `${relative(loaded.path)}, agent ${t.agent_url}, sandbox "${t.sandbox}"`));
+          say(row(st, 'Permit', Claim.printable(`${relative(loaded.path)}, agent ${t.agent_url}, sandbox "${t.sandbox}"`)));
           say(row(st, 'Rule', `fixed and hashed before the first run: ${ev.sha256.slice(0, 16)}…  ${st.dim(relative(path.join(ev.dir, 'rule.txt')))}`));
         }
         if (ev.type === 'rule-timestamp') say(row(st, 'Timestamp', ev.ok ? `outside timestamp on the rule from ${ev.tsa}` : 'none (offline or the authority did not answer); the local time stands'));
@@ -208,7 +208,7 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
       timestamp: Boolean(options.timestamp),
     });
   } catch (e) {
-    console.error(`frai seal: ${(e as Error).message}`);
+    console.error(`frai seal: ${Claim.printable((e as Error).message)}`);
     return 1;
   }
   const text = Claim.evidenceText(env, { fileName: path.basename(out) });
@@ -222,7 +222,7 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   console.log(`${st.bold('frai seal')}  wrote ${out} (${label})${replaced ? ', replacing the earlier one' : ''}`);
   console.log('');
   const width = Math.max(...env.manifest.packs.map((p: any) => p.pack.length)) + 2;
-  for (const p of env.manifest.packs) console.log(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  "${p.claim.text}"  ${st.dim(`${p.runs.total} runs`)}`);
+  for (const p of env.manifest.packs) console.log(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  "${Claim.printable(p.claim.text)}"  ${st.dim(`${p.runs.total} runs`)}`);
   console.log('');
   const total = env.manifest.packs.reduce((n: number, p: any) => n + p.runs.total, 0);
   console.log(row(st, 'Signed with', `${key.keyId}${self ? '  your own key: publish this ID so readers can check the file with --expect-key' : ''}`));

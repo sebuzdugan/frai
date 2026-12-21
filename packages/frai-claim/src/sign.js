@@ -8,6 +8,7 @@ import { canonicalJson, sha256Hex } from './canonical.js';
 import { keyIdForPrivateKey, rawPublicKey } from './keys.js';
 import { EVIDENCE_FORMAT, LABELS, buildManifest } from './format.js';
 import { requestTimestamp } from './timestamp/request.js';
+import { looksLikeFrai, unsafeChars } from './text.js';
 
 export function signDigest(sha256, privatePem) {
   return sign(null, Buffer.from(sha256, 'hex'), createPrivateKey(privatePem)).toString('base64');
@@ -46,6 +47,14 @@ export function signManifest(manifest, privatePem, { embedPublicKey = true } = {
  * @param o.engagement, o.review, o.previous  optional signed sections (src/engagement.js)
  */
 export async function sealEvidence({ results, runs, privatePem, label = LABELS.self, issuer, tool, build, withhold = [], disclose = true, timestamp = false, issuedAt, engagement, review, previous }) {
+  const name = issuer?.name;
+  if (typeof name !== 'string' || !name.trim()) throw new Error('the issuer needs a name');
+  const bad = unsafeChars(name);
+  if (bad.length) throw new Error(`the issuer name holds control characters (${bad.join(' ')}); use plain text`);
+  // Anyone can make a key, so a self-tested file must not read as FRAI's (verify rejects it).
+  if (label === LABELS.self && looksLikeFrai(name)) {
+    throw new Error(`the issuer name "${name}" reads as FRAI, but a self-tested file is signed with your own key; use your own name or your company's`);
+  }
   const keyId = keyIdForPrivateKey(privatePem);
   const manifest = buildManifest({ results, label, issuer, keyId, tool, build, issuedAt, engagement, review, previous });
   const env = signManifest(manifest, privatePem, { embedPublicKey: true });

@@ -18,6 +18,7 @@ import { checkEngagement, checkPrevious, checkReview } from './engagement.js';
 import { parseStrictJson } from './strict-json.js';
 import { runSeed } from './prng.js';
 import { toolKey } from './names.js';
+import { looksLikeFrai, printable, unsafeChars } from './text.js';
 
 const same = (a, b) => canonicalJson(a) === canonicalJson(b);
 const short = (h) => `${String(h).slice(0, 16)}...`;
@@ -314,10 +315,10 @@ function checkSigner(env, m, manifestHash, ctx) {
     // A self-tested file must say so, and must not borrow FRAI's name: anyone can make a key.
     const problems = [];
     const name = String(m.issuer?.name ?? '');
-    if (/frai/i.test(name)) problems.push(`the issuer name "${name}" says FRAI, but the file is signed with a developer's own key (${id}), not a FRAI key`);
+    if (looksLikeFrai(name)) problems.push(`the issuer name "${printable(name)}" says FRAI, but the file is signed with a developer's own key (${id}), not a FRAI key`);
     if (!Array.isArray(m.notes) || !m.notes.includes(SELF_TESTED_NOTE)) problems.push('it does not carry the self-tested note');
     if (m.disclaimer !== DISCLAIMER) problems.push('its disclaimer is not the self-tested one');
-    add(problems.length === 0, 'Self-tested: the file says so and does not name FRAI as its issuer', problems.length ? problems.join('; ') : `issuer "${name}", developer key ${id}`);
+    add(problems.length === 0, 'Self-tested: the file says so and does not name FRAI as its issuer', problems.length ? problems.join('; ') : `issuer "${printable(name)}", developer key ${id}`);
     if (findKey(id, fraiKeys?.doc)) add(null, `Note: key ${id} is also a FRAI key`);
     return;
   }
@@ -355,6 +356,29 @@ export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, 
   return out;
 }
 
+/**
+ * Where the manifest's text holds control characters (escape codes, line breaks in one-line
+ * fields, bidi overrides), as "<path> has \\x1b". Only a rule's text may hold line breaks.
+ */
+function unsafeText(manifest) {
+  const out = [];
+  const walk = (v, p) => {
+    if (typeof v === 'string') {
+      const bad = unsafeChars(v, { multiline: /\.rule\.body\.text$/.test(p) });
+      if (bad.length) out.push(`${p} has ${bad.join(' ')}`);
+    } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${p}[${i}]`));
+    else if (isObj(v)) {
+      for (const [k, x] of Object.entries(v)) {
+        const bad = unsafeChars(k);
+        if (bad.length) out.push(`a key in ${p} has ${bad.join(' ')}`);
+        walk(x, `${p}.${printable(k)}`);
+      }
+    }
+  };
+  walk(manifest, 'manifest');
+  return out;
+}
+
 function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expectKeyId, timestampOptions, previousBytes }) {
   const m = env?.manifest;
   if (!isObj(env) || env.format !== EVIDENCE_FORMAT || !isObj(m) || m.format !== EVIDENCE_FORMAT) {
@@ -362,6 +386,9 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
     return;
   }
   add(true, `File is a ${EVIDENCE_FORMAT} file`);
+  // Names, claims and reasons are shown to people: a control character could rewrite the screen.
+  const unsafe = unsafeText(m);
+  if (unsafe.length) add(false, 'Text in the file holds no control characters', `${unsafe.slice(0, 5).join('; ')}${unsafe.length > 5 ? `; and ${unsafe.length - 5} more` : ''}`);
   add(null, `File SHA-256 ${out.fileSha256}`);
   if (expectSha256) add(out.fileSha256 === String(expectSha256).toLowerCase(), 'File SHA-256 matches the one the issuer published', short(expectSha256));
 

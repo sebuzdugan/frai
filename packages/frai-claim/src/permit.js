@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { hashObject } from './canonical.js';
+import { unsafeChars } from './text.js';
 
 export const PERMIT_FORMAT = 'frai-permit/1';
 export const DEFAULT_PERMIT_FILE = 'frai.permit.json';
@@ -104,6 +105,10 @@ export function createPermit(input, now = new Date()) {
   else if (!/^https?:\/\//i.test(String(input.agent_url)) || !hostOf(input.agent_url)) problems.push(`--agent must be a full http:// or https:// URL, e.g. http://127.0.0.1:4410 (got ${JSON.stringify(String(input.agent_url))})`);
   if (!input.sandbox) problems.push('--sandbox <name> is required (the sandbox or tenant the test runs in)');
   if (!input.owner) problems.push('--owner <name> is required (who authorises this test)');
+  for (const [flag, v] of [['--sandbox', input.sandbox], ['--owner', input.owner], ['--statement', input.statement]]) {
+    const bad = v ? unsafeChars(v) : [];
+    if (bad.length) problems.push(`${flag} holds control characters (${bad.join(' ')}); use plain text`);
+  }
   if (!input.authorised && !input.statement) problems.push('--authorised is required: confirm you own this agent or are authorised by its owner to test it');
   const budget = input.budget ?? 1000;
   if (!(Number.isInteger(budget) && budget > 0)) problems.push('--budget must be a whole number of runs above 0');
