@@ -200,6 +200,11 @@ export function checkPermit(permit, { plannedRuns, used = 0, now = new Date() } 
   if (!t.agent_url || !hostOf(t.agent_url)) reasons.push('the permit names no valid target agent URL');
   if (!t.sandbox) reasons.push('the permit names no sandbox or tenant');
   const by = permit.authorised_by ?? {};
+  // These go into the signed file and onto screens: an edited permit must not slip in control characters.
+  for (const [what, v] of [['sandbox', t.sandbox], ['agent URL', t.agent_url], ['authorised by', by.name], ['statement', by.statement]]) {
+    const bad = typeof v === 'string' ? unsafeChars(v) : [];
+    if (bad.length) reasons.push(`the permit's ${what} holds control characters (${bad.join(' ')}); write it as plain text`);
+  }
   if (!by.name || !String(by.name).trim()) reasons.push('the permit does not say who authorised the test');
   if (!by.statement || !String(by.statement).trim()) reasons.push('the permit has no statement that the owner owns the agent or is authorised to test it');
   if (permit.expires === null || permit.expires === undefined || permit.expires === '') {

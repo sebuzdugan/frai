@@ -18,7 +18,7 @@ import { checkEngagement, checkPrevious, checkReview } from './engagement.js';
 import { parseStrictJson } from './strict-json.js';
 import { runSeed } from './prng.js';
 import { toolKey } from './names.js';
-import { looksLikeFrai, printable, unsafeChars } from './text.js';
+import { looksLikeFrai, printable, unsafeTextIn } from './text.js';
 
 const same = (a, b) => canonicalJson(a) === canonicalJson(b);
 const short = (h) => `${String(h).slice(0, 16)}...`;
@@ -367,25 +367,6 @@ export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, 
  * Where the manifest's text holds control characters (escape codes, line breaks in one-line
  * fields, bidi overrides), as "<path> has \\x1b". Only a rule's text may hold line breaks.
  */
-function unsafeText(manifest) {
-  const out = [];
-  const walk = (v, p) => {
-    if (typeof v === 'string') {
-      const bad = unsafeChars(v, { multiline: /\.rule\.body\.text$/.test(p) });
-      if (bad.length) out.push(`${p} has ${bad.join(' ')}`);
-    } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${p}[${i}]`));
-    else if (isObj(v)) {
-      for (const [k, x] of Object.entries(v)) {
-        const bad = unsafeChars(k);
-        if (bad.length) out.push(`a key in ${p} has ${bad.join(' ')}`);
-        walk(x, `${p}.${printable(k)}`);
-      }
-    }
-  };
-  walk(manifest, 'manifest');
-  return out;
-}
-
 function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expectKeyId, timestampOptions, previousBytes }) {
   const m = env?.manifest;
   if (!isObj(env) || env.format !== EVIDENCE_FORMAT || !isObj(m) || m.format !== EVIDENCE_FORMAT) {
@@ -394,7 +375,7 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
   }
   add(true, `File is a ${EVIDENCE_FORMAT} file`);
   // Names, claims and reasons are shown to people: a control character could rewrite the screen.
-  const unsafe = unsafeText(m);
+  const unsafe = unsafeTextIn(m);
   if (unsafe.length) add(false, 'Text in the file holds no control characters', `${unsafe.slice(0, 5).join('; ')}${unsafe.length > 5 ? `; and ${unsafe.length - 5} more` : ''}`);
   add(null, `File SHA-256 ${out.fileSha256}`);
   if (expectSha256) add(out.fileSha256 === String(expectSha256).toLowerCase(), 'File SHA-256 matches the one the issuer published', short(expectSha256));

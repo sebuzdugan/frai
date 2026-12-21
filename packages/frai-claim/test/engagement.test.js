@@ -97,6 +97,21 @@ describe('Claim Check sections', () => {
     expect(runsToReview(fixed.results)).toEqual([]);
   });
 
+  it('a vendor answer or a review note over several lines is kept and checks out; a line break in a one-line field is refused (code review #3)', async () => {
+    const input = engagementInput('1.0 (test)');
+    input.claims[0].answer = 'Yes.\r\nAll refunds over €500 go to a human.\tAlways.';
+    const e = buildEngagement(input);
+    expect(e.claims[0].answer).toBe('Yes.\nAll refunds over €500 go to a human. Always.');
+    const startedAt = at();
+    const decisions = decideAll(buggy.results).map((d, i) => (i === 0 ? { ...d, decision: 'disagree', note: 'line one\r\nline two' } : d));
+    const review = buildReview({ packs: buggy.results, reviewer: { name: 'Rae Reviewer (test)' }, decisions, startedAt, draftShownAt: at() });
+    expect(review.decisions[0].note).toBe('line one\nline two');
+    const env = await sign(buggy, { engagement: e, review });
+    expect(failed(check(env))).toEqual([]);
+    expect(() => buildEngagement({ ...engagementInput('1.0 (test)'), client: 'Acme\n  ✓ fine' })).toThrow(/engagement\.client has \\n/);
+    expect(() => buildReview({ packs: buggy.results, reviewer: { name: 'Rae\u001b[8m' }, decisions: decideAll(buggy.results), startedAt, draftShownAt: at() })).toThrow(/review\.reviewer\.name has \\x1b/);
+  });
+
   it('the review refuses to be built until every failing run has a decision, and a disagreement has a note', () => {
     const startedAt = at();
     const all = decideAll(buggy.results);

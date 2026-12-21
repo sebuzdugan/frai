@@ -8,7 +8,7 @@ import { canonicalJson, sha256Hex } from './canonical.js';
 import { keyIdForPrivateKey, rawPublicKey } from './keys.js';
 import { EVIDENCE_FORMAT, LABELS, buildManifest } from './format.js';
 import { requestTimestamp } from './timestamp/request.js';
-import { looksLikeFrai, unsafeChars } from './text.js';
+import { looksLikeFrai, unsafeChars, unsafeTextIn } from './text.js';
 
 export function signDigest(sha256, privatePem) {
   return sign(null, Buffer.from(sha256, 'hex'), createPrivateKey(privatePem)).toString('base64');
@@ -57,6 +57,9 @@ export async function sealEvidence({ results, runs, privatePem, label = LABELS.s
   }
   const keyId = keyIdForPrivateKey(privatePem);
   const manifest = buildManifest({ results, label, issuer, keyId, tool, build, issuedAt, engagement, review, previous });
+  // frai verify refuses a file whose text holds control characters, so it is never signed.
+  const unsafe = unsafeTextIn(manifest);
+  if (unsafe.length) throw new Error(`nothing was signed: text in the file would hold control characters, which frai verify refuses (${unsafe.slice(0, 3).join('; ')}${unsafe.length > 3 ? `; and ${unsafe.length - 3} more` : ''}); use plain text`);
   const env = signManifest(manifest, privatePem, { embedPublicKey: true });
   if (timestamp) env.timestamp = await requestTimestamp(env.sha256);
   const listed = new Set(results.flatMap((r) => r.runs.list.map((l) => l.run_id)));

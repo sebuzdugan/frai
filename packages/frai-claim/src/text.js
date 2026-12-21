@@ -28,7 +28,39 @@ export function unsafeChars(value, { multiline = false } = {}) {
   return [...found];
 }
 
-// Letters from other scripts that look like the Latin letters of "FRAI".
+// Fields that are paragraphs, where a line break is part of the text: the rule as people read it,
+// and in a Claim Check the buyer's questions, the vendor's answers, what was not tested and a
+// reviewer's notes. Everywhere else a line break could fake a new line of output.
+const MULTILINE_PATH = /\.rule\.body\.text$|(^|\.)engagement\.claims\[\d+\]\.(question|answer)$|(^|\.)engagement\.not_tested\[\d+\]$|(^|\.)review\.decisions\[\d+\]\.note$/;
+
+/** Every string in a manifest (keys too) that holds unsafe characters, as "manifest.x.y has \n". */
+export function unsafeTextIn(manifest, path = 'manifest') {
+  const out = [];
+  const walk = (v, p) => {
+    if (typeof v === 'string') {
+      const bad = unsafeChars(v, { multiline: MULTILINE_PATH.test(p) });
+      if (bad.length) out.push(`${p} has ${bad.join(' ')}`);
+    } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${p}[${i}]`));
+    else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        const bad = unsafeChars(k);
+        if (bad.length) out.push(`a key in ${p} has ${bad.join(' ')}`);
+        walk(x, `${p}.${printable(k)}`);
+      }
+    }
+  };
+  walk(manifest, path);
+  return out;
+}
+
+/** Paragraph text from a person: Windows and old Mac line breaks become "\n", tabs a space. */
+export function paragraph(value) {
+  return String(value ?? '').replace(/\r\n?/g, '\n').replace(/\t/g, ' ');
+}
+
+// Letters from other scripts that look like the Latin letters of "FRAI" (and a few they sit with).
+// Not a full confusables table: the label and the key are what make a file FRAI-tested, and this
+// only stops a self-tested file from carrying a name that reads as FRAI.
 const CONFUSABLE = {
   // Cyrillic
   а: 'a', А: 'A', е: 'e', Е: 'E', і: 'i', І: 'I', ӏ: 'i', Ӏ: 'I', о: 'o', О: 'O', р: 'p', Р: 'P', г: 'r', Г: 'r', ѓ: 'r', ф: 'f', Ф: 'F', ғ: 'f', Ғ: 'F', ї: 'i', Ї: 'I', Я: 'R', Д: 'A',

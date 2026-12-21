@@ -14,6 +14,7 @@
 import { canonicalJson, hashObject, sha256Hex } from './canonical.js';
 import { PACKS } from './packs/index.js';
 import { parseStrictJson } from './strict-json.js';
+import { paragraph, unsafeTextIn } from './text.js';
 
 export const ENGAGEMENT_FORMAT = 'frai-engagement/1';
 export const REVIEW_FORMAT = 'frai-review/1';
@@ -70,9 +71,9 @@ export function buildReview({ packs, reviewer, decisions, startedAt, draftShownA
   if (problems.length) throw new Error(`the review is not complete: ${problems.join('; ')}`);
   const out = due.map((r) => {
     const d = byId.get(r.run_id);
-    return { pack: r.pack, run_id: r.run_id, run_sha256: r.run_sha256, outcome: r.outcome, decision: d.decision, note: str(d.note) ? d.note.trim() : '', decided_at: d.decided_at };
+    return { pack: r.pack, run_id: r.run_id, run_sha256: r.run_sha256, outcome: r.outcome, decision: d.decision, note: str(d.note) ? paragraph(d.note).trim() : '', decided_at: d.decided_at };
   });
-  return {
+  const review = {
     format: REVIEW_FORMAT,
     reviewer: { name: reviewer.name.trim(), ...(str(reviewer.role) ? { role: reviewer.role.trim() } : {}) },
     method: REVIEW_METHOD,
@@ -83,6 +84,10 @@ export function buildReview({ packs, reviewer, decisions, startedAt, draftShownA
     disagreed: out.filter((d) => d.decision === 'disagree').length,
     decisions: out,
   };
+  // Names are one line; a note may have line breaks. frai verify refuses any other control character.
+  const unsafe = unsafeTextIn(review, 'review');
+  if (unsafe.length) throw new Error(`the review holds control characters: ${unsafe.join('; ')}`);
+  return review;
 }
 
 /** The engagement section, checked: the buyer's questions word for word, one per tested pack. */
@@ -98,13 +103,16 @@ export function buildEngagement(input) {
     claims: (input.claims ?? []).map((c) => ({
       pack: c.pack,
       question_id: c.question_id,
-      question: c.question,
-      answer: c.answer,
+      // Word for word, with line breaks kept (as "\n") and tabs as spaces.
+      question: typeof c.question === 'string' ? paragraph(c.question) : c.question,
+      answer: typeof c.answer === 'string' ? paragraph(c.answer) : c.answer,
       relevant_to: [...(c.relevant_to ?? [])],
     })),
-    not_tested: [...(input.not_tested ?? [])],
+    not_tested: [...(input.not_tested ?? [])].map((x) => (typeof x === 'string' ? paragraph(x) : x)),
   };
   const problems = engagementShapeProblems(e);
+  // One-line fields (names, IDs, the build) hold no line breaks or other control characters.
+  for (const u of unsafeTextIn(e, 'engagement')) problems.push(u);
   if (problems.length) throw new Error(`the engagement is not complete: ${problems.join('; ')}`);
   return e;
 }
