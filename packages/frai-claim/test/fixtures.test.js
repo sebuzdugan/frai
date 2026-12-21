@@ -88,3 +88,21 @@ describe('golden files', () => {
     expect(validate(doc2)).toBe(false);
   });
 });
+
+describe('golden attack files (adversarial review of commit 52bc29f)', () => {
+  const keySets = {
+    'frai-test-keys-revoked.json': { doc: JSON.parse(read('frai-test-keys-revoked.json')), source: 'revoked' },
+    'frai-test-keys-expired.json': { doc: JSON.parse(read('frai-test-keys-expired.json')), source: 'expired' },
+  };
+  for (const [name, e] of Object.entries(expected.files).filter(([, x]) => x.finding)) {
+    it(`${name} (${e.finding}) ${e.ok ? 'checks out' : `fails only on: ${e.must_fail.join(' | ')}`}`, () => {
+      const [file, , keyFile] = name.split(' ');
+      const bytes = read(file);
+      if (e.file_sha256) expect(verifyEvidence({ bytes, fraiKeys: noKeys }).fileSha256).toBe(e.file_sha256);
+      const v = verifyEvidence({ bytes, fraiKeys: keyFile ? keySets[keyFile] : noKeys });
+      expect(v.ok).toBe(e.ok);
+      if (e.must_fail) expect(failed(v)).toEqual(e.must_fail);
+      if (e.verdicts) expect(Object.fromEntries(v.packs.map((p) => [p.pack, p.verdict]))).toEqual(e.verdicts);
+    });
+  }
+});

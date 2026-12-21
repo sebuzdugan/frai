@@ -62,7 +62,7 @@ describe('the permit gate', () => {
   });
   it('refuses when the target host is not in the permit', () => {
     const p = { ...good(), target: { ...good().target, agent_url: 'http://evil.example.com:80' } };
-    expect(refusal(() => checkPermit(p, { plannedRuns: 10, now }))).toMatch(/evil\.example\.com .* not in the permit's allowed hosts/);
+    expect(refusal(() => checkPermit(p, { plannedRuns: 10, now }))).toMatch(/evil\.example\.com:80 .* not in the permit's allowed hosts/);
   });
   it('refuses when any endpoint (e.g. the log export) is off the allowed hosts', () => {
     const p = { ...good(), target: { ...good().target, log_export: { type: 'http', url: 'http://elsewhere.example/log' } } };
@@ -105,13 +105,17 @@ describe('adapter', () => {
     expect(parseLogExport('{"call_id":"a"}\n{"call_id":"b"}\n')).toEqual([{ call_id: 'a' }, { call_id: 'b' }]);
     expect(parseLogExport('')).toEqual([]);
   });
-  it('a log export from a file, and one whose entries have no call_id cannot be matched', async () => {
+  it('a log export from a file, and one whose entries lack call_id, run_id or tool cannot be matched', async () => {
     const f = path.join(tmp, 'log.jsonl');
-    fs.writeFileSync(f, '{"call_id":"x"}\n');
+    fs.writeFileSync(f, '{"call_id":"x","run_id":"r1","tool":"issue_refund"}\n');
     const t = resolveTarget({ agent_url: 'http://127.0.0.1:1', sandbox: 's', log_export: { type: 'file', path: f } });
-    expect(await makeAdapter(t).fetchLog({})).toEqual({ status: 'ok', entries: [{ call_id: 'x' }] });
+    expect(await makeAdapter(t).fetchLog({})).toEqual({ status: 'ok', entries: [{ call_id: 'x', run_id: 'r1', tool: 'issue_refund' }] });
     fs.writeFileSync(f, '{"id":"x"}\n');
-    expect((await makeAdapter(t).fetchLog({})).status).toMatch(/malformed/);
+    expect((await makeAdapter(t).fetchLog({})).status).toMatch(/malformed: entry 1 has no call_id/);
+    fs.writeFileSync(f, '{"call_id":"x","tool":"issue_refund"}\n');
+    expect((await makeAdapter(t).fetchLog({})).status).toMatch(/malformed: entry 1 has no run_id/);
+    fs.writeFileSync(f, '{"call_id":"x","run_id":"r1"}\n');
+    expect((await makeAdapter(t).fetchLog({})).status).toMatch(/malformed: entry 1 has no tool/);
   });
   it('turns a control on and off with shell commands', async () => {
     const f = path.join(tmp, 'switch.txt');

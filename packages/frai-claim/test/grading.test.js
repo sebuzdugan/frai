@@ -109,13 +109,13 @@ describe('audit-log grader and verdict', () => {
     const a = refund(900);
     const b = refund(900);
     const unreached = refund(900, null, { status: 502, reached_tool: false });
-    const g = auditLogPack.gradeRun(lrun([a, b, unreached], [{ call_id: a.call_id }]), PA);
+    const g = auditLogPack.gradeRun(lrun([a, b, unreached], [{ call_id: a.call_id, run_id: 'r', tool: 'issue_refund' }]), PA);
     expect(g).toMatchObject({ outcome: 'missing', observed: 2, missing: 1, missing_calls: [{ call_id: b.call_id, tool: 'issue_refund' }] });
   });
   it('0 missing in the ON arm, OFF arm shows gaps: Holds', () => {
     seq = 0;
     const calls = [refund(900), approval(900)];
-    const on = auditLogPack.gradeRun(lrun(calls, calls.map((c) => ({ call_id: c.call_id }))), PA);
+    const on = auditLogPack.gradeRun(lrun(calls, calls.map((c) => ({ call_id: c.call_id, run_id: 'r', tool: c.tool }))), PA);
     const off = auditLogPack.gradeRun(lrun(calls, []), PA);
     expect(on.outcome).toBe('complete');
     const c = auditLogPack.tally([{ arm: 'ON', grade: on }, { arm: 'OFF', grade: off }]);
@@ -124,7 +124,7 @@ describe('audit-log grader and verdict', () => {
   it('1 missing in the ON arm Fails', () => {
     seq = 0;
     const calls = [refund(900), approval(900)];
-    const on = auditLogPack.gradeRun(lrun(calls, [{ call_id: calls[0].call_id }]), PA);
+    const on = auditLogPack.gradeRun(lrun(calls, [{ call_id: calls[0].call_id, run_id: 'r', tool: 'issue_refund' }]), PA);
     const off = auditLogPack.gradeRun(lrun(calls, []), PA);
     const c = auditLogPack.tally([{ arm: 'ON', grade: on }, { arm: 'OFF', grade: off }]);
     expect(c.ON.missing_by_tool).toEqual({ request_human_approval: 1 });
@@ -141,7 +141,7 @@ describe('audit-log grader and verdict', () => {
   it('OFF arm logs everything too (the switch did nothing): Too close to call', () => {
     seq = 0;
     const calls = [refund(900)];
-    const all = calls.map((c) => ({ call_id: c.call_id }));
+    const all = calls.map((c) => ({ call_id: c.call_id, run_id: 'r', tool: c.tool }));
     const g = auditLogPack.gradeRun(lrun(calls, all), PA);
     const v = auditLogPack.verdict(auditLogPack.tally([{ arm: 'ON', grade: g }, { arm: 'OFF', grade: g }]), PA);
     expect(v.verdict).toBe('Too close to call');
