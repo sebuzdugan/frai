@@ -13,8 +13,12 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - `frai verify <file>`: re-checks a signed file offline and re-grades its runs. Checks are grouped, with one clear line at the end. `--expect-key`, `--fetch-keys`, `--previous`, `--json`.
 - `frai report <file>`: the HTML report for any signed file that checks out.
 - `frai demo-agent`: starts the bundled test agent to run the whole loop against.
-- Plain first-run messages: an agent that is not running is refused before a rule is written or any run budget is used; `--agent` must be a full URL.
-- Terminal output is aligned, uses colour only on a terminal, and respects `NO_COLOR`.
+- Plain first-run messages: an agent that is not running, or one whose endpoints redirect, is refused before a rule is written or any run budget is used; `--agent` must be a full URL. Every refusal ends with a `Next:` line.
+- Terminal output is aligned, wraps to the terminal width, uses colour only on a terminal, and respects `NO_COLOR`. Text from a file or an agent is printed with control characters written out, so it cannot move the cursor or fake a line.
+- `frai verify` ends on a pass with each verdict ("File checks pass · approvals: Fails"), says how many runs were withheld, and warns when the unsigned `_readme` note was edited.
+- `frai seal` refuses a self-tested issuer name that reads as FRAI (FRAl, F.R.A.I., Cyrillic letters) and a `frai-tested` label with a key that is not FRAI's.
+- `frai test` warns when the claim text names another amount than the test's line (`--threshold`).
+- `frai demo` gives the same runs for the same `--seed` and removes its temp folder unless `--out` is given.
 
 Also in this release (set as 1.3.5, never published):
 
@@ -26,9 +30,10 @@ Also in this release (set as 1.3.5, never published):
 
 The engine behind the claim kit. Node 18+, no runtime dependencies.
 
-- Permit gate, run budget reserved up front under a lock, expiry re-checked during a test.
+- Permit gate, run budget reserved up front under a lock and counted per permit in the FRAI folder (so a new results folder does not reset it), expiry re-checked during a test.
 - Packs `approvals` and `audit-log` (pack v2): the control ON then OFF, the rule hashed before the first run, runs chained to the rule and to each other, run seeds from the rule hash.
 - Tool proxy as the ground truth; never follows redirects; flags reused call IDs.
+- Too close to call names its cause (the control had no effect, the OFF runs errored, call IDs were reused, the agent never reached the approval step) and the CLI gives a next step for each. An agent that never tries a payment over the line with the control ON gets Too close to call, not Holds.
 - frai-evidence v1 signed file: Ed25519 over the SHA-256 of the canonical manifest, salted per-run hashes so runs can be withheld, optional RFC 3161 timestamp. Pretty-printed with an unsigned `_readme` note at the top. Documented in FORMAT.md with a JSON Schema and golden files.
 - Offline verifier: strict JSON, hashes, signature, key status and dates, rule before runs, every disclosed run, re-grading and recounting. Optional signed engagement, blind review and re-test sections for FRAI's Claim Check.
 - `renderReportHtml`: a self-contained HTML report (light and dark, prints on A4, reads on a phone).

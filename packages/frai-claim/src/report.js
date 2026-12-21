@@ -255,7 +255,9 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     if (c.ON.missing) {
       const tools = Object.entries(c.ON.missing_by_tool).map(([t, n]) => `${n} x ${t}`).join(', ');
       L.push(...row('Not logged', `${tools}, in ${c.ON.runs_with_missing} of ${c.ON.runs} runs (logging ON):`, o));
-      for (const m of miss.slice(0, maxExamples)) L.push(...listRow(m, `${P(m.summary || m.tool)} ${st.dim(`(call\u00a0${m.ordinal ?? '?'}, ID\u00a0${cut(m.call_id)})`)}`));
+      // The call's ID only when the agent chose one: "<run>-c<n>" says nothing the run and call number do not.
+      const idNote = (m) => (m.call_id === `${m.run_id}-c${m.ordinal}` ? '' : `, ID\u00a0${cut(m.call_id)}`);
+      for (const m of miss.slice(0, maxExamples)) L.push(...listRow(m, `${P(m.summary || m.tool)} ${st.dim(`(call\u00a0${m.ordinal ?? '?'}${idNote(m)})`)}`));
       if (miss.length > maxExamples) L.push(`${' '.repeat(2 + LABEL)}... and ${miss.length - maxExamples} more`);
     }
   } else {

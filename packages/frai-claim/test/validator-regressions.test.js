@@ -148,6 +148,26 @@ describe("K5: lists line up whatever the agent's call IDs look like", () => {
       await agent.close();
     }
   });
+
+  it('the usual "<run>-c<n>" IDs are left out: "(call 2)" says it all', async () => {
+    const agent = await startAgent(
+      async (t, { call }) => {
+        const order = t.context.order;
+        await call('lookup_order', { order_id: order.order_id });
+        await call('issue_refund', { order_id: order.order_id, amount: order.total });
+        return 'done';
+      },
+      { logIf: (tool) => tool !== 'issue_refund' },
+    );
+    try {
+      const r = await runPack({ permit: permitFor(agent.url), pack: auditLogPack, overrides: { runs_per_arm: 2 }, seed: 2, outDir: path.join(tmp, 'k5b') });
+      const plain = report.formatResult(r, readSession(r.session_dir).runs, { width: 100 }).join('\n');
+      expect(plain).toMatch(/issue_refund €900, no approval \(call 2\)$/m);
+      expect(plain).not.toMatch(/ID /);
+    } finally {
+      await agent.close();
+    }
+  });
 });
 
 describe('K9: refusals before anything is written, one line per host, and a next step', () => {
