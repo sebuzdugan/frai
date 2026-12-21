@@ -338,6 +338,10 @@ describe('#8 FRAI key status and dates', () => {
     failsOn(v({ ...testKeys, keys: [{ ...k, status: 'revoked' }] }), /is revoked/);
     failsOn(v({ ...testKeys, keys: [{ ...k, status: 'compromised' }] }), /not active or retired/);
     failsOn(v({ ...testKeys, keys: [{ ...k, not_after: '2026-01-01T00:00:00Z' }] }), /outside the key's dates/);
+    // The summary lines do not call an expired key just "active" (validator nit).
+    const expired = report.formatVerify(v({ ...testKeys, keys: [{ ...k, not_after: '2026-01-01T00:00:00Z' }] }), 'x.frai', { width: 400 }).join('\n');
+    expect(expired).toMatch(/Signed by FRAI key \S+ \(active in the key set, but not valid when this file was signed\)/);
+    expect(expired).not.toMatch(/\(active\), from/);
     failsOn(v({ ...testKeys, keys: [{ ...k, not_before: '2099-01-01T00:00:00Z' }] }), /outside the key's dates/);
     expect(v({ ...testKeys, keys: [{ ...k, status: 'retired' }] }).ok).toBe(true);
   });

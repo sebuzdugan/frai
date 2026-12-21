@@ -295,6 +295,8 @@ function checkSigner(env, m, manifestHash, ctx) {
       }
     }
     add(problems.length === 0, `FRAI key ${m.key_id} was valid when the file was signed`, problems.length ? problems.join('; ') : `${e.status}; valid ${e.not_before ?? 'any time'} to ${e.not_after ?? 'no end'}; signed ${m.issued_at}`);
+    // The key set's status alone ("active") must not be shown as if the key was good for this file.
+    out.issuer.key_valid = problems.length === 0;
     return;
   }
   if (m.label === LABELS.self) {

@@ -284,6 +284,9 @@ function checkGroup(text, packs) {
 }
 
 /** Lines for a verify result: who signed it, the checks by group, the verdicts, one closing line. */
+/** A FRAI key's state for this file: its status in the key set, unless it was not valid when the file was signed. */
+const keyState = (issuer) => (issuer.key_valid === false ? `${P(issuer.key_status)} in the key set, but not valid when this file was signed` : P(issuer.key_status));
+
 export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
   const st = style;
   const L = [`${st.bold('frai verify')} ${P(name)}`];
@@ -293,7 +296,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
   if (v.issuer?.type === 'self') {
     para(2, `Signed by the developer's own key ${P(v.issuer.key_id)} (self-tested, not a FRAI key). Compare it with the key ID the developer published, or re-run with --expect-key\u00a0${P(v.issuer.key_id)}.`);
   } else if (v.issuer?.type === 'frai') {
-    para(2, `Signed by FRAI key ${P(v.issuer.key_id)} (${P(v.issuer.key_status)}), from ${P(v.issuer.key_source)}.`);
+    para(2, `Signed by FRAI key ${P(v.issuer.key_id)} (${keyState(v.issuer)}), from ${P(v.issuer.key_source)}.`);
   }
   const packNames = (v.packs ?? []).map((p) => p.pack);
   const groups = new Map([['File', []]]);
@@ -320,7 +323,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     para(
       2,
       v.issuer.type === 'frai'
-        ? `Issuer: ${P(v.issuer.name)} (FRAI key ${P(v.issuer.key_id)}, ${P(v.issuer.key_status)})`
+        ? `Issuer: ${P(v.issuer.name)} (FRAI key ${P(v.issuer.key_id)}, ${keyState(v.issuer)})`
         : `Issuer: ${P(v.issuer.name)}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`,
     );
   }
