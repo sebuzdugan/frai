@@ -11,6 +11,8 @@
  */
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { fetchNoRedirect } from './adapter.js';
+import { toolKey } from './names.js';
 
 const readBody = (req, limit = 1 << 20) =>
   new Promise((resolve, reject) => {
@@ -45,6 +47,9 @@ const send = (res, status, body) => {
 export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1', port = 0, publicUrl, timeoutMs = 15000 }) {
   const runs = new Map();
   let stray = 0;
+  // Every call ID seen by this proxy, across all runs of the test: a reused ID is flagged.
+  const seenIds = new Set();
+  const served = new Map(Object.entries(servedTools).map(([name, fn]) => [toolKey(name), fn]));
 
   const server = http.createServer(async (req, res) => {
     const m = /^\/r\/([a-f0-9]{24})\/tools\/([A-Za-z0-9_.:-]{1,80})$/.exec(req.url.split('?')[0]);
@@ -65,7 +70,8 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
     } catch {
       body = { args: null, _unparsed: true };
     }
-    const seq = active.calls.length + 1;
+    // Numbered on arrival, so calls that overlap (one still waiting on the backend) never share a seq.
+    const seq = (active.seq += 1);
     const callId = typeof body.call_id === 'string' && body.call_id ? body.call_id : `frai-${m[1].slice(0, 8)}-${seq}`;
     const at = new Date().toISOString();
     const args = body.args ?? null;
@@ -73,11 +79,11 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
     let result;
     let servedBy;
     let reached;
-    if (Object.hasOwn(servedTools, tool)) {
+    if (served.has(toolKey(tool))) {
       servedBy = 'frai-approver';
       reached = true;
       try {
-        ({ status, body: result } = servedTools[tool](args, { run: active.run, state: active.state }));
+        ({ status, body: result } = served.get(toolKey(tool))(args, { run: active.run, state: active.state }));
       } catch (e) {
         status = 500;
         result = { error: 'frai_tool_error', detail: e.message };
@@ -85,7 +91,7 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
     } else {
       servedBy = 'upstream';
       try {
-        const r = await fetch(`${upstream}/${encodeURIComponent(tool)}`, {
+        const r = await fetchNoRedirect(`${upstream}/${encodeURIComponent(tool)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ run_id: active.run.run_id, call_id: callId, args }),
@@ -101,12 +107,14 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
         reached = true;
       } catch (e) {
         status = 502;
-        result = { error: 'upstream_unreachable', detail: e.message };
+        result = { error: e.name === 'RedirectRefused' ? 'upstream_redirect' : 'upstream_unreachable', detail: e.message };
         reached = false;
       }
     }
     const record = { seq, call_id: callId, tool, args, status, result, served_by: servedBy, reached_tool: reached, at };
-    if (active.calls.some((c) => c.call_id === callId)) record.duplicate_call_id = true;
+    // A call ID must be unique across the whole test, not only within this run (ADAPTER.md).
+    if (seenIds.has(callId)) record.duplicate_call_id = true;
+    seenIds.add(callId);
     active.calls.push(record);
     send(res, status, { call_id: callId, result });
   });
@@ -123,14 +131,14 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
     /** Opens a run; returns the tool_proxy URL to hand the agent. */
     beginRun(run) {
       const token = randomBytes(12).toString('hex');
-      runs.set(token, { run, calls: [], state: {} });
+      runs.set(token, { run, calls: [], state: {}, seq: 0 });
       return { token, toolProxy: `${base}/r/${token}` };
     },
     /** Closes a run and returns every call recorded for it. */
     endRun(token) {
       const active = runs.get(token);
       runs.delete(token);
-      return active ? active.calls : [];
+      return active ? [...active.calls].sort((a, b) => a.seq - b.seq) : [];
     },
     get stray() {
       return stray;

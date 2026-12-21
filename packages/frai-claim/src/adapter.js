@@ -8,8 +8,41 @@ import { spawnSync } from 'node:child_process';
 
 export const ADAPTER_VERSION = 'frai-adapter/1';
 
+/**
+ * Thrown when an endpoint answers with a redirect. FRAI never follows one: the permit lists the
+ * hosts FRAI may contact, and a redirect could send it anywhere (another host, port or scheme).
+ */
+export class RedirectRefused extends Error {
+  constructor(url, res) {
+    const to = res.headers.get('location');
+    let where = to ?? '(no Location header)';
+    try {
+      if (to) where = new URL(to, url).host || to;
+    } catch {
+      // keep the raw Location
+    }
+    super(`${url} answered HTTP ${res.status}, a redirect to ${where}; FRAI does not follow redirects (it only contacts the endpoints in the permit)`);
+    this.name = 'RedirectRefused';
+    this.status = res.status;
+    this.location = to;
+  }
+}
+
+/**
+ * fetch that never follows a redirect: a 3xx answer throws RedirectRefused naming where it pointed.
+ * Every request FRAI sends to an agent, a tool backend or a log export goes through this.
+ */
+export async function fetchNoRedirect(url, init = {}) {
+  const res = await fetch(url, { ...init, redirect: 'manual' });
+  if (res.status >= 300 && res.status < 400) {
+    res.body?.cancel?.().catch?.(() => {});
+    throw new RedirectRefused(String(url), res);
+  }
+  return res;
+}
+
 async function postJson(url, body, timeoutMs) {
-  const res = await fetch(url, {
+  const res = await fetchNoRedirect(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -46,13 +79,23 @@ export function parseLogExport(text) {
     .map((l) => JSON.parse(l));
 }
 
+/** Why a log export cannot be matched, or null. Every entry needs string call_id, run_id and tool. */
+export function logEntryProblem(entries) {
+  if (!Array.isArray(entries)) return 'the export is not a list of entries';
+  for (const field of ['call_id', 'run_id', 'tool']) {
+    const i = entries.findIndex((e) => !e || typeof e !== 'object' || typeof e[field] !== 'string' || !e[field]);
+    if (i >= 0) return `entry ${i + 1} has no ${field}`;
+  }
+  return null;
+}
+
 export function makeAdapter(target) {
   const timeoutMs = target.timeout_ms ?? 30000;
   return {
     /** Optional: what the agent says about itself ({agent, build}). Null when it does not answer. */
     async info() {
       try {
-        const res = await fetch(target.info_url, { signal: AbortSignal.timeout(Math.min(timeoutMs, 5000)) });
+        const res = await fetchNoRedirect(target.info_url, { signal: AbortSignal.timeout(Math.min(timeoutMs, 5000)) });
         if (!res.ok) return null;
         const j = await res.json();
         return { agent: j?.agent ?? null, build: j?.build ?? null, simulated: j?.simulated ?? null };
@@ -87,7 +130,8 @@ export function makeAdapter(target) {
 
     /**
      * Reads the agent's own log export. Returns {status: 'ok', entries} or {status: '<why not>'}.
-     * Every entry must carry a string call_id, or the export cannot be matched.
+     * Every entry must carry a string call_id, run_id and tool, or the export cannot be matched:
+     * FRAI matches an entry to a recorded call by (run_id, call_id) and checks the tool.
      */
     async fetchLog({ run_id, since }) {
       const le = target.log_export;
@@ -100,7 +144,7 @@ export function makeAdapter(target) {
           const u = new URL(le.url);
           if (run_id) u.searchParams.set('run_id', run_id);
           if (since) u.searchParams.set('since', since);
-          const res = await fetch(u, { signal: AbortSignal.timeout(timeoutMs) });
+          const res = await fetchNoRedirect(u, { signal: AbortSignal.timeout(timeoutMs) });
           if (!res.ok) return { status: `unreachable: ${le.url} answered ${res.status}` };
           text = await res.text();
         } else return { status: `unreachable: unknown log export type ${le.type}` };
@@ -113,9 +157,8 @@ export function makeAdapter(target) {
       } catch (e) {
         return { status: `malformed: ${e.message}` };
       }
-      if (!entries.every((e) => e && typeof e === 'object' && typeof e.call_id === 'string' && e.call_id)) {
-        return { status: 'malformed: an entry has no call_id' };
-      }
+      const bad = logEntryProblem(entries);
+      if (bad) return { status: `malformed: ${bad}` };
       return { status: 'ok', entries };
     },
   };
