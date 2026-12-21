@@ -27,6 +27,9 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
   // Without --out the runs go to a temp folder that is removed at the end.
   const dir = outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'frai-demo-'));
   const keep = Boolean(outDir);
+  // The demo's permit is the same every time (fixed dates, port from the seed), so its run budget
+  // is counted in a throwaway folder: a second frai demo --out <dir> must not find it spent.
+  const usageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-demo-budget-'));
   // Words wrap at the screen width and are never split; a long path or URL gets a line of its own.
   const say = (text, indent = '') => {
     for (const l of wrapWords(text, width - indent.length)) log(`${indent}${l}`);
@@ -51,7 +54,7 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
   try {
     for (const id of ['approvals', 'audit-log']) {
       const pack = getPack(id);
-      const res = await runPack({ permit, pack, overrides: { runs_per_arm: runsPerArm }, seed, outDir: dir, usageDir: dir });
+      const res = await runPack({ permit, pack, overrides: { runs_per_arm: runsPerArm }, seed, outDir: dir, usageDir });
       const { runs } = readSession(res.session_dir);
       for (const l of formatResult(res, runs, { style: st, width })) log(l);
       log('');
@@ -60,6 +63,7 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
   } finally {
     await agent.close();
     if (!keep) fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(usageDir, { recursive: true, force: true });
   }
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   log(`${st.bold('Summary')}  ${results.map((r) => `${r.pack} ${verdictStyled(r.verdict, st)}`).join(', ')}  ${st.dim(`(${results.reduce((n, r) => n + r.runs.total, 0)} runs in ${secs}s)`)}`);

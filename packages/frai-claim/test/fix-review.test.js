@@ -55,3 +55,14 @@ describe('#3 seal never signs what verify refuses', () => {
     expect(err.reasons.join('\n')).toMatch(/statement holds control characters \(\\n\)/);
   });
 });
+
+describe('#4 frai demo --out <dir> runs again', () => {
+  it('a second demo into the same folder is not refused for budget', async () => {
+    const out = path.join(tmp, 'demo-out');
+    const quiet = () => {};
+    const a = await runDemo({ runsPerArm: 2, seed: 7, outDir: out, log: quiet });
+    const b = await runDemo({ runsPerArm: 2, seed: 7, outDir: out, log: quiet });
+    expect(a.results.map((r) => r.rule.sha256)).toEqual(b.results.map((r) => r.rule.sha256));
+    expect(fs.existsSync(path.join(out, 'usage.json'))).toBe(false);
+  }, 60000);
+});
