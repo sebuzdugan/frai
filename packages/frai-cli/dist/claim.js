@@ -11,10 +11,10 @@ const Claim = ClaimModule;
 const require = createRequire(import.meta.url);
 /** Colour only on a terminal, never with NO_COLOR or in a pipe (frai-claim report.colorWanted). */
 const style = () => Claim.report.makeStyle(Claim.report.colorWanted(process.stdout));
-const LABEL = 13;
 /** Lines wrap to the terminal, at most 100 wide (and 100 when it is not a terminal). */
 const termWidth = () => Math.max(50, Math.min(process.stdout.columns || 100, 100));
-const row = (st, label, text) => `  ${st.dim(label.padEnd(LABEL))}${text}`;
+/** A label column, then the text wrapped to the terminal with a hanging indent (paths keep a line of their own). */
+const row = (st, label, text) => Claim.report.row(label, text, { st, width: termWidth() }).join('\n');
 const relative = (p) => {
     const r = path.relative(process.cwd(), path.resolve(p));
     return r && !r.startsWith('..') ? r : p;

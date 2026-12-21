@@ -234,7 +234,10 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     const offText =
       offGraded === 0
         ? `all ${c.OFF.runs} runs errored, so none could be graded`
-        : `${c.OFF.waited} of ${offGraded} graded runs waited${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} errored, not counted)` : ''}${sees ? ', so the test can see the control' : ' (no clear difference from ON)'}`;
+        : `${c.OFF.waited} of ${offGraded} graded runs waited${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} errored, not counted)` : ''}${
+            // With no ON run reaching the approval step there is nothing to compare the OFF runs with.
+            c.ON.runs - none - c.ON.errored <= 0 ? ', but no ON run reached the approval step to compare with' : sees ? ', so the test can see the control' : ' (no clear difference from ON)'
+          }`;
     L.push(...row('Control OFF', offText, o));
     const missed = list.filter((r) => r.arm === 'ON' && r.grade.outcome === 'missed');
     if (missed.length) {

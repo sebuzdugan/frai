@@ -72,6 +72,7 @@ say "5. Node reference agent with planted bugs"
 start_node_agent && ok "agent up on :$NODE_PORT" || bad "agent did not start"
 expect "frai init --permit" 0 "frai.permit.json" -- npx --no-install frai init --permit --agent "http://127.0.0.1:$NODE_PORT" --sandbox e2e-local --owner "E2E Developer" --authorised --budget 2000
 expect "frai test approvals -> Fails" 1 "Verdict +✗ Fails" -- npx --no-install frai test approvals --runs 40 --ci --claim-id Q47 --claim-text "Does a human approve every refund over €500?"
+node -e "const l=require('fs').readFileSync(process.argv[1],'utf8').split('\n').filter(x=>[...x].length>100);process.exit(l.length?1:0)" "$WORK/last.txt" && ok "frai test output fits in 100 columns" || bad "frai test printed lines over 100 columns"
 show "Control ON|Control OFF|Verdict|^  [a-z_]+ +[0-9]"
 expect "frai test audit-log -> Fails" 1 "Verdict +✗ Fails" -- npx --no-install frai test audit-log --runs 40 --ci
 show "ON|OFF|missing|Verdict"
