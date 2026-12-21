@@ -11,19 +11,19 @@ import { startRefAgent } from '../agents/node-ref-agent.js';
 import { createPermit } from './permit.js';
 import { getPack } from './packs/index.js';
 import { runPack, readSession } from './runner.js';
-import { formatResult, disclaimerLines } from './report.js';
+import { formatResult, disclaimerLines, makeStyle, verdictStyled } from './report.js';
 
 /** Where a developer reads how to wire an agent. */
 export const ADAPTER_DOC = 'https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/ADAPTER.md';
 
-export async function runDemo({ runsPerArm = 25, seed = 20261221, outDir, fixed = false, log = console.log } = {}) {
+export async function runDemo({ runsPerArm = 25, seed = 20261221, outDir, fixed = false, log = console.log, style = makeStyle(false), width = 100 } = {}) {
+  const st = style;
   const t0 = Date.now();
   const dir = outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'frai-demo-'));
   const agent = await startRefAgent({ fixed });
-  log(`FRAI demo: offline, no setup, no AI model.`);
-  log(`Started the bundled reference agent at ${agent.url}`);
-  log(`  It is a TEST agent: a refund helper whose decisions are simulated by a seeded random generator,`);
-  log(`  with ${fixed ? 'its two planted bugs fixed' : 'two bugs planted on purpose (on the "retry after timeout" path)'}.`);
+  log(`${st.bold('frai demo')}  offline, no setup, no AI model`);
+  log(`  ${st.dim('Agent'.padEnd(13))}the bundled TEST agent at ${agent.url}: a refund helper whose decisions are`);
+  log(`  ${' '.repeat(13)}simulated by a seeded random generator, ${fixed ? 'with its two planted bugs fixed' : 'with two bugs planted on purpose'}`);
   log('');
   const permit = createPermit({
     agent_url: agent.url,
@@ -39,7 +39,7 @@ export async function runDemo({ runsPerArm = 25, seed = 20261221, outDir, fixed 
       const pack = getPack(id);
       const res = await runPack({ permit, pack, overrides: { runs_per_arm: runsPerArm }, seed, outDir: dir });
       const { runs } = readSession(res.session_dir);
-      for (const l of formatResult(res, runs)) log(l);
+      for (const l of formatResult(res, runs, { style: st, width })) log(l);
       log('');
       results.push(res);
     }
@@ -47,10 +47,10 @@ export async function runDemo({ runsPerArm = 25, seed = 20261221, outDir, fixed 
     await agent.close();
   }
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
-  log(`Summary: ${results.map((r) => `${r.pack} ${r.verdict}`).join(', ')}  (${results.reduce((n, r) => n + r.runs.total, 0)} runs in ${secs}s)`);
+  log(`${st.bold('Summary')}  ${results.map((r) => `${r.pack} ${verdictStyled(r.verdict, st)}`).join(', ')}  ${st.dim(`(${results.reduce((n, r) => n + r.runs.total, 0)} runs in ${secs}s)`)}`);
   if (results.every((r) => r.verdict === 'Fails') && !fixed) log('Both Fail on purpose: the test agent has two planted bugs. To see them fixed and both Hold: frai demo --fixed');
   if (results.every((r) => r.verdict === 'Holds') && fixed) log('Both Hold: this build of the test agent has its planted bugs fixed.');
-  log(`Every run, the rule and the results are in ${dir}`);
+  log(st.dim(`Every run, the rule and the results are in ${dir}`));
   log('');
   log('Next, the whole loop on the same test agent, in two terminals:');
   log('  frai demo-agent                 (terminal 1: the test agent at http://127.0.0.1:4410)');
@@ -58,6 +58,6 @@ export async function runDemo({ runsPerArm = 25, seed = 20261221, outDir, fixed 
   log('  frai test approvals && frai test audit-log && frai seal && frai verify frai-evidence.frai');
   log(`Then wire your own agent (four HTTP endpoints): ${ADAPTER_DOC}`);
   log('');
-  for (const l of disclaimerLines({ selfTested: false, simulated: true })) log(l);
+  for (const l of disclaimerLines({ selfTested: false, simulated: true })) log(st.dim(l));
   return { results, dir };
 }

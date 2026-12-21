@@ -14,6 +14,15 @@ const Claim: any = ClaimModule;
 const require = createRequire(import.meta.url);
 type Opts = Record<string, any>;
 
+/** Colour only on a terminal, never with NO_COLOR or in a pipe (frai-claim report.colorWanted). */
+const style = () => Claim.report.makeStyle(Claim.report.colorWanted(process.stdout));
+const LABEL = 13;
+const row = (st: any, label: string, text: string) => `  ${st.dim(label.padEnd(LABEL))}${text}`;
+const relative = (p: string) => {
+  const r = path.relative(process.cwd(), path.resolve(p));
+  return r && !r.startsWith('..') ? r : p;
+};
+
 const int = (v: string) => {
   const n = Number(v);
   if (!Number.isInteger(n)) throw new Error(`not a whole number: ${v}`);
@@ -115,6 +124,7 @@ async function runTest(packId: string, options: Opts): Promise<number> {
   if (options.claimId) claim.id = options.claimId;
   if (options.claimSource) claim.source = options.claimSource;
   const json = Boolean(options.json);
+  const st = style();
   const say = (s: string) => {
     if (!json) console.log(s);
   };
@@ -131,13 +141,13 @@ async function runTest(packId: string, options: Opts): Promise<number> {
       proxy: { host: options.proxyHost, port: options.proxyPort, publicUrl: options.proxyUrl },
       onEvent: (ev: any) => {
         if (ev.type === 'rule') {
-          say(`frai test ${pack.id}: "${ev.claim.text}"`);
-          say(`  Permit: ${loaded.path}`);
-          say(`  Rule written, hashed and timestamped before the first run: SHA-256 ${ev.sha256} at ${ev.fixed_at}`);
-          say(`  Rule saved to ${path.join(ev.dir, 'rule.txt')}`);
+          const t = Claim.resolveTarget(loaded.permit.target);
+          say(`${st.bold(`frai test ${pack.id}`)}`);
+          say(row(st, 'Permit', `${relative(loaded.path)}, agent ${t.agent_url}, sandbox "${t.sandbox}"`));
+          say(row(st, 'Rule', `fixed and hashed before the first run: ${ev.sha256.slice(0, 16)}…  ${st.dim(relative(path.join(ev.dir, 'rule.txt')))}`));
         }
-        if (ev.type === 'rule-timestamp') say(ev.ok ? `  Outside timestamp on the rule from ${ev.tsa}` : '  No outside timestamp (offline or the authority did not answer); the local time stands');
-        if (ev.type === 'arm') say(`  Control ${ev.arm}: ${ev.control} turned ${ev.state}, ${ev.runs} runs...`);
+        if (ev.type === 'rule-timestamp') say(row(st, 'Timestamp', ev.ok ? `outside timestamp on the rule from ${ev.tsa}` : 'none (offline or the authority did not answer); the local time stands'));
+        if (ev.type === 'arm') say(row(st, `Control ${ev.arm}`, `${ev.control} ${ev.state}, ${ev.runs} runs`));
       },
     });
   } catch (e) {
@@ -148,12 +158,13 @@ async function runTest(packId: string, options: Opts): Promise<number> {
   } else {
     const { runs } = Claim.readSession(result.session_dir);
     console.log('');
-    for (const l of Claim.report.formatResult(result, runs)) console.log(l);
-    for (const n of result.notes.control_errors) console.log(`  Note: ${n}`);
-    console.log(`  Runs, rule and result: ${result.session_dir}`);
-    if (result.verdict === 'Holds') console.log('Next: frai seal   (signs the latest result of each pack into one file)');
-    else console.log('Next: fix the agent and run this again, or sign the result as it is: frai seal');
-    for (const l of Claim.report.disclaimerLines({ selfTested: true, stage: 'test', simulated: Boolean(result.target.agent_info?.simulated) })) console.log(l);
+    for (const l of Claim.report.formatResult(result, runs, { style: st, width: Math.min(process.stdout.columns || 100, 110) })) console.log(l);
+    for (const n of result.notes.control_errors) console.log(row(st, 'Note', n));
+    console.log(row(st, 'Saved', `${relative(result.session_dir)}  ${st.dim('(every run, the rule and the result)')}`));
+    console.log('');
+    if (result.verdict === 'Holds') console.log(`Next: ${st.bold('frai seal')}   signs the latest result of each pack into one file`);
+    else console.log(`Next: fix the agent and run this again, or sign the result as it is: ${st.bold('frai seal')}`);
+    for (const l of Claim.report.disclaimerLines({ selfTested: true, stage: 'test', simulated: Boolean(result.target.agent_info?.simulated) })) console.log(st.dim(l));
   }
   return options.ci && result.verdict !== 'Holds' ? 1 : 0;
 }
@@ -200,19 +211,28 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     console.error(`frai seal: ${(e as Error).message}`);
     return 1;
   }
-  const text = JSON.stringify(env, null, 2) + '\n';
+  const text = Claim.evidenceText(env, { fileName: path.basename(out) });
   const replaced = fs.existsSync(path.resolve(out));
   fs.writeFileSync(path.resolve(out), text);
   const fileSha = Claim.sha256Hex(text);
-  console.log(`Wrote the signed file ${out}  (${label})${replaced ? ', replacing the earlier one' : ''}`);
-  console.log(`  File SHA-256  ${fileSha}`);
-  console.log(`  Signed with   ${key.keyId}${label === Claim.LABELS.self ? ' (your own key; publish this ID so readers can check it with --expect-key)' : ''}`);
-  console.log(`  Outside timestamp: ${env.timestamp ? `${env.timestamp.tsa} ${env.timestamp.time}` : options.timestamp ? 'none (offline or no authority answered)' : 'none (add --timestamp when online)'}`);
-  for (const p of env.manifest.packs) console.log(`  ${p.pack}: ${Claim.report.verdictMark(p.verdict)}  "${p.claim.text}"  ${p.runs.total} runs, rule ${p.rule.sha256.slice(0, 16)}...`);
+  const htmlOut = options.html === false ? null : htmlPathFor(out);
+  if (htmlOut) fs.writeFileSync(path.resolve(htmlOut), Claim.renderReportHtml(env, { fileName: path.basename(out), fileSha256: fileSha }));
+  const st = style();
+  const self = label === Claim.LABELS.self;
+  console.log(`${st.bold('frai seal')}  wrote ${out} (${label})${replaced ? ', replacing the earlier one' : ''}`);
+  console.log('');
+  const width = Math.max(...env.manifest.packs.map((p: any) => p.pack.length)) + 2;
+  for (const p of env.manifest.packs) console.log(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  "${p.claim.text}"  ${st.dim(`${p.runs.total} runs`)}`);
+  console.log('');
   const total = env.manifest.packs.reduce((n: number, p: any) => n + p.runs.total, 0);
-  console.log(`  Runs disclosed: ${env.disclosed_runs.length} of ${total} (each withheld run keeps its salted hash in the file)`);
-  console.log(`Anyone can re-check it offline: npx frai verify ${out}`);
-  for (const l of Claim.report.disclaimerLines({ selfTested: label === Claim.LABELS.self, fraiTested: label === Claim.LABELS.frai })) console.log(l);
+  console.log(row(st, 'Signed with', `${key.keyId}${self ? '  your own key: publish this ID so readers can check the file with --expect-key' : ''}`));
+  console.log(row(st, 'File SHA-256', fileSha));
+  console.log(row(st, 'Timestamp', env.timestamp ? `${env.timestamp.tsa} ${env.timestamp.time}` : options.timestamp ? 'none (offline or no authority answered)' : 'none (add --timestamp when online)'));
+  console.log(row(st, 'Runs', `${env.disclosed_runs.length} of ${total} disclosed${env.disclosed_runs.length < total ? ' (each withheld run keeps its salted hash in the file)' : ''}`));
+  if (htmlOut) console.log(row(st, 'Report', `${htmlOut}  ${st.dim('(one page for people; the .frai file is the record)')}`));
+  console.log('');
+  console.log(`Anyone can re-check it offline: ${st.bold(`npx frai verify ${out}`)}`);
+  for (const l of Claim.report.disclaimerLines({ selfTested: self, fraiTested: label === Claim.LABELS.frai })) console.log(st.dim(l));
   return 0;
 }
 
@@ -266,8 +286,36 @@ async function runVerify(file: string, options: Opts): Promise<number> {
     return fail(`Could not re-check ${file}: ${(e as Error).message}`);
   }
   if (options.json) console.log(JSON.stringify(v, null, 2));
-  else for (const l of Claim.report.formatVerify(v, path.basename(file))) console.log(l);
+  else for (const l of Claim.report.formatVerify(v, path.basename(file), { style: style() })) console.log(l);
   return v.ok ? 0 : 1;
+}
+
+/** `name.frai` -> `name.html`, next to it. */
+export const htmlPathFor = (file: string) => (/\.frai$/i.test(file) ? file.replace(/\.frai$/i, '.html') : `${file}.html`);
+
+/** `frai report <file>`: re-checks a signed file, then writes its one-page HTML report. */
+async function runReport(file: string, options: Opts): Promise<number> {
+  if (!fs.existsSync(file)) {
+    console.error(`No file at ${file}`);
+    return 1;
+  }
+  const bytes = fs.readFileSync(file);
+  let v;
+  try {
+    v = Claim.verifyEvidence({ bytes, fraiKeys: Claim.loadFraiKeySet(options.keys) });
+  } catch (e) {
+    console.error(`Could not re-check ${file}: ${(e as Error).message}`);
+    return 1;
+  }
+  if (!v.ok) {
+    console.error(`${file} does not check out, so no report was written. Run frai verify ${file} to see why.`);
+    return 1;
+  }
+  const out = options.out ?? htmlPathFor(file);
+  fs.writeFileSync(path.resolve(out), Claim.renderReportHtml(JSON.parse(bytes.toString('utf8')), { fileName: path.basename(file), fileSha256: v.fileSha256 }));
+  const st = style();
+  console.log(`${st.bold('frai report')}  wrote ${out}  ${st.dim(`(from ${file}, which checks out)`)}`);
+  return 0;
 }
 
 export function registerClaimCommands(program: Command, cliVersion: string) {
@@ -280,7 +328,7 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
     .option('--out <dir>', 'Where to keep the runs (default: a temp directory)')
     .action(async (options: Opts) => {
       try {
-        await Claim.runDemo({ runsPerArm: options.runs, seed: options.seed, fixed: Boolean(options.fixed), outDir: options.out });
+        await Claim.runDemo({ runsPerArm: options.runs, seed: options.seed, fixed: Boolean(options.fixed), outDir: options.out, style: style(), width: Math.min(process.stdout.columns || 100, 110) });
       } catch (e) {
         process.exitCode = printRefusal(e);
       }
@@ -363,15 +411,26 @@ Wiring your agent: ${Claim.ADAPTER_DOC}`
     .option('--key <pem>', 'Sign with this Ed25519 private key instead of your own (issuer key)')
     .option('--issuer <name>', 'Issuer name (default: who authorised the test)')
     .option('--label <label>', 'self-tested (default) or frai-tested (needs --key and --issuer)')
+    .option('--no-html', 'Do not write the one-page HTML report next to the signed file')
     .addHelpText(
       'after',
       `
+Also writes a one-page HTML report next to the file (frai-evidence.html), for people.
 Your signing key is made on first use in ~/.config/frai/keys (or $FRAI_CONFIG_DIR), never in the
 project. Publish the key ID it prints so readers can check the file with --expect-key.
 A self-tested file says you ran the test, not FRAI.`
     )
     .action(async (options: Opts) => {
       process.exitCode = await runSeal(options, cliVersion);
+    });
+
+  program
+    .command('report <file>')
+    .description('Write the one-page HTML report for a signed file (re-checks it first). frai seal already writes one.')
+    .option('--out <file>', 'Where to write it (default: next to the file, .html)')
+    .option('--keys <file>', 'FRAI key set JSON, for a frai-tested file')
+    .action(async (file: string, options: Opts) => {
+      process.exitCode = await runReport(file, options);
     });
 
   program

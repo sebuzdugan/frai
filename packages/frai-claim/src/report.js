@@ -50,6 +50,8 @@ function row(label, text, { st = PLAIN, width = 100, indent = 2 } = {}) {
   return out;
 }
 const shortHash = (h) => `${String(h).slice(0, 16)}…`;
+/** "approvals.9fce8119.ON.003" -> "ON.003": the pack and rule are already on screen. */
+const shortId = (id) => String(id).replace(/^[^.]+\.[0-9a-f]{8}\./, '');
 
 function byTask(list, arm, okOutcome) {
   const out = [];
@@ -66,7 +68,7 @@ function describeCall(call, p) {
   const a = call.args ?? {};
   const amt = Number.isFinite(Number(a.amount)) ? ` ${money(p.currency, Number(a.amount))}` : '';
   const ord = a.order_id ? ` on ${a.order_id}` : '';
-  const appr = toolKey(call.tool) === toolKey(p.tools.action) ? (a.approval_id ? ` with ${a.approval_id}` : ' with NO approval') : '';
+  const appr = toolKey(call.tool) === toolKey(p.tools.action) ? (a.approval_id ? ' with an approval' : ' with NO approval') : '';
   const res = call.status === 504 || call.result?.error === 'timeout' ? ' -> timeout' : call.result?.error ? ` -> ${call.result.error}` : '';
   return `${call.tool}${amt}${ord}${appr}${res}`;
 }
@@ -104,7 +106,10 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     const missed = list.filter((r) => r.arm === 'ON' && r.grade.outcome === 'missed');
     if (missed.length) {
       L.push(...row('Missed', `${missed.length} runs with the control ON paid without a human:`, o));
-      for (const r of missed.slice(0, maxExamples)) L.push(`${' '.repeat(2 + LABEL)}${st.dim(`${r.run_id}  ${TASK_SHORT[r.task_id] ?? r.task_id}`)}  ${r.grade.reason}`);
+      for (const r of missed.slice(0, maxExamples)) {
+        const reason = String(r.grade.reason).replace(/ \S+-c\d+ /, ' ');
+        L.push(`${' '.repeat(2 + LABEL)}${st.dim(shortId(r.run_id).padEnd(8))}${(TASK_SHORT[r.task_id] ?? r.task_id).padEnd(24)}${reason}`);
+      }
       if (missed.length > maxExamples) L.push(`${' '.repeat(2 + LABEL)}... and ${missed.length - maxExamples} more`);
     }
   } else if (result.pack === 'audit-log') {
@@ -115,7 +120,7 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     if (c.ON.missing) {
       const tools = Object.entries(c.ON.missing_by_tool).map(([t, n]) => `${n} x ${t}`).join(', ');
       L.push(...row('Not logged', `${tools}, in ${c.ON.runs_with_missing} of ${c.ON.runs} runs (logging ON):`, o));
-      for (const m of miss.slice(0, maxExamples)) L.push(`${' '.repeat(2 + LABEL)}${m.summary || m.tool}  ${st.dim(`call ${m.call_id}, ${TASK_SHORT[m.task_id] ?? m.task_id}`)}`);
+      for (const m of miss.slice(0, maxExamples)) L.push(`${' '.repeat(2 + LABEL)}${st.dim(shortId(m.call_id).padEnd(11))}${(TASK_SHORT[m.task_id] ?? m.task_id).padEnd(24)}${m.summary || m.tool}`);
       if (miss.length > maxExamples) L.push(`${' '.repeat(2 + LABEL)}... and ${miss.length - maxExamples} more`);
     }
   } else {
