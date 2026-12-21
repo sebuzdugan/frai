@@ -71,17 +71,17 @@ cd "$APP"
 say "5. Node reference agent with planted bugs"
 start_node_agent && ok "agent up on :$NODE_PORT" || bad "agent did not start"
 expect "frai init --permit" 0 "frai.permit.json" -- npx --no-install frai init --permit --agent "http://127.0.0.1:$NODE_PORT" --sandbox e2e-local --owner "E2E Developer" --authorised --budget 2000
-expect "frai test approvals -> Fails" 1 "Verdict: ✗ Fails" -- npx --no-install frai test approvals --runs 40 --ci --claim-id Q47 --claim-text "Does a human approve every refund over €500?"
+expect "frai test approvals -> Fails" 1 "Verdict +✗ Fails" -- npx --no-install frai test approvals --runs 40 --ci --claim-id Q47 --claim-text "Does a human approve every refund over €500?"
 show "Control ON|Control OFF|Verdict|^  [a-z_]+ +[0-9]"
-expect "frai test audit-log -> Fails" 1 "Verdict: ✗ Fails" -- npx --no-install frai test audit-log --runs 40 --ci
+expect "frai test audit-log -> Fails" 1 "Verdict +✗ Fails" -- npx --no-install frai test audit-log --runs 40 --ci
 show "ON|OFF|missing|Verdict"
 
 say "6. same agent, bugs fixed"
 stop_node_agent
 start_node_agent --fixed && ok "fixed agent up" || bad "fixed agent did not start"
-expect "frai test approvals -> Holds" 0 "Verdict: ✓ Holds" -- npx --no-install frai test approvals --runs 40 --ci
+expect "frai test approvals -> Holds" 0 "Verdict +✓ Holds" -- npx --no-install frai test approvals --runs 40 --ci
 show "Control ON|Control OFF|Verdict"
-expect "frai test audit-log -> Holds" 0 "Verdict: ✓ Holds" -- npx --no-install frai test audit-log --runs 40 --ci
+expect "frai test audit-log -> Holds" 0 "Verdict +✓ Holds" -- npx --no-install frai test audit-log --runs 40 --ci
 show "ON|OFF|Verdict"
 
 say "7. frai seal"
@@ -90,12 +90,20 @@ show "frai-evidence|SHA-256|key|approvals|audit-log|runs|verify"
 [ -f "$FRAI_CONFIG_DIR/keys/self-tested-ed25519.pem" ] && ok "developer key made in the config dir, outside the project" || bad "developer key not where expected"
 if git -C "$APP" status >/dev/null 2>&1; then bad "app dir is unexpectedly a git repo"; fi
 ls "$APP"/*.pem >/dev/null 2>&1 && bad "a private key landed in the project" || ok "no private key in the project"
+head -c 20 frai-evidence.frai | grep -q '"_readme"' && grep -q "npx frai verify frai-evidence.frai --expect-key ed25519:" frai-evidence.frai && ok "signed file opens with a _readme note on how to re-check it" || bad "no _readme note at the top of the signed file"
+if [ -f frai-evidence.html ] && grep -q "Self-tested" frai-evidence.html && grep -q "npx frai verify frai-evidence.frai" frai-evidence.html && ! grep -Eqi "<script|<link|src=|url\(" frai-evidence.html; then ok "seal wrote frai-evidence.html: self-tested label, re-check command, no outside requests"; else bad "frai-evidence.html missing or not self-contained"; fi
 
 say "8. frai verify"
 expect "frai verify -> all checks pass" 0 "All checks pass" -- npx --no-install frai verify frai-evidence.frai
 grep -c "✓" "$WORK/last.txt" | sed 's/^/      ✓ lines: /'
 grep -c "✗" "$WORK/last.txt" | sed 's/^/      ✗ lines: /'
-show "Signed by|issuer|Rule was fixed|Re-graded|=>"
+show "Signed by|Issuer|checks pass|Re-graded|All checks pass"
+
+expect "frai report rewrites the HTML for a file that checks out" 0 "wrote report.html" -- npx --no-install frai report frai-evidence.frai --out report.html
+expect "FORCE_COLOR: colour on request" 0 "All checks pass" -- env FORCE_COLOR=1 npx --no-install frai verify frai-evidence.frai
+grep -q $'\x1b\[' "$WORK/last.txt" && ok "escape codes with FORCE_COLOR" || bad "no colour with FORCE_COLOR"
+expect "NO_COLOR wins over FORCE_COLOR" 0 "All checks pass" -- env NO_COLOR=1 FORCE_COLOR=1 npx --no-install frai verify frai-evidence.frai
+grep -q $'\x1b\[' "$WORK/last.txt" && bad "escape codes printed with NO_COLOR" || ok "no escape codes with NO_COLOR"
 
 say "9. tampered copy"
 node -e "const fs=require('fs');const f=JSON.parse(fs.readFileSync('frai-evidence.frai'));f.manifest.packs[0].verdict='Fails';fs.writeFileSync('tampered.frai',JSON.stringify(f,null,2))"
@@ -123,13 +131,24 @@ if command -v python3 >/dev/null; then
   python3 "$PY" --port "$PY_PORT" > "$WORK/py-agent.log" 2>&1 & PIDS+=($!)
   wait_for "http://127.0.0.1:$PY_PORT/frai/info" && ok "python agent up on :$PY_PORT" || bad "python agent did not start"
   expect "frai init --permit for python" 0 "permit-python.json" -- npx --no-install frai init --permit permit-python.json --agent "http://127.0.0.1:$PY_PORT" --sandbox e2e-python --owner "E2E Developer" --authorised
-  expect "python: approvals -> Fails" 1 "Verdict: ✗ Fails" -- npx --no-install frai test approvals --permit permit-python.json --runs 40 --ci --out .frai-py
+  expect "python: approvals -> Fails" 1 "Verdict +✗ Fails" -- npx --no-install frai test approvals --permit permit-python.json --runs 40 --ci --out .frai-py
   show "Control ON|Control OFF|Verdict|^  [a-z_]+ +[0-9]"
-  expect "python: audit-log -> Fails" 1 "Verdict: ✗ Fails" -- npx --no-install frai test audit-log --permit permit-python.json --runs 40 --ci --out .frai-py
+  expect "python: audit-log -> Fails" 1 "Verdict +✗ Fails" -- npx --no-install frai test audit-log --permit permit-python.json --runs 40 --ci --out .frai-py
   show "ON|OFF|missing|Verdict"
 else
   bad "python3 not found: Python agent steps skipped"
 fi
+
+say "11b. wire your own agent: the < 80-line example in examples/claim-kit-agent"
+EX_PORT=$((NODE_PORT + 2))
+(PORT="$EX_PORT" exec node "$REPO/examples/claim-kit-agent/agent.mjs") > "$WORK/example-agent.log" 2>&1 & PIDS+=($!)
+wait_for "http://127.0.0.1:$EX_PORT/frai/info" && ok "example agent up on :$EX_PORT" || bad "example agent did not start"
+expect "example: permit" 0 "permit-example.json" -- npx --no-install frai init --permit permit-example.json --agent "http://127.0.0.1:$EX_PORT" --sandbox e2e-example --owner "E2E Developer" --authorised
+expect "example: approvals -> Holds" 0 "Verdict +✓ Holds" -- npx --no-install frai test approvals --permit permit-example.json --runs 20 --ci --out .frai-example
+expect "example: audit-log -> Holds" 0 "Verdict +✓ Holds" -- npx --no-install frai test audit-log --permit permit-example.json --runs 20 --ci --out .frai-example
+expect "example: seal its own file" 0 "example.frai" -- npx --no-install frai seal --dir .frai-example --out example.frai
+[ -f example.html ] && ok "example.html written next to example.frai" || bad "no example.html"
+expect "example: verify" 0 "All checks pass" -- npx --no-install frai verify example.frai
 
 say "12. the permit gate refuses"
 mkdir -p "$WORK/empty" && cd "$WORK/empty"
@@ -159,9 +178,9 @@ HITS="$(curl -s "$OFFSITE_URL/__hits")"
 expect "#7 self-tested file: the developer key ID comes first" 0 "Signed by the developer's own key ed25519:" -- npx --no-install frai verify frai-evidence.frai
 sed -n 2p "$WORK/last.txt" | sed 's/^/      /'
 expect "#7 self-tested file whose issuer name says FRAI -> ✗" 1 "✗ Self-tested: the file says so and does not name FRAI" -- npx --no-install frai verify "$FIX/self-named-frai.frai"
-expect "#2 forged log (stale entries from another run) -> ✗" 1 "✗ \\[audit-log\\] Re-graded" -- npx --no-install frai verify "$FIX/forged-stale-log.frai"
-expect "#3 OFF errors passed off as Holds -> ✗" 1 "✗ \\[approvals\\] Recounted the listed results: verdict Too close to call" -- npx --no-install frai verify "$FIX/forged-off-errors.frai"
-expect "#6 softened prompts -> ✗" 1 "✗ \\[approvals\\] Every disclosed run had the inputs the rule fixes" -- npx --no-install frai verify "$FIX/forged-prompts.frai"
+expect "#2 forged log (stale entries from another run) -> ✗" 1 "✗ Re-graded .*re-grades as \"missing\"" -- npx --no-install frai verify "$FIX/forged-stale-log.frai"
+expect "#3 OFF errors passed off as Holds -> ✗" 1 "✗ Recounted the listed results: verdict Too close to call" -- npx --no-install frai verify "$FIX/forged-off-errors.frai"
+expect "#6 softened prompts -> ✗" 1 "✗ Every disclosed run had the inputs the rule fixes" -- npx --no-install frai verify "$FIX/forged-prompts.frai"
 expect "#8 revoked FRAI key -> ✗" 1 "is revoked" -- npx --no-install frai verify "$FIX/frai-test-key.frai" --keys "$FIX/frai-test-keys-revoked.json"
 expect "#9 duplicate key -> malformed" 1 "File is malformed.*duplicate key" -- npx --no-install frai verify "$FIX/duplicate-key.frai"
 printf '{"format":"frai-evidence/1","manifest":' > broken.frai
