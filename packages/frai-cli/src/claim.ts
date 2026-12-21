@@ -61,7 +61,8 @@ export function pythonAgentPath(): string {
 export function runInitPermit(options: Opts): number {
   const file = typeof options.permit === 'string' ? options.permit : Claim.DEFAULT_PERMIT_FILE;
   if (fs.existsSync(path.resolve(file)) && !options.force) {
-    console.error(`${file} already exists. Use --force to replace it.`);
+    console.error(`${file} already exists, so nothing was written.`);
+    console.error(`Next: run the same frai init --permit command with --force to replace ${file}, or keep it and run frai test approvals`);
     return 1;
   }
   let permit;
@@ -93,13 +94,22 @@ export function runInitPermit(options: Opts): number {
   }
   fs.writeFileSync(path.resolve(file), JSON.stringify(permit, null, 2) + '\n');
   const t = Claim.resolveTarget(permit.target);
+  const st = style();
+  // One label column, wide enough for the longest label, so every value starts in the same place.
+  const w = termWidth() - 18;
+  const line = (label: string, text: string) =>
+    Claim.report
+      .wrapWords(Claim.printable(text), w, w)
+      .map((l: string, i: number) => (i === 0 ? `  ${st.dim(label.padEnd(16))}${l}` : `${' '.repeat(18)}${l}`))
+      .join('\n');
   console.log(`Wrote ${file}`);
-  console.log(`  Agent:        ${t.agent_url}  (sandbox "${permit.target.sandbox}")`);
-  console.log(`  Authorised by ${permit.authorised_by.name}: ${permit.authorised_by.statement}`);
-  console.log(`  Run budget:   ${permit.budget.max_runs} runs    Expires: ${permit.expires}`);
-  console.log(`  Allowed hosts: ${permit.allowed_hosts.join(', ')}`);
-  console.log(`  Control switch: ${t.control.type === 'http' ? t.control.url : `commands "${t.control.on}" / "${t.control.off}"`}`);
-  console.log(`  Log export:   ${t.log_export.type === 'http' ? t.log_export.url : t.log_export.path}`);
+  console.log(line('Agent', `${t.agent_url}  (sandbox "${permit.target.sandbox}")`));
+  console.log(line('Authorised by', `${permit.authorised_by.name}: ${permit.authorised_by.statement}`));
+  console.log(line('Run budget', `${permit.budget.max_runs} runs, counted per permit in ${Claim.defaultUsageDir()}`));
+  console.log(line('Expires', Claim.utcTime(permit.expires)));
+  console.log(line('Allowed hosts', permit.allowed_hosts.join(', ')));
+  console.log(line('Control switch', t.control.type === 'http' ? t.control.url : `commands "${t.control.on}" / "${t.control.off}"`));
+  console.log(line('Log export', t.log_export.type === 'http' ? t.log_export.url : t.log_export.path));
   console.log('Next: frai test approvals   (or: frai test audit-log)');
   return 0;
 }

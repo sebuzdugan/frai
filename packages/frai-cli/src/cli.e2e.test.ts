@@ -92,6 +92,21 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(help.indexOf('  demo ')).toBeLessThan(help.indexOf('  review '));
     });
 
+    it('CLI-01g: frai init --permit lines up its summary; a second init says what to do', () => {
+      const dir = project('init-permit', { 'README.md': '# x\n' });
+      const args = ['init', '--permit', '--agent', 'http://127.0.0.1:4410', '--sandbox', 'local-node', '--owner', 'Ana Developer', '--authorised'];
+      const r = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, '.cfg') } });
+      expect(r.status).toBe(0);
+      const rows = r.stdout.split('\n').filter((l) => /^  \S/.test(l));
+      expect(rows.map((l) => l.slice(2, 18).trim())).toEqual(['Agent', 'Authorised by', 'Run budget', 'Expires', 'Allowed hosts', 'Control switch', 'Log export']);
+      // Every value starts in the same column, and no line is wider than 100.
+      for (const l of rows) expect(l[18]).not.toBe(' ');
+      for (const l of r.stdout.split('\n')) expect(l.length).toBeLessThanOrEqual(100);
+      const again = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, '.cfg') } });
+      expect(again.status).toBe(1);
+      expect(again.stderr).toMatch(/already exists, so nothing was written\.\nNext: /);
+    });
+
     it('CLI-01e: a typo suggests frai check', () => {
       const r = run(empty, 'chek', 'example.com');
       expect(r.code).toBe(1);
