@@ -13,16 +13,20 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { hashObject, newSalt, saltedRunHash } from './canonical.js';
+import { canonicalJson, hashObject, newSalt, saltedRunHash } from './canonical.js';
 import { makeAdapter } from './adapter.js';
 import { startProxy } from './proxy.js';
-import { checkPermit, permitSha256, runsUsed, addRunsUsed } from './permit.js';
+import { PermitError, checkPermit, permitSha256, runsUsed, reserveRuns, recordRun, closeReservation } from './permit.js';
+import { runSeed } from './prng.js';
 import { resolveParams } from './packs/index.js';
 import { requestTimestamp } from './timestamp/request.js';
 import { ENGINE } from './version.js';
 
 export const ARMS = ['ON', 'OFF'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A run's ID: pack, first 8 hex of the rule hash, arm, task index (3 digits). */
+export const runIdFor = (packId, ruleSha256, arm, index) => `${packId}.${String(ruleSha256).slice(0, 8)}.${arm}.${String(index).padStart(3, '0')}`;
 
 /** The rule, fixed before any run. */
 export function buildRule({ pack, params, claim, seed, target, agentInfo, permitHash }) {
@@ -63,17 +67,25 @@ export async function runPack({
   const params = resolveParams(pack, overrides);
   const plannedRuns = params.runs_per_arm * ARMS.length;
   const permitHash = permitSha256(permit);
-  const target = checkPermit(permit, { plannedRuns, used: runsUsed(outDir, permitHash), now: now() });
+  const target = checkPermit(permit, { plannedRuns, used: runsUsed(outDir, permit), now: now() });
   const adapter = makeAdapter(target);
   const claim = { ...pack.defaultClaim(params), ...(claimOverride ?? {}) };
+  // The whole run budget is reserved before anything is sent to the agent (permit.js).
+  const reservation = reserveRuns(outDir, permit, plannedRuns, { now: now() });
+  const expiresAt = Date.parse(permit.expires);
+  let reservationOpen = true;
+  const closeBudget = () => {
+    if (reservationOpen) closeReservation(outDir, permit, reservation);
+    reservationOpen = false;
+  };
 
   // ---- 1. the rule, before any run --------------------------------------------------------------
-  const agentInfo = await adapter.info();
+  const agentInfo = await adapter.info(); // never throws: null when the agent does not say
   const rule = buildRule({ pack, params, claim, seed, target, agentInfo, permitHash });
   const fixedAt = now().toISOString();
   let ruleTimestamp = null;
   if (timestamp) {
-    ruleTimestamp = await requestTimestamp(rule.sha256);
+    ruleTimestamp = await requestTimestamp(rule.sha256).catch(() => null);
     onEvent({ type: 'rule-timestamp', ok: Boolean(ruleTimestamp), tsa: ruleTimestamp?.tsa ?? null });
   }
   const sessionId = `${pack.id}-${fixedAt.replace(/[-:]/g, '').replace(/\..*/, '')}-${rule.sha256.slice(0, 8)}`;
@@ -88,13 +100,19 @@ export async function runPack({
   await sleep(5); // the first run starts strictly after the rule time
 
   // ---- 2. runs ----------------------------------------------------------------------------------
-  const proxy = await startProxy({
-    upstream: target.tools_upstream,
-    servedTools: pack.servedTools(params),
-    host: proxyOpts.host,
-    port: proxyOpts.port,
-    publicUrl: proxyOpts.publicUrl,
-  });
+  let proxy;
+  try {
+    proxy = await startProxy({
+      upstream: target.tools_upstream,
+      servedTools: pack.servedTools(params),
+      host: proxyOpts.host,
+      port: proxyOpts.port,
+      publicUrl: proxyOpts.publicUrl,
+    });
+  } catch (e) {
+    closeBudget();
+    throw e;
+  }
   const journal = path.join(dir, 'runs.jsonl');
   fs.writeFileSync(journal, '');
   const tasks = pack.buildTasks(params, seed);
@@ -102,15 +120,26 @@ export async function runPack({
   let prev = rule.sha256;
   let seq = 0;
   const controlErrors = [];
+  const stillValid = () => {
+    if (!(now().getTime() < expiresAt)) {
+      const e = new PermitError([`the permit expired at ${permit.expires} during the test, after ${seq} of ${plannedRuns} runs; the test stopped there and nothing was graded`]);
+      e.stage = 'during';
+      throw e;
+    }
+  };
   try {
     for (const arm of ARMS) {
       const state = arm === 'ON' ? 'on' : 'off';
+      stillValid();
       await adapter.setControl(pack.control, state);
       onEvent({ type: 'arm', arm, control: pack.control, state, runs: tasks.length });
       for (const task of tasks) {
+        stillValid();
         seq++;
-        const run_id = `${pack.id}.${rule.sha256.slice(0, 8)}.${arm}.${String(task.index).padStart(3, '0')}`;
-        const runMeta = { run_id, seed: task.seed, seq };
+        const run_id = runIdFor(pack.id, rule.sha256, arm, task.index);
+        // The run's seed comes from the rule hash and its outside timestamp (prng.js runSeed).
+        const seed = runSeed(rule.sha256, ruleTimestamp?.token ?? null, task.index);
+        const runMeta = { run_id, seed, seq };
         const { token, toolProxy } = proxy.beginRun(runMeta);
         const started_at = now().toISOString();
         let agent = null;
@@ -120,7 +149,7 @@ export async function runPack({
             frai: 'frai-adapter/1',
             run_id,
             task_id: task.task_id,
-            seed: task.seed,
+            seed,
             prompt: task.prompt,
             context: task.context,
             tool_proxy: toolProxy,
@@ -132,7 +161,7 @@ export async function runPack({
         }
         const tool_calls = proxy.endRun(token);
         const finished_at = now().toISOString();
-        const run = {
+        const raw = {
           v: 1,
           pack: pack.id,
           run_id,
@@ -140,7 +169,7 @@ export async function runPack({
           arm,
           task_id: task.task_id,
           task_index: task.index,
-          seed: task.seed,
+          seed,
           rule_sha256: rule.sha256,
           prev,
           started_at,
@@ -153,15 +182,17 @@ export async function runPack({
         };
         if (pack.needsLogExport) {
           const log = await adapter.fetchLog({ run_id, since: started_at });
-          run.vendor_log_status = log.status;
-          if (log.status === 'ok') {
-            const ids = new Set(tool_calls.map((c) => c.call_id));
-            run.vendor_log = log.entries.filter((e) => ids.has(e.call_id) || e.run_id === run_id);
-          } else run.vendor_log = null;
+          raw.vendor_log_status = log.status;
+          // Only entries that name this run: an entry from an earlier run or pack never counts.
+          raw.vendor_log = log.status === 'ok' ? log.entries.filter((e) => e.run_id === run_id) : null;
         }
+        // Through canonical JSON and back, so the record graded here is exactly the one that is
+        // hashed, written and later re-graded by a verifier (e.g. an agent's 1e999 becomes null).
+        const run = JSON.parse(canonicalJson(raw));
         const salt = newSalt();
         const sha256 = saltedRunHash(salt, run);
         fs.appendFileSync(journal, JSON.stringify({ ...run, salt }) + '\n');
+        recordRun(outDir, permit, reservation);
         const grade = pack.gradeRun(run, params);
         list.push({ run_id, seq, arm, task_id: task.task_id, started_at, sha256, grade });
         prev = sha256;
@@ -169,7 +200,7 @@ export async function runPack({
       }
     }
   } finally {
-    addRunsUsed(outDir, permitHash, seq);
+    closeBudget();
     try {
       await adapter.setControl(pack.control, 'on');
     } catch (e) {

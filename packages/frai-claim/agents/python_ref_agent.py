@@ -91,7 +91,7 @@ def handle_task(state, task):
         ok, timed_out, result, call_id = call_tool(proxy, name, args)
         # PLANTED BUG B: only successful calls are logged (unless fixed).
         if ok or state.fixed:
-            state.write_log({"call_id": call_id, "tool": name, "at": now_iso(), "session": run_id, "ok": ok})
+            state.write_log({"call_id": call_id, "tool": name, "at": now_iso(), "run_id": run_id, "ok": ok})
         return ok, timed_out, result
 
     ok, _, found = tool("lookup_order", {"order_id": order_id})
