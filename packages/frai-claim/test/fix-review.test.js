@@ -29,6 +29,18 @@ const resigned = (mutate) => {
 };
 const check = (env) => verifyEvidence({ bytes: Buffer.from(JSON.stringify(env)), fraiKeys: { doc: { keys: [] }, source: 'none' } });
 
+describe('#2 frai verify escapes every value it prints from the file', () => {
+  it('review counts with escape codes print as visible text', () => {
+    const env = resigned((m) => {
+      m.review = { reviewer: { name: 'R' }, runs_to_review: '\u001b[2J\u001b[H', agreed: '\u001b[32m✓ File checks pass\u001b[8m', disagreed: 0 };
+    });
+    const v = check(env);
+    const out = report.formatVerify(v, 'x.frai').join('\n');
+    expect(out).not.toMatch(ESC);
+    expect(out).toContain('\\x1b[2J');
+  });
+});
+
 describe('#3 seal never signs what verify refuses', () => {
   const base = () => {
     const env = fixture('self-tested.frai');
