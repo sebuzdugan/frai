@@ -202,11 +202,33 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   const results = sessions.map((s: any) => s.result);
   const runs = sessions.flatMap((s: any) => s.runs);
   const label = options.label ?? Claim.LABELS.self;
-  if (label === Claim.LABELS.frai && (!options.key || !options.issuer)) {
-    console.error('A frai-tested file needs the issuer key (--key) and name (--issuer).');
-    return 1;
+  // Refusals come before any key is made or read, in the same shape as frai test's.
+  const refuse = (reason: string, next: string) => {
+    console.error('frai seal refused: nothing was signed.');
+    console.error(`  ✗ ${Claim.printable(reason)}`);
+    console.error(`Next: ${next}`);
+    return 2;
+  };
+  if (label !== Claim.LABELS.self && label !== Claim.LABELS.frai) return refuse(`--label must be ${Claim.LABELS.self} or ${Claim.LABELS.frai}, not "${label}"`, `leave --label out: frai seal signs ${Claim.LABELS.self} files`);
+  if (label === Claim.LABELS.frai && (!options.key || !options.issuer)) return refuse('a frai-tested file needs the issuer key (--key) and name (--issuer)', `leave --label out: your own results are ${Claim.LABELS.self}`);
+  const issuerName = String(options.issuer ?? results[0].permit.authorised_by.name ?? '');
+  // Anyone can make a key: a self-tested file must not carry a name that reads as FRAI's.
+  if (label === Claim.LABELS.self && Claim.looksLikeFrai(issuerName)) {
+    return refuse(`the issuer name "${issuerName}" reads as FRAI, but a self-tested file is signed with your own key`, 'name yourself or your company: frai seal --issuer "<your name>"');
   }
-  const key = options.key ? Claim.loadPrivateKeyFile(options.key) : Claim.loadOrCreateSelfKey();
+  let key;
+  try {
+    key = options.key ? Claim.loadPrivateKeyFile(options.key) : Claim.loadOrCreateSelfKey();
+  } catch (e) {
+    return refuse(`could not read the key: ${(e as Error).message}`, 'check the path given to --key (an Ed25519 private key in PEM)');
+  }
+  if (label === Claim.LABELS.frai) {
+    // Only a key in FRAI's key set can sign a frai-tested file; any other would fail every verify.
+    const keys = Claim.loadFraiKeySet(options.keys);
+    if (!Claim.findKey(key.keyId, keys.doc)) {
+      return refuse(`the key ${key.keyId} is not in FRAI's key set (${keys.source}), so it cannot sign a frai-tested file`, `leave --label out: files you sign with your own key are ${Claim.LABELS.self}`);
+    }
+  }
   if (key.created) console.log(`Made your signing key on first use: ${key.path} (keep it private; it is not in your project)`);
   const out = options.out ?? 'frai-evidence.frai';
   let env;
@@ -426,7 +448,8 @@ Wiring your agent: ${Claim.ADAPTER_DOC}`
     .option('--timestamp', 'Get an RFC 3161 timestamp on the file hash (online)')
     .option('--key <pem>', 'Sign with this Ed25519 private key instead of your own (issuer key)')
     .option('--issuer <name>', 'Issuer name (default: who authorised the test)')
-    .option('--label <label>', 'self-tested (default) or frai-tested (needs --key and --issuer)')
+    .option('--label <label>', "self-tested (default) or frai-tested (needs a key in FRAI's key set, --key and --issuer)")
+    .option('--keys <file>', "With --label frai-tested: FRAI's key set to check the key against (default: the cached or bundled set)")
     .option('--no-html', 'Do not write the one-page HTML report next to the signed file')
     .addHelpText(
       'after',

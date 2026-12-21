@@ -85,6 +85,12 @@ expect "frai test audit-log -> Holds" 0 "Verdict +✓ Holds" -- npx --no-install
 show "ON|OFF|Verdict"
 
 say "7. frai seal"
+expect "seal --issuer F.R.A.I. (self-tested) -> refused before any key" 2 "reads as FRAI" -- npx --no-install frai seal --issuer "F.R.A.I." --out look-alike.frai
+[ -f look-alike.frai ] && bad "a look-alike FRAI file was written" || ok "no look-alike file written"
+[ -f "$FRAI_CONFIG_DIR/keys/self-tested-ed25519.pem" ] && bad "a key was made before the refusal" || ok "no key made for a refused seal"
+openssl genpkey -algorithm ed25519 -out "$WORK/own.pem" 2>/dev/null
+expect "seal --label frai-tested with an own key -> refused" 2 "not in FRAI's key set" -- npx --no-install frai seal --label frai-tested --key "$WORK/own.pem" --issuer "FRAI" --out fake.frai
+[ -f fake.frai ] && bad "a fake frai-tested file was written" || ok "no fake frai-tested file written"
 expect "frai seal" 0 "self-tested" -- npx --no-install frai seal --build "node-ref-agent fixed"
 show "frai-evidence|SHA-256|key|approvals|audit-log|runs|verify"
 [ -f "$FRAI_CONFIG_DIR/keys/self-tested-ed25519.pem" ] && ok "developer key made in the config dir, outside the project" || bad "developer key not where expected"
