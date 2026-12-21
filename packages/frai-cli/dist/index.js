@@ -588,10 +588,12 @@ async function main() {
         .option('--any-language', 'Also read notices in languages the rules do not: sends UI strings (no code) to frai.cc')
         .option('--notice-elsewhere <where>', 'The AI notice is shown outside this repo (e.g. a hosted widget\'s settings): say where. CI trusts it and prints it')
         .argument('[command]')
-        .action(async (unknown, options) => {
+        .action(async (unknown, options, cmd) => {
         // "frai chek example.com" or "frai ci" must not quietly run a review and pass.
         if (unknown) {
-            console.error(`Unknown command: ${unknown}. Run "frai --help" for the list. Did you mean "frai check ${unknown}" or "frai --ci"?`);
+            const site = [unknown, ...(cmd?.args ?? [])].find((a) => /^[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(a));
+            console.error(`Unknown command: ${unknown}. Run "frai --help" for the list.`);
+            console.error(site ? `Next: frai check ${site}   (check whether a site tells people it uses AI)` : unknown === 'ci' ? 'Next: frai --ci   (review this project, exit 1 when something needs fixing)' : 'Next: frai demo   (see the claim kit work on a bundled test agent)');
             process.exitCode = 1;
             return;
         }
@@ -625,6 +627,8 @@ async function main() {
             update: options.update
         });
     });
+    // The claim kit's commands come first in frai --help.
+    registerClaimCommands(program, pkg.version ?? '0.0.0');
     program
         .command('review')
         .description('Look at this project and say what to fix: code scan, site check, gate, next step.')
@@ -791,7 +795,6 @@ async function main() {
         .action(async (args) => {
         process.exit(await runGateCli(args ?? []));
     });
-    registerClaimCommands(program, pkg.version ?? '0.0.0');
     program
         .command('update')
         .description('Check for new FRAI CLI releases.')

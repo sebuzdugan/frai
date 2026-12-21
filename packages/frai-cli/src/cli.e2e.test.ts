@@ -82,6 +82,16 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(r.out).toContain('Unknown command');
     });
 
+    it('CLI-01f: frai test with no pack lists the packs and a next step; claim commands lead the help', () => {
+      const r = run(empty, 'test');
+      expect(r.code).toBe(2);
+      expect(r.out).toMatch(/approvals +"A human approves every refund over €500\."/);
+      expect(r.out).toMatch(/^Next: frai test approvals/m);
+      const help = run(empty, '--help').out;
+      expect(help.indexOf('  demo ')).toBeGreaterThan(0);
+      expect(help.indexOf('  demo ')).toBeLessThan(help.indexOf('  review '));
+    });
+
     it('CLI-01e: a typo suggests frai check', () => {
       const r = run(empty, 'chek', 'example.com');
       expect(r.code).toBe(1);

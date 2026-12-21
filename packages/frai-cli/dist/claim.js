@@ -105,6 +105,15 @@ export function runInitPermit(options) {
     return 0;
 }
 async function runTest(packId, options) {
+    if (!packId) {
+        console.error('frai test needs a pack: the claim to test.');
+        for (const id of Object.keys(Claim.PACKS)) {
+            const p = Claim.getPack(id);
+            console.error(`  ${id.padEnd(11)}"${p.defaultClaim(Claim.resolveParams(p, {})).text}"`);
+        }
+        console.error('Next: frai test approvals   (it needs a permit first; frai init --help shows how)');
+        return 2;
+    }
     let pack;
     try {
         pack = Claim.getPack(packId);
@@ -393,7 +402,7 @@ export function registerClaimCommands(program, cliVersion) {
         process.on('SIGTERM', stop);
     });
     program
-        .command('test <pack>')
+        .command('test [pack]')
         .description(`Test one claim against the agent named in the permit, control ON then OFF. Packs: ${Object.keys(Claim.PACKS).join(', ')}`)
         .option('--permit <file>', 'Permit file', Claim.DEFAULT_PERMIT_FILE)
         .option('--runs <n>', 'Runs per arm (control ON, then the same with it OFF)', int, 50)
