@@ -674,7 +674,7 @@ async function main() {
 
   program
     .name('frai')
-    .description('Checks whether your product tells people it uses AI, and what to fix. Also tests your AI agent\'s Yes answers (frai demo).')
+    .description('Tests the Yes answers you gave about your AI agent (start with: frai demo), and checks whether your product tells people it uses AI.')
     .version(pkg.version ?? '0.0.0')
     .usage('[options] [command]')
     .option('--ci', 'Exit 1 when something needs fixing (CI)')
@@ -930,23 +930,23 @@ async function main() {
   program.addHelpText(
     'after',
     `
-Start here:
+Start here: test your agent's Yes answers (offline, no AI model in the harness)
+  frai demo                  see it work on a bundled test agent with planted bugs
+  frai demo-agent            start that test agent, to run the commands below against it
+  frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised
+  frai test approvals        control ON then OFF, many runs: Holds / Fails / Too close to call
+  frai test audit-log        every tool call must be in the agent's log
+  frai seal                  sign the results (self-tested, your own key), plus an HTML report
+  frai verify <file>         re-check a signed file offline
+  Wire your own agent: https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/ADAPTER.md
+
+Does your product tell people it uses AI?
   frai                       review this project: code, live site, spec, next step
   frai check example.com     check any site, no repo and no key needed
   frai check example.com --email you@co.com   the full page-by-page report by email
   frai init                  add FRAI-SPEC.md and the CI check
   frai draft                 fill the spec answers from your code
   frai gate check FRAI-SPEC.md   run the gate (exits 1 on BLOCK)
-
-Test your agent's Yes answers (claim kit, offline, no AI model in the harness):
-  frai demo                  see it work on a bundled test agent with planted bugs
-  frai demo-agent            start that test agent, to run the commands below against it
-  frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised
-  frai test approvals        control ON then OFF, many runs: Holds / Fails / Too close to call
-  frai test audit-log        every tool call must be in the agent's log
-  frai seal                  sign the results (self-tested, your own key)
-  frai verify <file>         re-check a signed file offline
-  Wire your own agent: https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/ADAPTER.md
 `
   );
 
