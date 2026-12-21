@@ -267,7 +267,7 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   console.log(row(st, 'File SHA-256', fileSha));
   console.log(row(st, 'Timestamp', env.timestamp ? `${env.timestamp.tsa} ${env.timestamp.time}` : options.timestamp ? 'none (offline or no authority answered)' : 'none (add --timestamp when online)'));
   console.log(row(st, 'Runs', `${env.disclosed_runs.length} of ${total} disclosed${env.disclosed_runs.length < total ? ' (each withheld run keeps its salted hash in the file)' : ''}`));
-  if (htmlOut) console.log(row(st, 'Report', `${htmlOut}  ${st.dim('(one page for people; the .frai file is the record)')}`));
+  if (htmlOut) console.log(row(st, 'Report', `${htmlOut}  ${st.dim('(the HTML report, for people; the .frai file is the record)')}`));
   console.log('');
   console.log(`Anyone can re-check it offline: ${st.bold(`npx frai verify ${out}`)}`);
   for (const l of Claim.report.disclaimerLines({ selfTested: self, fraiTested: label === Claim.LABELS.frai })) console.log(st.dim(l));
@@ -331,7 +331,7 @@ async function runVerify(file: string, options: Opts): Promise<number> {
 /** `name.frai` -> `name.html`, next to it. */
 export const htmlPathFor = (file: string) => (/\.frai$/i.test(file) ? file.replace(/\.frai$/i, '.html') : `${file}.html`);
 
-/** `frai report <file>`: re-checks a signed file, then writes its one-page HTML report. */
+/** `frai report <file>`: re-checks a signed file, then writes its HTML report. */
 async function runReport(file: string, options: Opts): Promise<number> {
   if (!fs.existsSync(file)) {
     console.error(`No file at ${file}`);
@@ -450,11 +450,11 @@ Wiring your agent: ${Claim.ADAPTER_DOC}`
     .option('--issuer <name>', 'Issuer name (default: who authorised the test)')
     .option('--label <label>', "self-tested (default) or frai-tested (needs a key in FRAI's key set, --key and --issuer)")
     .option('--keys <file>', "With --label frai-tested: FRAI's key set to check the key against (default: the cached or bundled set)")
-    .option('--no-html', 'Do not write the one-page HTML report next to the signed file')
+    .option('--no-html', 'Do not write the HTML report next to the signed file')
     .addHelpText(
       'after',
       `
-Also writes a one-page HTML report next to the file (frai-evidence.html), for people.
+Also writes a printable HTML report next to the file (frai-evidence.html), for people.
 Your signing key is made on first use in ~/.config/frai/keys (or $FRAI_CONFIG_DIR), never in the
 project. Publish the key ID it prints so readers can check the file with --expect-key.
 A self-tested file says you ran the test, not FRAI.`
@@ -465,7 +465,7 @@ A self-tested file says you ran the test, not FRAI.`
 
   program
     .command('report <file>')
-    .description('Write the one-page HTML report for a signed file (re-checks it first). frai seal already writes one.')
+    .description('Write the HTML report for a signed file (re-checks it first). frai seal already writes one.')
     .option('--out <file>', 'Where to write it (default: next to the file, .html)')
     .option('--keys <file>', 'FRAI key set JSON, for a frai-tested file')
     .action(async (file: string, options: Opts) => {

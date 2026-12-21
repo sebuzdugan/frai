@@ -9,7 +9,7 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - `frai demo`: tests a bundled test agent with two planted bugs, offline, in under a minute. `--fixed` for the build without them.
 - `frai init --permit`: writes `frai.permit.json` (agent, sandbox, who authorised the test, run budget, expiry, allowed hosts). Nothing runs without it. Plain `frai init` still writes `FRAI-SPEC.md`.
 - `frai test approvals` and `frai test audit-log`: every task with the control ON, then OFF, graded by plain code. The pass rule is hashed before the first run. Prints Holds, Fails or Too close to call, with the runs that missed.
-- `frai seal`: signs the latest result of each claim into `frai-evidence.frai` with your own key, and writes a one-page HTML report next to it. `--withhold`, `--timestamp`, `--no-html`.
+- `frai seal`: signs the latest result of each claim into `frai-evidence.frai` with your own key, and writes a printable HTML report next to it. `--withhold`, `--timestamp`, `--no-html`.
 - `frai verify <file>`: re-checks a signed file offline and re-grades its runs. Checks are grouped, with one clear line at the end. `--expect-key`, `--fetch-keys`, `--previous`, `--json`.
 - `frai report <file>`: the HTML report for any signed file that checks out.
 - `frai demo-agent`: starts the bundled test agent to run the whole loop against.
@@ -31,7 +31,7 @@ The engine behind the claim kit. Node 18+, no runtime dependencies.
 - Tool proxy as the ground truth; never follows redirects; flags reused call IDs.
 - frai-evidence v1 signed file: Ed25519 over the SHA-256 of the canonical manifest, salted per-run hashes so runs can be withheld, optional RFC 3161 timestamp. Pretty-printed with an unsigned `_readme` note at the top. Documented in FORMAT.md with a JSON Schema and golden files.
 - Offline verifier: strict JSON, hashes, signature, key status and dates, rule before runs, every disclosed run, re-grading and recounting. Optional signed engagement, blind review and re-test sections for FRAI's Claim Check.
-- `renderReportHtml`: a self-contained one-page report (light and dark, prints on A4, reads on a phone).
+- `renderReportHtml`: a self-contained HTML report (light and dark, prints on A4, reads on a phone).
 - Two reference test agents (Node, and Python with the standard library only) with planted bugs.
 
 ## frai-core 0.0.5 (unreleased)

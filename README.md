@@ -75,7 +75,7 @@ The OFF runs are why the verdict means something: if turning the control off cha
 | `frai demo` | Tests a bundled test agent with planted bugs. Offline, under a minute. `--fixed` for the build without the bugs. |
 | `frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised` | Writes `frai.permit.json`: which agent, which sandbox, who authorised the test, a run budget and an expiry date. Nothing runs without it. |
 | `frai test approvals` / `frai test audit-log` | Tests one claim: every task with the control ON, then the same tasks with it OFF (`--runs`, default 50 per arm). The pass rule is written and hashed before the first run. `--claim-text` and `--claim-id` take the claim word for word from the questionnaire. |
-| `frai seal` | Signs the latest result of each claim into `frai-evidence.frai` with your own key, and writes a one-page HTML report next to it (`frai-evidence.html`). |
+| `frai seal` | Signs the latest result of each claim into `frai-evidence.frai` with your own key, and writes a printable HTML report next to it (`frai-evidence.html`). |
 | `frai verify <file>` | Re-checks a signed file offline: hashes, signature, who signed it, rule fixed before the runs, every disclosed run against its hash, and it re-grades the runs and recounts the verdicts. Exit 1 on any failed check. |
 
 Also: `frai demo-agent` starts the bundled test agent so you can run the whole loop against it, and `frai report <file>` writes the HTML report for any signed file that checks out. `frai <command> --help` explains every flag.
@@ -103,7 +103,7 @@ Your agent talks to FRAI over plain HTTP and JSON: no SDK, no browser. It expose
 
 `frai seal` writes `frai-evidence.frai`: pretty-printed JSON that opens with a short note on how to re-check it. Inside: the claims word for word, the rule fixed before testing and its SHA-256, counts and verdicts, and every run as a salted hash, so you can withhold runs (`--withhold`) without breaking the file. The manifest is signed with Ed25519. The format is open: [packages/frai-claim/FORMAT.md](packages/frai-claim/FORMAT.md), with a JSON Schema and golden files for anyone writing a second verifier.
 
-Next to it, `frai-evidence.html` is a one-page report for people: each claim with its verdict and ON/OFF counts, what the agent missed, what was not tested, who signed it and the command to re-check it. Self-contained, light and dark, prints on A4.
+Next to it, `frai-evidence.html` is an HTML report for people: each claim with its verdict and ON/OFF counts, what the agent missed, what was not tested, who signed it and the command to re-check it. Self-contained, light and dark, prints on A4.
 
 ## Self-tested and FRAI-tested
 
