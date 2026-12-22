@@ -61,12 +61,14 @@ function testOptionsOf(r) {
             continue;
         opts.push(`${flag} ${Claim.shellArg(String(params[key]))}`);
     }
+    // The pack's own claim (its ID is the pack's name, with no source) needs no options.
     const claim = r.claim ?? {};
-    if (typeof claim.text === 'string' && claim.text !== pack.defaultClaim(params).text)
+    const own = pack.defaultClaim(params);
+    if (typeof claim.text === 'string' && claim.text !== own.text)
         opts.push(`--claim-text ${Claim.shellArg(claim.text)}`);
-    if (typeof claim.id === 'string' && claim.id)
+    if (typeof claim.id === 'string' && claim.id && claim.id !== own.id)
         opts.push(`--claim-id ${Claim.shellArg(claim.id)}`);
-    if (typeof claim.source === 'string' && claim.source)
+    if (typeof claim.source === 'string' && claim.source && claim.source !== own.source)
         opts.push(`--claim-source ${Claim.shellArg(claim.source)}`);
     return opts.map((o) => ` ${o}`).join('');
 }

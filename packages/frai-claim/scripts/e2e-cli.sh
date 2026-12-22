@@ -161,11 +161,12 @@ if command -v python3 >/dev/null; then
   expect "KN6-4 seal finds out/py runs one level deeper, quoted" 1 "Results are kept in other folders: 'out/py runs' \(approvals, audit-log\)\. Next: npx frai seal --dir 'out/py runs' signs the results in 'out/py runs'" -- npx --prefix "$APP" --no-install frai seal --issuer "E2E Developer"
   grep -q node_modules "$WORK/last.txt" && bad "KN6-4 a folder inside node_modules was named" || ok "KN6-4 node_modules is not looked in"
   cd "$APP"
-  # KN6-5: results under two permits: the Next line names the permit file of the newest result.
+  # KN6-5: results under two permits: the Next line names the permit file of the newest result,
+  # and its frai test command keeps the older result's own settings (--runs 40).
   NODE_A="$(node -e "console.log(require('./.frai/latest.json').approvals)")"
   PY_L="$(node -e "console.log(require('./.frai-py/latest.json')['audit-log'])")"
   mkdir -p .frai-mixed && printf '{"approvals":"../.frai/%s","audit-log":"../.frai-py/%s"}\n' "$NODE_A" "$PY_L" > .frai-mixed/latest.json
-  expect "KN6-5 mixed permits: Next names the permit file to test under" 2 "Next: test approvals again under permit-python\.json, the permit of audit-log \(the newest result\): npx frai test approvals --permit permit-python\.json --out \.frai-mixed, then npx frai seal --dir \.frai-mixed" -- npx --no-install frai seal --dir .frai-mixed --issuer "E2E Developer" --out mixed.frai
+  expect "KN6-5 mixed permits: Next names the permit file to test under" 2 "Next: test approvals again under permit-python\.json, the permit of audit-log \(the newest result\): npx frai test approvals --runs 40 --permit permit-python\.json --out \.frai-mixed, then npx frai seal --dir \.frai-mixed" -- npx --no-install frai seal --dir .frai-mixed --issuer "E2E Developer" --out mixed.frai
   mv permit-python.json permit-python.json.off
   expect "KN6-5 with no matching permit file: Next names the permit by its hash" 2 "under the permit of audit-log \(the newest result\), whose hash starts [0-9a-f]{12}, then npx frai seal --dir \.frai-mixed" -- npx --no-install frai seal --dir .frai-mixed --issuer "E2E Developer" --out mixed.frai
   mv permit-python.json.off permit-python.json
