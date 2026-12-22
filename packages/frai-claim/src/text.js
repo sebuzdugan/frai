@@ -156,7 +156,7 @@ function readsFrai(chars) {
 }
 
 /** Real words with "frai" in them that are not FRAI. */
-const NOT_FRAI = new Set(['frail', 'frailty', 'frailties', 'frailer', 'frailest', 'frailness', 'frailly', 'fraise', 'fraises', 'fraiche', 'fraisier', 'fraisiers', 'fraiser', 'frailey', 'afraid', 'unafraid', 'frails', 'fraile', 'frailes', 'fraichement']);
+const NOT_FRAI = new Set(['frail', 'frailty', 'frailties', 'frailer', 'frailest', 'frailness', 'frailly', 'fraise', 'fraises', 'fraiche', 'fraisier', 'fraisiers', 'fraiser', 'frailey', 'afraid', 'unafraid', 'frails', 'fraile', 'frailes', 'fraichement', 'frais', 'fraiches', 'fraicheur', 'rafraichir', 'rafraichi', 'rafraichie', 'rafraichissant', 'rafraichissante', 'rafraichissement', 'effraie', 'unafraidly']);
 
 /**
  * True when a name reads as FRAI: "FRAI", "Tested by FRAI", "TestedByFRAI", "TESTEDBYFRAI",

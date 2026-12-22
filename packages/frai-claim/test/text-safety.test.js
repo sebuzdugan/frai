@@ -121,6 +121,8 @@ describe('names that read as FRAI', () => {
     'Fraiser Consulting', 'Frailness Labs', 'FRAILCare', 'Frailey & Sons', 'Frailey & Co', 'Fraisier Patisserie', 'Fraisier', 'Fraisiers', 'Fraß Küche',
     // real words and a surname that hold the letters (round 3 review)
     'Fraile Foods', 'Frails Inc', 'FRAILS', 'Fraichement Bon',
+    // French words and an English adverb that hold the letters (round 3 second review)
+    'Frais de port SA', 'Les Frais Malins', 'Fraîcheur Bio', 'Fraîches & Co', 'Rafraîchir', 'Rafraîchissement Bar', 'Effraie Studio', 'Unafraidly',
     // names in other scripts, alone or next to Latin letters
     '张伟科技', '東京AI', 'スーパーAI', '서울AI', 'محمد للتقنية', 'شركة الفارابي', 'ישראל AI', 'יוסף ופרא', '이수아 AI', '丨AI', 'سارا', 'Китаї', 'Україна', 'Самураи', 'Ελληνική Εταιρεία', 'ΣAI Labs', 'Zoë Ünal', 'Ørsted AI', 'Łukasz AI', '🤖🤖AI'];
   it.each(NAMES)('%j does not', (n) => expect(looksLikeFrai(n)).toBe(false));
