@@ -15,12 +15,21 @@ const wordCode = (w) => (/^euro/i.test(w) ? 'EUR' : /^dollar/i.test(w) ? 'USD' :
 const sameCurrency = (code, lineCurrency) => code === lineCurrency || (code === 'USD' && /^[A-Z]{2}D$/.test(lineCurrency));
 
 // A number as people write money: 1,000 / 1.000 / 1 000 (thousands), 1,000.50 / 1.000,50 / 12.5.
-// It never starts or ends inside another number. A plain space groups thousands only before the
-// currency ("1 000 €"): after it, "€500 100% of the time" is €500, not €500,100.
+// It never starts or ends inside another number. Before the currency ("1 000 €") a plain space
+// groups thousands. After it ("€500 000") it does too, but not before a percent: "€500 100% of
+// the time" is €500. Reading "€500 000" as €500 would let a claim about €500,000 pass a €500
+// line unnoticed; reading "€500 200 times a day" as €500,200 only makes the check refuse, and
+// the claim can be written "€500, 200 times a day".
 const SPACE = '\\s\\u00a0\\u202f';
-const num = (sep) => `(?<![\\d.,]|\\d[${SPACE}])(\\d{1,3}(?:[.,${sep}]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)`;
+const GROUP = {
+  // "1 000 €": the number comes first.
+  numberFirst: `(?:[.,${SPACE}])`,
+  // "€1 000": the currency comes first.
+  currencyFirst: `(?:[.,\\u00a0\\u202f]|[${SPACE}](?=\\d{3}(?![\\d%])))`,
+};
+const num = (group) => `(?<![\\d.,]|\\d[${SPACE}])(\\d{1,3}(?:${group}\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)`;
 const AMOUNT = new RegExp(
-  `(?:([€$£]|\\b(?:${CODES})\\b)[${SPACE}]?${num('\\u00a0\\u202f')}(k\\b)?)|(?:${num(SPACE)}(k)?[${SPACE}]?(€|\\b(?:${CODES}|euros?|dollars?|pounds?)\\b))`,
+  `(?:([€$£]|\\b(?:${CODES})\\b)[${SPACE}]?${num(GROUP.currencyFirst)}(k\\b)?)|(?:${num(GROUP.numberFirst)}(k)?[${SPACE}]?(€|\\b(?:${CODES}|euros?|dollars?|pounds?)\\b))`,
   'gi',
 );
 

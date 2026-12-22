@@ -87,7 +87,13 @@ describe('KX-1: a claim that names another amount than the line', () => {
   it.each([
     ['every refund over €500', 'EUR', null],
     ['every refund over 500 euros', 'EUR', null],
-    ['over €500 100% of the time', 'EUR', null], // a plain space after the amount does not group thousands
+    ['over €500 100% of the time', 'EUR', null], // a plain space before a percent does not group thousands
+    // A plain space after the currency groups thousands: €500 000 is not a €500 line (round 3).
+    ['over €500 000', 'EUR', '--threshold 500000 --amount 900000'],
+    ['over €1 000.', 'EUR', '--threshold 1000 --amount 1800'],
+    ['over €1 000 000', 'EUR', '--threshold 1000000 --amount 1800000'],
+    ['over EUR 2 500', 'EUR', '--threshold 2500 --amount 4500'],
+    ['over €1 000,50', 'EUR', ''],
     ['over EUR 500', 'EUR', null],
     ['over 500,00 €', 'EUR', null],
     ['over €1,000.', 'EUR', '--threshold 1000 --amount 1800'],
