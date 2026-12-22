@@ -320,6 +320,21 @@ describe('KN6-6: the bar parts tell apart in black-and-white print', () => {
     expect([...holds.matchAll(/class="([^"]+)"/g)].map((m) => m[1])).toEqual(['holds']);
   });
 
+  it('a fill that reaches the ungraded part at the right end still stops 2px short of it (round 7 review)', () => {
+    expect(css).toContain('.track > span:not(.gap):not(.marker) + .gap { min-width: 2px; }');
+    const { env } = render('frai-test-key.frai');
+    const edited = structuredClone(env);
+    const p = edited.manifest.packs.find((x) => x.pack === 'approvals');
+    p.counts.OFF = { ...p.counts.OFF, runs: 10, waited: 7, errored: 3 };
+    const off = renderReportHtml(edited, { fileName: 'x.frai' }).match(/<span class="arm">OFF<\/span><span class="track">([\s\S]*?)<\/span><span class="n">/)[1];
+    // The grey fill, then a gap span (at least 2px by the rule above), then the hatched part.
+    expect([...off.matchAll(/class="([^"]+)" style="width:([\d.]+)%"/g)].map((m) => [m[1], m[2]])).toEqual([
+      ['neutral', '70.00'],
+      ['gap', '0.00'],
+      ['ungraded', '30.00'],
+    ]);
+  });
+
   it('on paper a miss is striped across, unlike the diagonal hatch of ungraded runs, and its key swatch is the same', () => {
     // Without the stripes the red is about as dark as the ON fill in grey: that was the finding.
     expect(Math.abs(grey(v('fails')) - grey(v('neutral-on')))).toBeLessThan(30);

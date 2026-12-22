@@ -313,7 +313,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
       </div>
       <p class="why">${esc(sentence(p.why).replace(/\.?$/, '.'))}</p>
       ${missHtml}
-      <p class="meta">${num(p.runs?.total)} runs (${num(p.runs?.per_arm)} with the control ON, then the same ${num(p.runs?.per_arm)} with it OFF), ${disclosed} disclosed in the file.</p>
+      <p class="meta">${num(p.runs?.total)} runs (${num(p.runs?.per_arm)} with the control ON, then the same ${p.runs?.per_arm === 1 ? 'one' : num(p.runs?.per_arm)} with it OFF), ${disclosed} disclosed in the file.</p>
       <p class="meta">Rule fixed before the first run: ${esc(utc(p.rule?.fixed_at))}, SHA-256 ${hex(String(p.rule?.sha256 ?? ''))}${ts}</p>
     </section>`;
     })
@@ -422,6 +422,8 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .track .gap { background: transparent; }
   /* Filled parts are 2px apart, the panel colour between them, so two fills never run together (KN6-6). */
   .track > span:not(.gap):not(.marker) + span:not(.gap):not(.marker) { margin-left: 2px; }
+  /* A fill that reaches the ungraded part at the right end still stops 2px short of it (round 7 review). */
+  .track > span:not(.gap):not(.marker) + .gap { min-width: 2px; }
   .track .marker { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--marker); border-radius: 1px; }
   .counts { margin: 8px 0; padding-left: 18px; font-size: 14px; }
   .why { font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }

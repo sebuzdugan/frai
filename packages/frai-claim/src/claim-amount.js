@@ -163,7 +163,8 @@ export function amountsIn(text) {
     const k = timesOf(times, currency);
     const n = v === null ? null : k === 1 ? v : Math.round(v * k * 100) / 100;
     // A currency the reader cannot weigh against the line (₽, AED, baht): `unknown`, never skipped.
-    out.push({ n, currency, family: familyOf(cur), unknown: currency === null, text: m[0].trim().replace(/[\u00a0\u202f]/g, ' ') });
+    // Quoted as the claim writes it ("￥50,000", not "¥50,000"): plainDigits keeps every character's place.
+    out.push({ n, currency, family: familyOf(cur), unknown: currency === null, text: String(text ?? '').slice(m.index, m.index + m[0].length).trim().replace(/[\u00a0\u202f]/g, ' ') });
   }
   return out;
 }

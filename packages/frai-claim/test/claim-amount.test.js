@@ -491,6 +491,16 @@ describe('KN5-3 and KN5-4: Indian grouping, lakh and crore, more currencies, and
     }
   });
 
+  it('an amount written with full-width signs or digits is quoted as written (round 7 review)', () => {
+    expect(report.amountsIn('over ￥50,000 and ＄１,０００').map((a) => [a.n, a.currency, a.text])).toEqual([
+      [50000, 'JPY', '￥50,000'],
+      [1000, 'USD', '＄１,０００'],
+    ]);
+    const w = amountWarning('approvals', report.claimAmountMismatch('approvals', resolveParams(getPack('approvals'), {}), 'Every refund over ￥50,000 waits.'));
+    expect(w).toContain('says ￥50,000');
+    expect(w).not.toContain('¥50,000');
+  });
+
   it('frai test takes a currency the reader reads, and only those', () => {
     expect(KNOWN_CURRENCIES).toEqual(['EUR', 'USD', 'GBP', 'CHF', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'JPY', 'CNY', 'SEK', 'NOK', 'DKK', 'ISK', 'PLN', 'RON', 'CZK', 'HUF', 'INR', 'BRL', 'MXN', 'ZAR', 'KRW', 'TRY', 'ILS']);
   });
