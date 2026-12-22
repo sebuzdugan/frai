@@ -167,7 +167,7 @@ export function runInitPermit(options: Opts): number {
   console.log(line('Allowed hosts', permit.allowed_hosts.join(', ')));
   console.log(line('Control switch', t.control.type === 'http' ? t.control.url : `commands "${t.control.on}" / "${t.control.off}"`));
   console.log(line('Log export', t.log_export.type === 'http' ? t.log_export.url : t.log_export.path));
-  sayOut('Next: ', 'npx frai test approvals   (or: npx frai test audit-log)');
+  sayOut('Next: ', `${cmd('npx frai test approvals')}   (or: ${cmd('npx frai test audit-log')})`);
   return 0;
 }
 
@@ -367,16 +367,18 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
       const plain = (d: string) => d.replace(/ /g, '\u00a0');
       const listed = others.slice(0, 4).map((o) => `${plain(o.dir)} (${o.packs.join(', ')})`).join(', ');
       sayErr('  ', Claim.printable(`Results are kept in other folders: ${listed}${others.length > 4 ? ` and ${others.length - 4} more` : ''}.`));
-      sayErr('Next: ', `${cmd(Claim.printable(`npx frai seal --dir ${Claim.shellArg(others[0].dir)}`))} signs the results in ${Claim.printable(plain(others[0].dir))}`);
+      sayErr('Next: ', `${sealAgain({ ...options, dir: others[0].dir })} signs the results in ${Claim.printable(plain(others[0].dir))}`);
     } else {
-      sayErr('Next: ', `${cmd(Claim.printable(`npx frai test <pack>${outOpt}`))} first, then ${cmd(sealCmd)}`);
+      // The seal command keeps every option given (round 10 review, KN9-1), and one pack asked for is named.
+      const pack = options.packs?.length === 1 ? Claim.shellArg(options.packs[0]) : '<pack>';
+      sayErr('Next: ', `${cmd(Claim.printable(`npx frai test ${pack}${outOpt}`))} first, then ${sealAgain(options)}`);
     }
     return 1;
   }
   const missing = want.filter((p) => !latest[p]);
   if (missing.length) {
     sayErr('', Claim.printable(`No test result for ${missing.join(', ')} in ${dir}, so nothing was signed.`));
-    sayErr('Next: ', `${cmd(Claim.printable(`npx frai test ${missing[0]}${outOpt}`))} first, then ${cmd(sealCmd)}`);
+    sayErr('Next: ', `${cmd(Claim.printable(`npx frai test ${Claim.shellArg(missing[0])}${outOpt}`))} first, then ${sealAgain(options)}`);
     return 1;
   }
   // A result folder that is gone or cut short is a plain refusal, never ENOENT or a stack (KN4-5).
@@ -387,7 +389,7 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     } catch {
       const where = relative(latest[p]);
       sayErr('', Claim.printable(`The latest ${p} result (${where}) is missing or cannot be read, so nothing was signed.`));
-      sayErr('Next: ', `run ${cmd(Claim.printable(`npx frai test ${p}${outOpt}`))} again, then ${cmd(sealCmd)}`);
+      sayErr('Next: ', `run ${cmd(Claim.printable(`npx frai test ${Claim.shellArg(p)}${outOpt}`))} again, then ${sealAgain(options)}`);
       return 1;
     }
   }

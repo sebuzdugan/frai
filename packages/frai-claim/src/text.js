@@ -21,8 +21,9 @@ const NAMED = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
 // joiner, the Hangul fillers, the tags). A screen shows each one written out ("\u206a"), and an
 // issuer name may not hold one. Four uses are ordinary text and stay as they are: the zero-width
 // joiner or non-joiner between two letters of a script written with them (Persian, Hindi), the
-// joiner inside an emoji ("👩‍💻"), the emoji variation selector after an emoji ("❤️"), and an
-// emoji tag sequence (the flag of Scotland).
+// joiner inside an emoji ("👩‍💻"), the emoji variation selector after an emoji ("❤️"), and a
+// flag tag sequence (the flag of Scotland: the black flag, a region and subdivision code in tag
+// letters and digits, then the cancel tag). Other tags hide text, so they are not ordinary.
 const HIDDEN = /^[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]$/u;
 const ANY_HIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
 // The scripts written with the zero-width joiner and non-joiner: joining scripts (Arabic, Syriac,
@@ -34,7 +35,17 @@ const JOINER_SCRIPTS = new Set(['Arabic', 'Syriac', 'Nko', 'Mongolian', 'Adlam',
 const ZWNJ = '\u200c';
 const ZWJ = '\u200d';
 const VS16 = '\ufe0f';
-const isTag = (ch) => ch !== undefined && ch.codePointAt(0) >= 0xe0020 && ch.codePointAt(0) <= 0xe007e;
+const BLACK_FLAG = '\u{1f3f4}';
+const CANCEL_TAG = '\u{e007f}';
+const tagOf = (ch) => (ch === undefined ? '' : String.fromCodePoint(ch.codePointAt(0) - 0xe0000));
+/** The length of a flag tag sequence starting at `j` (🏴, 2 tag letters, 1 to 4 tag letters or digits, the cancel tag), or 0. */
+function flagTagsAt(chars, j) {
+  if (chars[j] !== BLACK_FLAG) return 0;
+  let k = j + 1;
+  let code = '';
+  while (k < chars.length && k - j <= 7 && /^[\u{e0030}-\u{e0039}\u{e0061}-\u{e007a}]$/u.test(chars[k])) code += tagOf(chars[k++]);
+  return chars[k] === CANCEL_TAG && /^[a-z]{2}[a-z0-9]{1,4}$/.test(code) ? k - j + 1 : 0;
+}
 const EMOJI = /^\p{Emoji}$/u;
 const EMOJI_PART = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}]$/u;
 const LETTER_OR_MARK = /^[\p{L}\p{M}]$/u;
@@ -48,14 +59,12 @@ function hiddenPlaces(chars) {
   const joinedBy = (c) => (c !== undefined && LETTER_OR_MARK.test(c) ? (scriptsOf(c) ?? []).filter((s) => JOINER_SCRIPTS.has(s)) : []);
   for (let j = 0; j < chars.length; j++) {
     const c = chars[j];
-    // An emoji tag sequence: an emoji, one or more tags, then the cancel tag.
-    if (/^\p{Extended_Pictographic}$/u.test(c) && isTag(chars[j + 1])) {
-      let k = j + 1;
-      while (isTag(chars[k])) k++;
-      if (chars[k] === '\u{e007f}') {
-        j = k;
-        continue;
-      }
+    // A flag tag sequence (🏴 + "gbsct" in tags + cancel). Tags after any other emoji, or tags
+    // that spell more than a region code, are hidden text (round 10 review).
+    const flag = flagTagsAt(chars, j);
+    if (flag) {
+      j += flag - 1;
+      continue;
     }
     if (!HIDDEN.test(c)) continue;
     const prev = chars[j - 1];
@@ -1238,11 +1247,49 @@ function wholeWords(text, at, end) {
 function joinShort(words) {
   const out = [];
   for (let i = 0; i < words.length; i++) {
-    let w = words[i];
-    while (words[i].length <= 3 && i + 1 < words.length) w = w.concat(words[++i]);
+    // Built with push: a long chain of short words is read in time linear in its length (round 10 review).
+    const w = [...words[i]];
+    while (words[i].length <= 3 && i + 1 < words.length) for (const x of words[++i]) w.push(x);
     out.push(w);
   }
   return out;
+}
+
+/** True when four characters in a row in `word` spell FRAI (as rule (j) reads them). */
+const holdsFrai = (word) => fraiFour([word]) !== null;
+
+/**
+ * For rules (j) and (q): a reading with a short word joined to the next only where the join makes
+ * FRAI's four letters that neither part has ("Fr Aisse Tested" as "FrAisse Tested", "FR4 ITESTED"
+ * as "FR4ITESTED"; round 10 review), or null when no join does. Other short words stay as typed,
+ * so a stem is never found across a join ("Fraisse Da Silva" is not read as "DaSilva").
+ */
+function joinedForFrai(words) {
+  let changed = false;
+  const out = [];
+  for (let i = 0; i < words.length; i++) {
+    // The fewest words from here that make FRAI: a FRAI that starts in a word of 3 letters or fewer
+    // ends at most 3 letters later, so at most 3 more words (and the time stays linear).
+    let joined = null;
+    if (words[i].length <= 3 && !holdsFrai(words[i])) {
+      const w = [...words[i]];
+      for (let k = i + 1; k < words.length && k <= i + 3; k++) {
+        if (holdsFrai(words[k])) break;
+        for (const x of words[k]) w.push(x);
+        if (holdsFrai(w.slice(0, words[i].length + 3))) {
+          joined = { w, to: k };
+          break;
+        }
+        if (words[k].length > 3) break;
+      }
+    }
+    if (joined) {
+      out.push(joined.w);
+      changed = true;
+      i = joined.to;
+    } else out.push(words[i]);
+  }
+  return changed ? out : null;
 }
 
 const isOldScript = (c) => /^[\p{L}\p{N}\p{M}]$/u.test(c) && (scriptsOf(c) ?? ['Latin']).every((x) => !ALLOWED_SCRIPTS.has(x));
@@ -1263,14 +1310,18 @@ function reasonFor(text) {
   const plain = [readAs(text), readAs(text, { symbolsSplit: true })];
   // Read once more with the Chinese, Japanese and Korean look-alikes ending words, when it has one.
   if ([...text].some((c) => CJK_LOOK_ALIKE.has(c.normalize('NFKD')))) plain.push(readAs(text, { cjkSplit: true }));
-  // And each with its short words joined to the next (round 10), for FRAI readings only: the case
-  // rules, the vouching words and rule (q) read the words as typed.
+  // And each with its short words joined to the next (round 10), for FRAI readings: the case rules
+  // read the words as typed, and the vouching words and rule (q) join a short word only where that
+  // makes FRAI's letters (joinedForFrai).
   const readings = [...plain, ...plain.map(joinShort).filter((w, i) => w.length !== plain[i].length)];
   const vouching = () => {
     for (const symbolsSplit of [false, true]) {
-      const words = readAs(text, { symbolsSplit, digits: true });
-      const hit = vouchingWord(words, text);
-      if (hit) return { ...where(words, hit.from, hit.to), stem: hit.stem, typed: hit.part ? text.slice(hit.part.at, hit.part.end) : null, fraiWord: where(words, hit.frai, hit.frai).word };
+      const typed = readAs(text, { symbolsSplit, digits: true });
+      // As typed, then with a split FRAI joined (see joinedForFrai).
+      for (const words of [typed, joinedForFrai(typed)]) {
+        const hit = words && vouchingWord(words, text);
+        if (hit) return { ...where(words, hit.from, hit.to), stem: hit.stem, typed: hit.part ? text.slice(hit.part.at, hit.part.end) : null, fraiWord: where(words, hit.frai, hit.frai).word };
+      }
     }
     return null;
   };
@@ -1294,7 +1345,7 @@ function reasonFor(text) {
   // (q) A name with FRAI's letters adds words in Latin letters only, since round 10 in no other
   // script at all ("Fraisse ꓔꓰꓢꓔꓰꓓ", "Fraisse Иван", "Fraisse 丅乇丂丅乇刀", "Fraisse 认证";
   // "Иван Петров" and "山田太郎" have no FRAI reading and pass).
-  const four = plain.map((words) => [words, fraiFour(words)]).find(([, f]) => f);
+  const four = [...plain, ...plain.map(joinedForFrai).filter(Boolean)].map((words) => [words, fraiFour(words)]).find(([, f]) => f);
   const other = four && notLatinWord(text);
   if (other) return { kind: 'alphabet', ...wholeWords(text, other.at, other.end), scripts: other.scripts, fraiWord: where(four[0], four[1].w, four[1].w).word };
   // (o) Letters of a script not in use today, letter-like symbols, Chinese characters used as
@@ -1566,6 +1617,21 @@ function suggestionFor(text, why, depth = 0) {
 const scriptSaid = (s) => SCRIPT_NAMES_SAID[s] ?? s.replace(/_/g, ' ');
 const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
+/** The name without every character `controlOnly` refuses, with the first change's advice; the name is null if that does not end. */
+function withoutInvisible(text, why) {
+  let t = text;
+  let w = why;
+  let first = null;
+  for (let k = 0; k < 8 && w && (w.kind === 'control' || w.kind === 'filler'); k++) {
+    const c = changesFor(t, w)[0];
+    if (!c?.name || c.name === t) return { name: null, advice: (first ?? c)?.advice };
+    first ??= c;
+    t = c.name;
+    w = fraiNameReason(t);
+  }
+  return w && (w.kind === 'control' || w.kind === 'filler') ? { name: null, advice: first?.advice } : { name: t, advice: first.advice };
+}
+
 /**
  * Why a self-tested file cannot carry a name, in words, or null when it can: `says` (what the name
  * does, naming the word as written, for "the issuer name ... <says>"), `advice` and `suggestion`
@@ -1625,8 +1691,9 @@ export function fraiNameRefusal(name, { controlOnly = false } = {}) {
       says = `has the letters FRAI where the letter case changes inside the word "${word}", so it can read as FRAI and another word`;
   }
   // With controlOnly (a frai-tested seal, where the name may read as FRAI) the name to use is the
-  // name typed without the control character, as it is (round 9 review).
-  const plain = controlOnly ? changesFor(text, why)[0] : null;
+  // name typed without the control character, as it is (round 9 review), and without any other
+  // invisible or blank character, so it passes this check too (round 10 review).
+  const plain = controlOnly ? withoutInvisible(text, why) : null;
   const found = plain ? (plain.name && [...plain.name].length <= SHOWN ? { suggestion: plain.name, advice: plain.advice } : null) : suggestionFor(text, why);
   // On a frai-tested seal a name too long to show is still only to be typed without the character.
   const otherwise = why.kind === 'alphabet' ? 'write the whole name in one alphabet' : why.kind === 'oldScript' ? 'write the name in Latin letters or in an alphabet in use today' : plain ? 'type it without the control character' : "use your own name or your company's";

@@ -346,7 +346,7 @@ describe('FRAI with a word that vouches for something (round 7)', () => {
       }
       return b / a;
     };
-    const shapes = [(n) => 'Fraisse '.repeat(n), (n) => 'FRAISSE'.repeat(n), (n) => `${'Fraisse '.repeat(n)}Tested`, (n) => `${'Fraisse-'.repeat(n)}x`, (n) => 'FrAiFrAi'.repeat(n), (n) => `${'Fraisse '.repeat(n)}\u0422EST`, (n) => 'x '.repeat(n * 20), (n) => 'F\u0180A\u0180'.repeat(n * 10), (n) => `Fraisse ${'a'.repeat(n * 30)}tested`, (n) => `Fraisse ${'\ua4d4'.repeat(n * 8)}`, (n) => `${'\u0424\u042f\u0410\u0406 '.repeat(n)}`];
+    const shapes = [(n) => 'Fraisse '.repeat(n), (n) => 'FRAISSE'.repeat(n), (n) => `${'Fraisse '.repeat(n)}Tested`, (n) => `${'Fraisse-'.repeat(n)}x`, (n) => 'FrAiFrAi'.repeat(n), (n) => `${'Fraisse '.repeat(n)}\u0422EST`, (n) => 'x '.repeat(n * 20), (n) => 'F\u0180A\u0180'.repeat(n * 10), (n) => `Fraisse ${'a'.repeat(n * 30)}tested`, (n) => `Fraisse ${'\ua4d4'.repeat(n * 8)}`, (n) => `${'\u0424\u042f\u0410\u0406 '.repeat(n)}`, (n) => 'ab '.repeat(n * 10), (n) => `${'Fr '.repeat(n * 10)}Tested`];
     for (const [i, shape] of shapes.entries()) expect(ratio(shape(750), shape(6000)), `shape ${i}`).toBeLessThan(24);
     expect(fraiNameReason(`${'Fraisse '.repeat(3000)}Tested`)).toMatchObject({ kind: 'vouching', word: 'Tested', stem: 'test' });
     // Single letters in a long run, very long words and many different letters never overflow the stack.

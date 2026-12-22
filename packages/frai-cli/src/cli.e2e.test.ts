@@ -222,7 +222,7 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       const r = sh('seal', '--dir', 'cut', '--issuer', 'Ana Developer');
       expect(r.status).toBe(1);
       expect(r.stderr.replace(/\n +/g, ' ')).toBe(
-        `The latest approvals result (${path.join('cut', latest.approvals)}) is missing or cannot be read, so nothing was signed.\nNext: run npx frai test approvals --out cut again, then npx frai seal --dir cut\n`,
+        `The latest approvals result (${path.join('cut', latest.approvals)}) is missing or cannot be read, so nothing was signed.\nNext: run npx frai test approvals --out cut again, then npx frai seal --dir cut --issuer 'Ana Developer'\n`,
       );
       expect(r.stderr).not.toMatch(/ENOENT|ERROR|at .*\.js/);
       expect(existsSync(path.join(dir, 'frai-evidence.frai'))).toBe(false);
@@ -261,7 +261,7 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       const none = sh('seal', '--issuer', 'Ana Developer');
       expect(none.status).toBe(1);
       expect(none.stderr.replace(/\n +/g, ' ')).toBe(
-        'No test results in .frai, so nothing was signed. Results are kept in other folders: .frai-node (approvals, audit-log), .frai-python (approvals, audit-log).\nNext: npx frai seal --dir .frai-node signs the results in .frai-node\n',
+        'No test results in .frai, so nothing was signed. Results are kept in other folders: .frai-node (approvals, audit-log), .frai-python (approvals, audit-log).\nNext: npx frai seal --dir .frai-node --issuer \'Ana Developer\' signs the results in .frai-node\n',
       );
       expect(existsSync(path.join(dir, 'frai-evidence.frai'))).toBe(false);
       // A sealed file says where its results came from: the folder and the agent.
@@ -316,7 +316,7 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       // KN7-4: the list and the end of the sentence name the folder as it is; only the command is
       // quoted for the shell.
       expect(none.stderr.replace(/\n +/g, ' ')).toBe(
-        "No test results in .frai, so nothing was signed. Results are kept in other folders: out/py runs (approvals, audit-log).\nNext: npx frai seal --dir 'out/py runs' signs the results in out/py runs\n",
+        "No test results in .frai, so nothing was signed. Results are kept in other folders: out/py runs (approvals, audit-log).\nNext: npx frai seal --dir 'out/py runs' --issuer 'Ana Developer' signs the results in out/py runs\n",
       );
       // KN6-1: FRAI with a word that vouches for the test is refused, naming the word and what to do.
       const vouch = sh('seal', '--dir', 'out/py runs', '--issuer', 'Frain Security', '--out', 'v.frai');
@@ -398,13 +398,24 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       const none = sh('seal', '--issuer', 'Ana Developer');
       expect(none.status).toBe(1);
       expect(none.stderr.replace(/\n +/g, ' ')).toBe(
-        "No test results in .frai, so nothing was signed. Results are kept in other folders: Ana's runs (approvals, audit-log).\nNext: npx frai seal --dir 'Ana'\\''s runs' signs the results in Ana's runs\n",
+        "No test results in .frai, so nothing was signed. Results are kept in other folders: Ana's runs (approvals, audit-log).\nNext: npx frai seal --dir 'Ana'\\''s runs' --issuer 'Ana Developer' signs the results in Ana's runs\n",
       );
       // The command, with its spaces as typed, works.
       const cmd = /Next: npx frai seal (--dir .+?) signs/.exec(none.stderr.replace(/\n +/g, ' '))![1];
-      const ok = spawnSync('/bin/sh', ['-c', `"${process.execPath}" "${CLI}" seal ${cmd} --issuer 'Ana Developer' --out q.frai`], { cwd: dir, encoding: 'utf8', env, timeout: 60000 });
+      // It keeps the options given (round 10 review, KN9-1): the issuer is in it.
+      const ok = spawnSync('/bin/sh', ['-c', `"${process.execPath}" "${CLI}" seal ${cmd} --out q.frai`], { cwd: dir, encoding: 'utf8', env, timeout: 60000 });
       expect(ok.status, ok.stderr).toBe(0);
       expect(existsSync(path.join(dir, 'q.frai'))).toBe(true);
+    });
+
+    it('KN9-1 (round 10 review): with no results at all, the Next line names the pack asked for and keeps every seal option', () => {
+      const dir = project('seal-none', { 'README.md': '# x\n' });
+      const env = { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, '.cfg') };
+      const r = spawnSync(process.execPath, [CLI, 'seal', '--dir', 'my res', '--packs', 'approvals', '--build', 'v1', '--issuer', 'Acme Labs', '--out', 'a b.frai', '--no-html'], { cwd: dir, encoding: 'utf8', env, timeout: 60000 });
+      expect(r.status).toBe(1);
+      expect(r.stderr.replace(/ \\\n +/g, ' ').replace(/\n +/g, ' ')).toBe(
+        "No test results in my res, so nothing was signed.\nNext: npx frai test approvals --out 'my res' first, then npx frai seal --dir 'my res' --packs approvals --build v1 --issuer 'Acme Labs' --out 'a b.frai' --no-html\n",
+      );
     });
 
     it('CLI-01e: a typo suggests frai check', () => {

@@ -50,8 +50,16 @@ export function displayWidth(s) {
 }
 const visible = displayWidth;
 
-/** A shell command as one word list: a quoted part ("<you>", a claim's words) stays one word. */
-const shellWords = (cmd) => String(cmd).match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
+/**
+ * A shell command as one word list: a quoted part ("<you>", a claim's words) stays one word, and so
+ * does a word that shellArg quoted with an escaped quote in it ('Ana'\''s runs'). A command these
+ * words do not cover in full (an unmatched quote) is one word, so it is never broken inside a quote.
+ */
+function shellWords(cmd) {
+  const s = String(cmd);
+  const words = s.match(/(?:\\.|[^\s"'\\]+|"(?:\\.|[^"\\])*"|'[^']*')+/g) ?? [];
+  return words.join('').replace(/\s/g, '') === s.replace(/\s/g, '') ? words : [s.trim()];
+}
 
 // A command marked with text.js `command`: words joined by no-break spaces, starting with npx
 // (perhaps after a colour code).

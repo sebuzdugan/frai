@@ -35,7 +35,7 @@ function nextStep(reasons) {
   if (/not in the permit's allowed hosts/.test(all)) return `point the permit at the address the agent answers on, or list the host: ${command('npx frai init --permit --force ... --allow-host <host:port>')}`;
   if (/is not valid JSON/.test(all)) return `fix the JSON, or write a new permit: ${command(INIT)}`;
   if (/--authorised is required/.test(all)) return 'add --authorised if you own this agent or its owner allowed the test';
-  return `fix the permit, or write a new one: ${INIT}`;
+  return `fix the permit, or write a new one: ${command(INIT)}`;
 }
 
 const hostOf = (u) => {
