@@ -214,7 +214,13 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       // A URL's key set is never cached.
       expect(existsSync(path.join(dir, '.cfg', 'frai-keys.json'))).toBe(false);
       // A file that does not check out: the next step keeps the key options the report was given.
-      writeFileSync(path.join(dir, 'bad.frai'), readFileSync(path.join(dir, 'ok.frai'), 'utf8').replace('"verdict": "Fails"', '"verdict": "Holds"'));
+      // Flip every pack's verdict, whatever the runs gave, so the file always differs from what was signed.
+      const signed = readFileSync(path.join(dir, 'ok.frai'), 'utf8');
+      const edited = JSON.parse(signed);
+      for (const p of edited.manifest.packs) p.verdict = p.verdict === 'Holds' ? 'Fails' : 'Holds';
+      const editedText = `${JSON.stringify(edited, null, 2)}\n`;
+      expect(editedText).not.toBe(signed);
+      writeFileSync(path.join(dir, 'bad.frai'), editedText);
       const bad = sh('report', 'bad.frai', '--fetch-keys', 'http://127.0.0.1:1/keys.json', '--out', 'bad.html');
       expect(bad.status).toBe(1);
       expect(bad.stderr.replace(/\n +/g, ' ')).toContain("bad.frai does not check out, so no report was written. Run npx frai verify bad.frai --fetch-keys 'http://127.0.0.1:1/keys.json' to see why.");
