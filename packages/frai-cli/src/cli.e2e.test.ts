@@ -168,6 +168,8 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
         [['demo', '--seed', 'xyz'], '--seed must be a whole number from 0 to 4294967295, not "xyz"'],
         [['demo-agent', '--port', 'abc'], '--port must be a whole number from 0 to 65535, not "abc"'],
         [['init', '--permit', '--budget', '0'], '--budget must be a whole number above 0, not "0"'],
+        // A value that holds commander's own words is still named whole (review of round 4).
+        [['test', 'approvals', '--runs', 'x is invalid. y'], '--runs must be a whole number from 1 to 10000, not "x is invalid. y"'],
       ];
       for (const [args, said] of cases) {
         const r = spawnSync(process.execPath, [CLI, ...args], { cwd: empty, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' }, timeout: 20000 });
@@ -211,6 +213,12 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(existsSync(path.join(dir, 'ok.html'))).toBe(true);
       // A URL's key set is never cached.
       expect(existsSync(path.join(dir, '.cfg', 'frai-keys.json'))).toBe(false);
+      // A file that does not check out: the next step keeps the key options the report was given.
+      writeFileSync(path.join(dir, 'bad.frai'), readFileSync(path.join(dir, 'ok.frai'), 'utf8').replace('"verdict": "Fails"', '"verdict": "Holds"'));
+      const bad = sh('report', 'bad.frai', '--fetch-keys', 'http://127.0.0.1:1/keys.json', '--out', 'bad.html');
+      expect(bad.status).toBe(1);
+      expect(bad.stderr.replace(/\n +/g, ' ')).toContain("bad.frai does not check out, so no report was written. Run npx frai verify bad.frai --fetch-keys 'http://127.0.0.1:1/keys.json' to see why.");
+      expect(existsSync(path.join(dir, 'bad.html'))).toBe(false);
     });
 
     it('CLI-01e: a typo suggests frai check', () => {

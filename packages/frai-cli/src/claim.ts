@@ -401,7 +401,9 @@ async function runReport(file: string, options: Opts): Promise<number> {
     return 1;
   }
   if (!v.ok) {
-    sayErr('', `${file} does not check out, so no report was written. Run npx frai verify ${file} to see why.`);
+    // The same key options, so the command checks against the same key set as this report did.
+    const keys = options.fetchKeys ? ` --fetch-keys${typeof options.fetchKeys === 'string' ? ` ${Claim.shellArg(options.fetchKeys)}` : ''}` : options.keys ? ` --keys ${Claim.shellArg(options.keys)}` : '';
+    sayErr('', Claim.printable(`${file} does not check out, so no report was written. Run npx frai verify ${Claim.shellArg(file)}${keys} to see why.`));
     return 1;
   }
   const out = options.out ?? htmlPathFor(file);

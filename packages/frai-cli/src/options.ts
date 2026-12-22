@@ -15,6 +15,9 @@ export const printable = (value: string): string => Claim.printable(value);
 /** What a range reads as: " from 1 to 10000", " (0 or more)", " above 0". */
 const range = (min: number, max?: number) => (max !== undefined ? ` from ${min} to ${max}` : min === 0 ? ' (0 or more)' : ` above ${min - 1}`);
 
+// The message of the last number option refused, which commander prints after its own words.
+let refused: string | null = null;
+
 /**
  * A parser for an option that takes a whole number, from `min` (to `max`). "abc", "2.5", "", "1e3"
  * and "0x10" are refused with "--runs must be a whole number from 1 to 10000, not "abc"".
@@ -23,7 +26,8 @@ export function whole(flag: string, min: number, max?: number) {
   return (value: string): number => {
     const n = /^\d+$/.test(value) ? Number(value) : Number.NaN;
     if (Number.isSafeInteger(n) && n >= min && (max === undefined || n <= max)) return n;
-    const e = new InvalidArgumentError(`${flag} must be a whole number${range(min, max)}, not "${Claim.printable(value)}"`);
+    refused = `${flag} must be a whole number${range(min, max)}, not "${Claim.printable(value)}"`;
+    const e = new InvalidArgumentError(refused);
     e.exitCode = 2;
     throw e;
   };
@@ -32,11 +36,13 @@ export function whole(flag: string, min: number, max?: number) {
 /**
  * Commander's errors on stderr, wrapped to its width. An invalid option value prints only the
  * option's own message, after "frai: "; other errors ("unknown option") keep commander's words.
+ * The message is found as written, so a value that holds commander's words cannot cut it short.
  */
 export function writeCommanderError(str: string, write: (s: string) => void) {
   const text = str.replace(/\n+$/, '');
+  // Commander's own messages (allowed choices) never hold the value, so the last " is invalid. " is theirs.
   const at = text.lastIndexOf(' is invalid. ');
-  const own = text.startsWith("error: option '") && at >= 0 ? text.slice(at + ' is invalid. '.length) : null;
+  const own = !text.startsWith("error: option '") ? null : refused !== null && text.endsWith(` is invalid. ${refused}`) ? refused : at >= 0 ? text.slice(at + ' is invalid. '.length) : null;
   const lines = own === null ? Claim.report.messageLines('', text, screenWidth(process.stderr)) : Claim.report.messageLines('frai: ', own, screenWidth(process.stderr));
   write(`${lines.join('\n')}\n`);
 }
