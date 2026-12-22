@@ -262,6 +262,38 @@ printf '%s' "$OUT" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end'
 node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('frai.permit.json'));p.expires=null;fs.writeFileSync('permit-noexpiry.json',JSON.stringify(p,null,2))"
 expect "#12 permit with expires null -> clear message" 2 "has no expiry date" -- npx --no-install frai test approvals --permit permit-noexpiry.json --runs 2
 
+say "14. what the READMEs show"
+# Every npx frai command in a bash or yaml block of the two main READMEs, in the order shown and in a
+# fresh folder, against the example agent they point to. Then the demo output they quote, line by
+# line. Skipped: npx frai, npx frai check and plain npx frai init, which are about this repo or a
+# site, not the claim kit. A misspelled command is run, so it fails here.
+DOC_PORT=$((NODE_PORT + 7))
+PORT="$DOC_PORT" node "$REPO/examples/claim-kit-agent/agent.mjs" > "$WORK/example-agent.log" 2>&1 & PIDS+=($!)
+wait_for "http://127.0.0.1:$DOC_PORT/frai/audit-log"
+frai() { "$APP/node_modules/.bin/frai" "$@"; }
+in_blocks() { awk -v kind="$1" '$0 == "```" kind {on=1; next} /^```$/ {on=0} on' "$2"; }
+"$APP/node_modules/.bin/frai" demo > "$WORK/readme-demo.txt" 2>&1
+for DOC in README.md packages/frai-cli/README.md; do
+  for KIND in bash yaml; do
+    mkdir -p "$WORK/readme" && cd "$WORK/readme"
+    COUNT=0
+    while IFS= read -r CMD; do
+      case "$CMD" in frai | "frai init" | "frai check "*) continue ;; esac
+      COUNT=$((COUNT + 1))
+      expect "$DOC: npx $CMD" 0 "." -- eval "${CMD//:4430/:$DOC_PORT}"
+    done < <(in_blocks "$KIND" "$REPO/$DOC" | sed -nE 's/ +#.*$//; s/^(- run: )?npx (frai( .*)?)$/\2/p')
+    [ "$COUNT" -gt 0 ] || bad "$DOC: no claim-kit command found in its $KIND blocks"
+    cd "$APP" && rm -rf "$WORK/readme"
+  done
+  if grep -q "127.0.0.1:42221" "$WORK/readme-demo.txt"; then
+    QUOTED="$(in_blocks text "$REPO/$DOC" | grep -vE '^ *\.\.\.$')"
+    MISSING="$(printf '%s\n' "${QUOTED:-(no demo output quoted)}" | grep -vFx -f "$WORK/readme-demo.txt")"
+    [ -z "$MISSING" ] && ok "$DOC: the demo output it quotes is what frai demo prints" || { bad "$DOC: quotes lines frai demo does not print"; printf '%s\n' "$MISSING"; }
+  else
+    echo "SKIP  $DOC: port 42221 is taken, so frai demo prints other counts than the ones it quotes"
+  fi
+done
+
 say "summary"
 echo "PASS $PASSES   FAIL $FAILS"
 cleanup
