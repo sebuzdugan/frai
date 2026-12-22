@@ -319,9 +319,11 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     const older = list.filter((g) => g !== newest).flatMap((g) => g.packs);
     const said = list.map((g) => `${g.packs.join(' and ')} under permit ${g.permit} (agent ${g.agent})`).join(', ');
     const packsOpt = `--packs ${newest.packs.join(',')}`;
+    // One permit with two agents is named as such, not as two permits.
+    const onePermit = new Set(list.map((g) => g.permit)).size === 1;
     return refuse(
-      `the results were tested under different permits: ${said}`,
-      Claim.printable(`test ${older.join(' and ')} again under the permit of ${newest.packs.join(' and ')} (the newest result), then ${sealCmd}; or sign only ${newest.packs.join(' and ')}: ${sealCmd} ${packsOpt}`),
+      `the results were tested ${onePermit ? 'against different agents' : 'under different permits'}: ${said}`,
+      Claim.printable(`test ${older.join(' and ')} again ${onePermit ? 'against the agent' : 'under the permit'} of ${newest.packs.join(' and ')} (the newest result), then ${sealCmd}; or sign only ${newest.packs.join(' and ')}: ${sealCmd} ${packsOpt}`),
     );
   }
   if (label !== Claim.LABELS.self && label !== Claim.LABELS.frai) return refuse(`--label must be ${Claim.LABELS.self} or ${Claim.LABELS.frai}, not "${label}"`, `leave --label out: frai seal signs ${Claim.LABELS.self} files`);

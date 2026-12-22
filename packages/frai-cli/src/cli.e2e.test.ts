@@ -6,7 +6,7 @@
  * Build first: pnpm build, then pnpm --filter frai exec vitest run.
  */
 import { spawnSync } from 'child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, appendFileSync } from 'fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, appendFileSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -284,6 +284,20 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(said).toContain('Next: test approvals again under the permit of audit-log (the newest result), then npx frai seal --dir mixed; or sign only audit-log: npx frai seal --dir mixed --packs audit-log');
       expect(existsSync(path.join(dir, 'mixed.frai'))).toBe(false);
       expect(mixed.stderr).not.toMatch(/^frai seal: /m);
+      // One permit, two agents: named as two agents, not two permits.
+      const copy = path.join(dir, 'agents');
+      mkdirSync(copy);
+      for (const pack of ['approvals', 'audit-log']) cpSync(path.join(dir, '.frai-python', latest[pack]), path.join(copy, pack), { recursive: true });
+      const moved = JSON.parse(readFileSync(path.join(copy, 'audit-log', 'result.json'), 'utf8'));
+      moved.target.agent_url = 'http://127.0.0.1:1/other';
+      writeFileSync(path.join(copy, 'audit-log', 'result.json'), JSON.stringify(moved));
+      writeFileSync(path.join(copy, 'latest.json'), JSON.stringify({ approvals: 'approvals', 'audit-log': 'audit-log' }));
+      const agents = sh('seal', '--dir', 'agents', '--issuer', 'Ana Developer', '--out', 'agents.frai');
+      expect(agents.status).toBe(2);
+      expect(agents.stderr).toMatch(/^frai seal refused: nothing was signed\.\n  ✗ the results were tested against different agents: /);
+      expect(agents.stderr.replace(/\n +/g, ' ')).toContain('Next: test ');
+      expect(agents.stderr.replace(/\n +/g, ' ')).toMatch(/again against the agent of (approvals|audit-log) \(the newest result\)/);
+      expect(agents.stderr).not.toContain('different permits');
     });
 
     it('CLI-01e: a typo suggests frai check', () => {
