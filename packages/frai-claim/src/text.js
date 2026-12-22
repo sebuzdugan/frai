@@ -136,9 +136,15 @@ function fold(name) {
   return out;
 }
 
-// Digits and a sign drawn like letters in a word ("TRU5TED", "T3ST", "$EAL"). Only the vouching
-// check reads them (see vouchingWord): elsewhere they end a word, as before.
-const DIGIT_LETTER = { '0': 'o', '3': 'e', '5': 's', '7': 't', '8': 'b', '9': 'g', $: 's' };
+// Digits, a sign and small capitals drawn like letters in a word ("TRU5TED", "T3ST", "$EAL",
+// "ᴛᴇꜱᴛᴇᴅ"). Only the vouching check reads them (see vouchingWord): elsewhere digits end a word
+// and small capitals are look-alikes the table does not know, as before.
+const DIGIT_LETTER = {
+  '0': 'o', '3': 'e', '5': 's', '7': 't', '8': 'b', '9': 'g', $: 's',
+  '\u1d00': 'a', '\u0299': 'b', '\u1d04': 'c', '\u1d05': 'd', '\u1d07': 'e', '\ua730': 'f', '\u0262': 'g', '\u029c': 'h', '\u026a': 'i', '\u1d0a': 'j',
+  '\u1d0b': 'k', '\u029f': 'l', '\u1d0d': 'm', '\u0274': 'n', '\u1d0f': 'o', '\u1d18': 'p', '\u0280': 'r', '\ua731': 's', '\u1d1b': 't', '\u1d1c': 'u',
+  '\u1d20': 'v', '\u1d21': 'w', '\u028f': 'y', '\u1d22': 'z',
+};
 
 /**
  * The name as words, the way a reader takes it in: each word a list of characters, each one a
@@ -147,8 +153,8 @@ const DIGIT_LETTER = { '0': 'o', '3': 'e', '5': 's', '7': 't', '8': 'b', '9': 'g
  * letter is I ("FRA|"); with it true every symbol and punctuation mark only separates words
  * ("F✓R✓A✓I" is F R A I). Single letters in a row, with only spaces, symbols or punctuation
  * between them, join into one word ("F R A I", "F.R.A.I", "F→R→A→I" read as FRAI). With `digits`,
- * the digits and sign of DIGIT_LETTER read as their letters too. Each character keeps `at` and
- * `end`, where it came from in the name.
+ * the digits, sign and small capitals of DIGIT_LETTER read as their letters too. Each character
+ * keeps `at` and `end`, where it came from in the name.
  */
 function readAs(name, { symbolsSplit = false, digits = false } = {}) {
   const folded = fold(name);
@@ -300,9 +306,6 @@ function endsAName(pre, four) {
   return !AROUND_A_BRAND.some((w) => w.length >= 3 && (letters.startsWith(w) || letters.endsWith(w)));
 }
 
-// The letters of a piece of a word, lowercase; '' when it is only digits ("FRAI2" ends with FRAI).
-const lettersOf = (chars) => (chars.every((x) => x.digit) ? '' : chars.map((x) => x.c).join('').toLowerCase());
-
 /**
  * Whether one word or part reads as FRAI: it is FRAI or ends with it (TrustFRAI, SFRAI), letters
  * drawn like I after it included (FRAIǃ, FRAII), unless it is a longer name in lower case that
@@ -310,14 +313,26 @@ const lettersOf = (chars) => (chars.every((x) => x.digit) ? '' : chars.map((x) =
  * words people put next to a brand (FRAILABS, FRAIVERIFIED, FRAILABSINC); or FRAI sits inside it
  * next to such a word (TrustFRAIL). Any other word that starts with or holds the letters is an
  * ordinary word or name: Fraisse, Fraioli, frail, unafraid, rafraichir. With `capitals`, only FRAI
- * written in capitals counts.
+ * written in capitals counts. The part's letters (lower case; none when they are all digits, so
+ * "FRAI2" ends with FRAI) are worked out once, so a long part is read in time that grows with its length (round 7 review).
  */
 function partReadsFrai(part, { capitals = false } = {}) {
+  const text = [''];
+  const letters = [0];
+  part.forEach((x, k) => {
+    text.push(x.c.toLowerCase());
+    letters[k + 1] = letters[k] + (x.digit ? 0 : 1);
+  });
+  const from = [0];
+  for (let k = 1; k < text.length; k++) from[k] = from[k - 1] + text[k].length;
+  const all = text.join('');
+  // The letters of part.slice(a, b), or '' when every character there is a digit.
+  const lettersIn = (a, b) => (letters[b] - letters[a] === 0 ? '' : all.slice(from[a], from[b]));
   for (let p = 0; p + 4 <= part.length; p++) {
     const four = part.slice(p, p + 4);
     if (!readsFrai(four) || (capitals && four.some(lower))) continue;
-    const before = lettersOf(part.slice(0, p));
-    const after = lettersOf(part.slice(p + 4));
+    const before = lettersIn(0, p);
+    const after = lettersIn(p + 4, part.length);
     if (!after && endsAName(part.slice(0, p), four)) continue;
     if (!after || /^i+$/.test(after)) return true;
     if (!before) {
@@ -362,53 +377,112 @@ const VOUCHING = [
   // English
   'test', 'cert', 'valid', 'verif', 'approv', 'audit', 'assur', 'guarant', 'endors', 'trust', 'seal', 'guard', 'shield', 'accredit', 'inspect', 'review',
   'compli', 'conform', 'official', 'stamp', 'badge', 'safe', 'secur', 'check', 'vouch', 'warrant', 'vetted', 'licens', 'licenc', 'authoriz', 'authoris',
-  'award', 'signed', 'signat', 'proof', 'passed',
+  'award', 'signed', 'signat', 'proof', 'passed', 'recommend', 'genuin', 'authentic', 'accepted', 'confirmed', 'registered', 'cleared',
   // German, Dutch and the Nordic languages
   'zertif', 'pruf', 'pruef', 'genehm', 'zugelass', 'zulass', 'begutacht', 'sicher', 'vertrau', 'konform', 'akkredit', 'inspekt', 'offiziell',
-  'gekeurd', 'keurmerk', 'veilig', 'vertrouw', 'zegel', 'godkand', 'godkend', 'godkjen', 'sertif',
+  'gekeurd', 'keurmerk', 'veilig', 'vertrouw', 'zegel', 'godkand', 'godkend', 'godkjen', 'sertif', 'kontrollier', 'gecontroleerd',
   // French, Spanish, Italian, Portuguese and Romanian
   'approuv', 'aprob', 'aprov', 'garant', 'homolog', 'omolog', 'agree', 'autoris', 'autoriz', 'officiel', 'oficial', 'ufficial', 'confian', 'fiduc',
-  'sceau', 'sicur', 'collaud', 'ispezion', 'acredit', 'avalad',
+  'sceau', 'sicur', 'collaud', 'ispezion', 'acredit', 'avalad', 'controle', 'controllat',
   // Polish
-  'weryfik', 'zatwierdz', 'audyt', 'gwarant', 'bezpiecz', 'zaufan', 'akredyt',
+  'weryfik', 'zatwierdz', 'audyt', 'gwarant', 'bezpiecz', 'zaufan', 'akredyt', 'sprawdz',
 ];
 
 // i and l are drawn alike in many fonts ("SEAI", "VAlID"), so either stands for the other.
 const sameLetter = (c, s) => c === s || (c === 'i' && s === 'l') || (c === 'l' && s === 'i');
 
-/** The first vouching stem in a piece of a word, or null. One wildcard may stand in for a letter. */
-function vouchingStemIn(piece) {
-  const cs = piece.map((x) => x.c.toLowerCase());
-  for (const stem of VOUCHING) {
-    for (let q = 0; q + stem.length <= piece.length; q++) {
-      let wild = 0;
-      let k = 0;
-      for (; k < stem.length; k++) {
-        if (sameLetter(cs[q + k], stem[k])) continue;
-        if (piece[q + k].wild && ++wild <= 1) continue;
+/** Whether `stem` is spelt at `q` in a word read as `cs` (lower case). One wildcard may stand in for a letter. */
+function stemAt(word, cs, q, stem) {
+  if (q + stem.length > word.length) return false;
+  let wild = 0;
+  for (let k = 0; k < stem.length; k++) {
+    if (sameLetter(cs[q + k], stem[k])) continue;
+    if (word[q + k].wild && ++wild <= 1) continue;
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Where each vouching stem is spelt in a word: for each stem of VOUCHING, in order, the first and
+ * last place it starts, or null. Worked out once per word, so a long name is read in linear time.
+ */
+function stemPlaces(word) {
+  const cs = word.map((x) => x.c.toLowerCase());
+  return VOUCHING.map((stem) => {
+    let first = -1;
+    let last = -1;
+    for (let q = 0; q + stem.length <= word.length; q++) {
+      if (!stemAt(word, cs, q, stem)) continue;
+      if (first < 0) first = q;
+      last = q;
+    }
+    return first < 0 ? null : { stem, first, last };
+  });
+}
+
+/**
+ * Words joined by one hyphen, apostrophe, dot or middle dot ("Cer-tified", "Tru'sted",
+ * "VERI-FIED") read as one word when a stem starts at the start of one of them and runs on across
+ * the join. Only such a stem counts, so "Coast-Estate" is not "test". Gives, for each chain of
+ * joined words, its first and last word and the stem, or nothing.
+ */
+const JOIN = /^[-\u2010\u2011'\u2019.\u00b7\u2027]$/u;
+const LONGEST_STEM = Math.max(...VOUCHING.map((s) => s.length));
+function joinedStems(words, name) {
+  const out = [];
+  for (let a = 0; a < words.length; a++) {
+    let b = a;
+    while (b + 1 < words.length && words[b].length && words[b + 1].length && JOIN.test(name.slice(words[b][words[b].length - 1].end, words[b + 1][0].at))) b++;
+    for (let k = a; k < b; k++) {
+      if (words[k].length >= LONGEST_STEM) continue;
+      // Only as many joined words as the longest stem can reach.
+      let e = k;
+      let start = [...words[k]];
+      while (e < b && start.length < LONGEST_STEM) start = start.concat(words[++e]);
+      const cs = start.map((x) => x.c.toLowerCase());
+      const stem = VOUCHING.find((s) => s.length > words[k].length && stemAt(start, cs, 0, s));
+      if (stem) {
+        let to = k;
+        for (let n = words[k].length; n < stem.length; n += words[to].length) to++;
+        out.push({ from: k, to: b, stem, piece: words.slice(k, to + 1).flat() });
         break;
       }
-      if (k === stem.length) return stem;
     }
+    a = b;
   }
-  return null;
+  return out;
 }
 
 /**
  * In one reading (see `readAs`), the word that pairs a vouching stem with FRAI: once four
  * characters in a row in a word spell FRAI (see `readsFrai`), every other word and the letters
- * before and after those four in their own word are searched for a stem. Words are searched one
- * at a time, so "Point Estates" is not "test".
+ * before and after those four in their own word are searched for a stem, then words joined by a
+ * hyphen or apostrophe (see joinedStems). Words are searched one at a time, so "Point Estates" is
+ * not "test". Each word is read once (see stemPlaces), so a long name costs no more than its length.
  */
-function vouchingWord(words) {
+function vouchingWord(words, name) {
+  const places = words.map(() => null);
+  const placesOf = (j) => (places[j] ??= stemPlaces(words[j]));
+  const stemOf = (j) => placesOf(j).find(Boolean)?.stem ?? null;
+  // The first word with a stem, and for each word the next one after it with a stem.
+  const firstWith = words.findIndex((_, j) => stemOf(j));
+  const nextWith = new Array(words.length + 1).fill(-1);
+  for (let j = words.length - 1; j >= 0; j--) nextWith[j] = stemOf(j) ? j : nextWith[j + 1];
+  let joined = null;
   for (let i = 0; i < words.length; i++) {
     for (let p = 0; p + 4 <= words[i].length; p++) {
       if (!readsFrai(words[i].slice(p, p + 4))) continue;
-      const rest = [...words.slice(0, i), words[i].slice(0, p), words[i].slice(p + 4), ...words.slice(i + 1)];
-      for (const piece of rest) {
-        const stem = vouchingStemIn(piece);
-        if (stem) return { piece, stem };
-      }
+      // In order: the words before, the letters before FRAI, the letters after it, the words after.
+      if (firstWith >= 0 && firstWith < i) return { piece: words[firstWith], stem: stemOf(firstWith) };
+      const before = placesOf(i).find((x) => x && x.first + x.stem.length <= p);
+      if (before) return { piece: words[i].slice(0, p), stem: before.stem };
+      const after = placesOf(i).find((x) => x && x.last >= p + 4);
+      if (after) return { piece: words[i].slice(p + 4), stem: after.stem };
+      if (nextWith[i + 1] >= 0) return { piece: words[nextWith[i + 1]], stem: stemOf(nextWith[i + 1]) };
+      joined ??= joinedStems(words, name);
+      const chain = joined.find((c) => i < c.from || i > c.to);
+      if (chain) return { piece: chain.piece, stem: chain.stem };
     }
   }
   return null;
@@ -423,7 +497,7 @@ function vouchingWord(words) {
 export function fraiNameReason(name) {
   if (readingSaysFrai(readAs(name)) || readingSaysFrai(readAs(name, { symbolsSplit: true }))) return { word: null };
   for (const symbolsSplit of [false, true]) {
-    const hit = vouchingWord(readAs(name, { symbolsSplit, digits: true }));
+    const hit = vouchingWord(readAs(name, { symbolsSplit, digits: true }), String(name ?? ''));
     if (hit) {
       const at = Math.min(...hit.piece.map((x) => x.at));
       const end = Math.max(...hit.piece.map((x) => x.end));

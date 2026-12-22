@@ -18,7 +18,7 @@ import { checkEngagement, checkPrevious, checkReview } from './engagement.js';
 import { parseStrictJson } from './strict-json.js';
 import { runSeed } from './prng.js';
 import { toolKey } from './names.js';
-import { isTestKey, looksLikeFrai, printable, unsafeTextIn } from './text.js';
+import { fraiNameReason, isTestKey, printable, unsafeTextIn } from './text.js';
 import { kind, manifestProblems, shown } from './shape.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
 
@@ -356,7 +356,12 @@ function checkSigner(env, m, manifestHash, ctx) {
     // A self-tested file must say so, and must not borrow FRAI's name: anyone can make a key.
     const problems = [];
     const name = String(m.issuer?.name ?? '');
-    if (looksLikeFrai(name)) problems.push(`the issuer name "${printable(name)}" says FRAI, but the file is signed with a developer's own key (${id}), not a FRAI key`);
+    // Name the vouching word when that is why (round 7), so the reader sees which word to drop.
+    const why = fraiNameReason(name);
+    if (why) {
+      const says = why.word === null ? 'says FRAI' : `holds the letters FRAI and the word "${printable(why.word)}", so it reads as FRAI vouching for the test`;
+      problems.push(`the issuer name "${printable(name)}" ${says}, but the file is signed with a developer's own key (${id}), not a FRAI key`);
+    }
     if (!Array.isArray(m.notes) || !m.notes.includes(SELF_TESTED_NOTE)) problems.push('it does not carry the self-tested note');
     if (m.disclaimer !== DISCLAIMER) problems.push('its disclaimer is not the self-tested one');
     add(problems.length === 0, 'Self-tested: the file says so and does not name FRAI as its issuer', problems.length ? problems.join('; ') : `issuer "${printable(name)}", developer key ${id}`);
