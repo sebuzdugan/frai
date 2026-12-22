@@ -73,7 +73,10 @@ function walk(root, dir, files) {
 /** Finds notice wording anywhere a user-facing string can live: components, templates, locale files. */
 /** A line that holds a system prompt or model instructions rather than text shown to people. */
 const PROMPT_LINE = /\b(?:system_?prompt|system_?message|SYSTEM_PROMPT|instructions)\b\s*[:=]|role\s*:\s*['"]system['"]|\bsystem\s*=\s*['"`]/i;
-/** Every line of product code a person could see: no tests, docs, prompts or comments. */
+/** A line that opens a Python string in triple quotes, and a line after which such a string is a value, not a docstring. */
+const TRIPLE_QUOTE = /^\s*[rub]{0,2}("""|''')/i;
+const TAKES_A_VALUE = /[([{,=+%\\]\s*$/;
+/** Every line of product code a person could see: no tests, docs, prompts, docstrings or comments. */
 function* productLines(root) {
     const files = [];
     walk(root, root, files);
@@ -93,7 +96,23 @@ function* productLines(root) {
             continue;
         const lines = text.split('\n');
         let inPrompt = false;
+        const python = /\.py$/i.test(file);
+        let docstring = '';
+        let before = '';
         for (let i = 0; i < lines.length; i++) {
+            if (docstring) {
+                if (lines[i].includes(docstring))
+                    docstring = '';
+                continue;
+            }
+            const quote = python && !TAKES_A_VALUE.test(before) ? lines[i].match(TRIPLE_QUOTE)?.[1] : undefined;
+            if (lines[i].trim())
+                before = lines[i];
+            if (quote) {
+                if (lines[i].split(quote).length < 3)
+                    docstring = quote;
+                continue;
+            }
             if (inPrompt) {
                 if (lines[i].includes('`'))
                     inPrompt = false;
@@ -191,7 +210,7 @@ const VENDOR_WORDS = [
     { match: /mistral/i, name: 'Mistral', words: /mistral/i },
     { match: /groq/i, name: 'Groq', words: /groq/i },
     { match: /replicate/i, name: 'Replicate', words: /replicate/i },
-    { match: /huggingface|hugging face|hf_inference|transformers/i, name: 'Hugging Face', words: /hugging\s?face|transformers/i },
+    { match: /huggingface|hugging face|hf_inference|transformers/i, name: 'Hugging Face', words: /hugging\s?face|\bhf[\s_-]inference|transformers/i },
     { match: /ollama/i, name: 'Ollama', words: /ollama|llama/i },
     { match: /langchain/i, name: 'LangChain', words: /langchain/i },
     { match: /llama_index|llamaindex/i, name: 'LlamaIndex', words: /llama\s?index/i },
@@ -223,6 +242,8 @@ const FIELD_LINE = /^\s*[-*]\s*\*\*([^*]+?):?\*\*\s*(?:\([^)]*\))?\s*:?\s*(.*)$/
 export const NOTICE_ELSEWHERE_FIELD = 'Notice outside this repo';
 const ELSEWHERE_LABEL = /\b(?:notice|disclosure)\b.*\b(?:outside|elsewhere)\b/i;
 const DISCLOSURE_LABEL = /disclos|users?\s+(?:know|are\s+told|learn)|\bnotice\b|\bai\s+label\b/i;
+/** Labels that can only mean "are users told it is AI?"; "Incident notice" also has the word notice. */
+const USERS_TOLD_LABEL = /\busers?\s+(?:disclosure|know|are\s+told|learn)|\bai\s+(?:label|notice|disclosure)\b/i;
 const NOT_AN_ANSWER = /NEEDS HUMAN INPUT|\b(?:TBD|TODO|FIXME|XXX)\b|^\s*[<[(]?\s*fill\s+(?:this\s+)?in\b/i;
 /** "none", "n/a", "no notice yet", "none exists": the spec admits there is no notice. */
 const SAYS_NONE = /^(?:none|no|n\/?a|nothing|not\s+yet|not\s+applicable)\b|\bnone\s+(?:exists|yet|today|so\s+far)\b|\bno\s+(?:notice|disclosure|label|banner)\b|\bnot\s+(?:yet\s+)?(?:shown|disclosed|told|displayed|implemented)\b|\bno\s+(?:way|user-facing)\b/i;
@@ -246,7 +267,8 @@ const answered = (value) => value.length >= 3 && !NOT_AN_ANSWER.test(value) && !
  * not empty, not a placeholder or NEEDS HUMAN INPUT, and not "none".
  */
 export function specDisclosure(specText) {
-    const field = specFields(specText, DISCLOSURE_LABEL).find((f) => !ELSEWHERE_LABEL.test(f.label));
+    const fields = specFields(specText, DISCLOSURE_LABEL).filter((f) => !ELSEWHERE_LABEL.test(f.label));
+    const field = fields.find((f) => USERS_TOLD_LABEL.test(f.label)) ?? fields[0];
     return field ? { ...field, claimed: answered(field.value) } : null;
 }
 /**

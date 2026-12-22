@@ -90,6 +90,27 @@ describe('notices in the main EU languages, as on the site check', () => {
   });
 });
 
+describe('findNoticeInCode: Python', () => {
+  const NOTICE = 'You are chatting with an AI assistant.';
+  it.each([
+    ['one line', `"""${NOTICE}"""\nx = 1\n`],
+    ['several lines', `"""Chat module.\n\n${NOTICE}\n"""\nx = 1\n`],
+    ['in a function', `def reply(q):\n    '''\n    ${NOTICE}\n    '''\n    return q\n`],
+    ['a raw docstring', `def reply(q):\n    r"""${NOTICE}"""\n    return q\n`],
+  ])('a docstring is not a notice: %s', (_name, source) => {
+    expect(findNoticeInCode(project({ 'app/chat.py': source }))).toEqual([]);
+  });
+
+  it.each([
+    ['a string', `st.title("${NOTICE}")\n`, 1],
+    ['triple quotes in a call', `st.markdown(\n    """\n    ${NOTICE}\n    """\n)\n`, 3],
+    ['triple quotes in an assignment', `WELCOME = """\n${NOTICE}\n"""\n`, 2],
+    ['after a docstring', `def page():\n    """The chat page."""\n    st.title("${NOTICE}")\n`, 3],
+  ])('text the code shows is a notice: %s', (_name, source, line) => {
+    expect(findNoticeInCode(project({ 'app/chat.py': source }))[0]).toMatchObject({ file: 'app/chat.py', line });
+  });
+});
+
 describe('collectUiText (for --any-language)', () => {
   it('collects sentences people see, in any language, and leaves code out', () => {
     const root = project({
@@ -154,6 +175,8 @@ describe('unmentionedInSpec: providers called over plain HTTP', () => {
     expect(unmentionedInSpec(['Google Gemini API', 'Google Vertex AI'], 'Nothing.')).toEqual(['Google Gemini']);
     expect(unmentionedInSpec(['xAI API', 'Amazon Bedrock', 'DeepSeek API'], 'Grok answers; Claude on AWS.')).toEqual(['DeepSeek']);
     expect(unmentionedInSpec(['@ai-sdk/xai'], 'Built with the Vercel AI SDK.')).toEqual([]);
+    expect(unmentionedInSpec(['HF_INFERENCE_URL'], 'Answers come from HF Inference.')).toEqual([]);
+    expect(unmentionedInSpec(['HF_INFERENCE_URL'], 'Answers come from our own model.')).toEqual(['Hugging Face']);
   });
 });
 
@@ -175,6 +198,14 @@ describe('specDisclosure: what the spec says users are told', () => {
   it('ignores the example answers in HTML comments, and specs with no such field', () => {
     expect(specDisclosure('<!-- - **User disclosure**: "AI assistant" label -->\n- **User disclosure**:')?.claimed).toBe(false);
     expect(specDisclosure('# Spec\n\nNo transparency answers yet.')).toBeNull();
+  });
+
+  it('reads the answer about users, not another notice or disclosure that comes first', () => {
+    const before = '- **Incident notice**: to the regulator within 72 hours\n- **Vulnerability disclosure**: security@example.com\n';
+    expect(specDisclosure(`${before}- **User disclosure**: none yet`)).toMatchObject({ label: 'User disclosure', line: 3, claimed: false });
+    expect(specDisclosure(`${before}- **How users know AI is involved**: a label in the header`)).toMatchObject({ line: 3, claimed: true });
+    expect(specDisclosure(`${before}- **AI label**: shown on every answer`)).toMatchObject({ label: 'AI label', claimed: true });
+    expect(specDisclosure('- **Chat notice**: shown above the box')).toMatchObject({ label: 'Chat notice', claimed: true });
   });
 });
 

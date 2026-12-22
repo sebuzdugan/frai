@@ -178,7 +178,7 @@ Since 2 August 2026, EU AI Act Article 50 says people must be told when they're 
 
 `frai init` writes this workflow for you. It fails when:
 
-- AI ships without a notice: the code calls AI and nothing in the UI tells people,
+- AI ships without a notice: the code calls AI and nothing in the UI tells people (prediction-only machine learning, such as scikit-learn, is exempt),
 - the spec says users are told, but the code has no such notice,
 - the spec still has open questions,
 - AI code lands with no spec,

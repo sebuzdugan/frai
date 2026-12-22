@@ -404,7 +404,7 @@ export async function runReview(options: ReviewOptions = {}): Promise<number> {
   // The spec says users are told, the code shows no such notice: the spec is not the source of truth.
   const disclosureUnbacked = Boolean(disclosure?.claimed) && !noticeInCode.length && !noticeElsewhere;
   const ciReasons = options.ci
-    ? ciFailures({ root, scan, site, gate, specPath, specRel, aiInCode, staleFor, noticeMissing, disclosureUnbacked, disclosure, siteOnly: Boolean(options.siteOnly) })
+    ? ciFailures({ root, scan, site, gate, specPath, specRel, aiInCode, staleFor, noticeMissing, disclosureUnbacked, disclosure, noticeElsewhere, siteOnly: Boolean(options.siteOnly) })
     : [];
 
   if (options.json) {
@@ -551,7 +551,7 @@ export async function runReview(options: ReviewOptions = {}): Promise<number> {
       next.push(`add the notice ${specRel} describes to your UI, or correct "${disclosure.label}" in ${specRel}:${disclosure.line}`);
     }
     if (!url && !options.offline && !options.siteOnly) next.push('npx frai check yourcompany.com     check the live site too');
-    if (site && !('error' in site) && site.verdict === 'gap' && !next.some((n) => n.startsWith('show a notice'))) {
+    if (site && !('error' in site) && site.verdict === 'gap' && !noticeElsewhere && !next.some((n) => n.startsWith('show a notice'))) {
       next.push('add a notice where people meet the AI, for example: "You are chatting with an AI assistant."');
     }
     if (site && 'error' in site) {
@@ -613,11 +613,13 @@ function ciFailures(c: {
   noticeMissing: boolean;
   disclosureUnbacked: boolean;
   disclosure: { label: string; value: string; line: number } | null;
+  noticeElsewhere: NoticeElsewhere | null;
   siteOnly: boolean;
 }): CiFailure[] {
   const out: CiFailure[] = [];
   const elsewhereHint = `If the notice is shown outside this repo (a hosted widget's settings), say where: --notice-elsewhere "<where>", or "- **${NOTICE_ELSEWHERE_FIELD}**: <where>" in the spec`;
-  if (c.site && !('error' in c.site) && c.site.verdict === 'gap') {
+  // A declared notice is one the site check cannot see either (a widget's own greeting).
+  if (c.site && !('error' in c.site) && c.site.verdict === 'gap' && !c.noticeElsewhere) {
     out.push({ id: 'site-gap', reason: `${c.site.url} uses AI and does not tell visitors.`, fix: 'add a notice where people meet the AI, for example: "You are chatting with an AI assistant."' });
   }
   if (c.siteOnly) return out;
