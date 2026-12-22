@@ -84,7 +84,7 @@ describe('an aligned row', () => {
       const lines = row('Saved', `the result is in ${path}`, { width });
       expect(widest(lines)).toBeLessThanOrEqual(width);
       // Every line after the first starts at the value column (15), never further left or right.
-      expect(lines[0]).toMatch(/^  Saved {8}\S/);
+      expect(lines[0]).toMatch(/^ {2}Saved {8}\S/);
       for (const l of lines.slice(1)) expect(l).toMatch(/^ {15}\S/);
       expect(lines.slice(1).map((l) => l.slice(15)).join('')).toBe(path);
     }

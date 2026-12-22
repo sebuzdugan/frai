@@ -68,7 +68,7 @@ export function parseAllowedHost(entry) {
   let host;
   let port = null;
   if ((m = /^\[([^\]]+)\](?::(\d{1,5}))?$/.exec(e))) [host, port] = [m[1], m[2] ?? null];
-  else if ((m = /^([^:\[\]]+):(\d{1,5})$/.exec(e))) [host, port] = [m[1], m[2]];
+  else if ((m = /^([^:[\]]+):(\d{1,5})$/.exec(e))) [host, port] = [m[1], m[2]];
   else host = e;
   const h = canonicalHost(host);
   if (!h) return null;

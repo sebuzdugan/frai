@@ -41,7 +41,7 @@ export const getGlobalApiKey = (homeDir = process.env.HOME || process.env.USERPR
   try {
     const parsed = JSON.parse(content);
     return sanitizeValue(parsed.OPENAI_API_KEY);
-  } catch (error) {
+  } catch {
     return null;
   }
 };

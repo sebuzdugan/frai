@@ -129,7 +129,7 @@ async function main() {
     
     // Evaluate model
     console.log('Evaluating model...');
-    const accuracy = await evaluateModel(model, testData);
+    await evaluateModel(model, testData);
     
     // Save model
     await model.save('localstorage://my-classifier-model');

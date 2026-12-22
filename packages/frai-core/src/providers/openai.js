@@ -82,7 +82,7 @@ const parseErrorResponse = async (response) => {
     error.status = response.status;
     error.payload = payload;
     return error;
-  } catch (error) {
+  } catch {
     const generic = new Error(`OpenAI request failed with status ${response.status}`);
     generic.status = response.status;
     return generic;

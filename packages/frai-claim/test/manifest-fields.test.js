@@ -9,7 +9,6 @@ import { keyIdForPrivateKey, keySetDocument, report, sealEvidence, signManifest,
 import { manifestProblems } from '../src/verify.js';
 
 const read = (f) => fs.readFileSync(new URL(`../fixtures/${f}`, import.meta.url), 'utf8');
-const self = JSON.parse(read('self-tested.frai'));
 const pem = () => generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 const noKeys = { doc: keySetDocument([]), source: 'none' };
 const failed = (v) => v.checks.filter((c) => c.ok === false);
