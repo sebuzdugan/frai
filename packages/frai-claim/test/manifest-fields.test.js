@@ -61,6 +61,10 @@ describe('KN-4: a manifest without the fields every file has fails in plain word
     ['review decisions with nothing in them', (m) => (m.review = { format: 'frai-review/1', decisions: [{}, null] })],
     ['an empty previous section', (m) => (m.previous = {})],
     ['no packs list', (m) => (m.packs = null)],
+    ['a pack entry with no pack name', (m) => delete m.packs[0].pack],
+    ['a pack entry with an empty pack name', (m) => (m.packs[0].pack = '')],
+    ['two pack entries with no pack name', (m) => { m.packs[0].pack = null; m.packs[1].pack = null; }],
+    ['a rule body with nothing in it', (m) => (m.packs[0].rule.body = {})],
     ['a disclosed run with no task index or seed', null, runs((r) => { delete r.task_index; delete r.seed; })],
     ['a tool call with no call ID or tool', null, runs((r) => { delete r.tool_calls[0].call_id; delete r.tool_calls[0].tool; })],
   ])('%s fails without printing a missing value', (_, edit, editEnv) => {
@@ -85,6 +89,32 @@ describe('KN-4: a manifest without the fields every file has fails in plain word
     expect(detail('Review:')).toContain('a decision with no run ID: no decision (agree or disagree)');
     expect(detail('Engagement:')).toContain('claim with no question ID: names no pack');
     expect(all(v)).not.toMatch(NO_VALUE);
+  });
+
+  it('a pack entry that names no pack, and an empty build, are named in words (round 3 review)', () => {
+    const keys = { doc: JSON.parse(read('frai-test-keys.json')), source: 'k', official: true };
+    const check = (edit) => {
+      const env = JSON.parse(read('claim-check.frai'));
+      edit(env.manifest);
+      return verifyEvidence({ bytes: Buffer.from(JSON.stringify(env)), fraiKeys: keys });
+    };
+    const detail = (v, start) => v.checks.find((c) => c.text.startsWith(start))?.detail ?? '';
+    for (const pack of [undefined, null, '', ' ', {}]) {
+      const v = check((m) => (m.packs[0].pack = pack));
+      expect(detail(v, 'The packs list is valid')).toBe('the packs list is not valid: entry 1 is not a pack');
+      expect(v.checks.map((c) => c.text)).not.toContain('Each claim is tested once in the file');
+      expect(all(v)).not.toMatch(NO_VALUE);
+    }
+    const build = check((m) => (m.target.build = ''));
+    expect(detail(build, 'Engagement:')).toBe('the build (2.3.1 (planted bugs)) is not the tested build (none named)');
+    expect(all(build)).not.toMatch(NO_VALUE);
+  });
+
+  it('a run the rule cannot grade is said in words, not as a program error', () => {
+    const v = verifyEvidence({ bytes: resigned((m) => (m.packs[0].rule.body = {})), fraiKeys: noKeys });
+    const regrade = v.checks.find((c) => c.text.startsWith('[approvals] Re-graded'));
+    expect(regrade.detail).toMatch(/^16 differ: approvals\.\S+ cannot be re-graded under the file's rule, listed as "waited"; /);
+    expect(all(v)).not.toMatch(/Cannot read|TypeError|reading '/);
   });
 
   it('no packs list is named in words', () => {

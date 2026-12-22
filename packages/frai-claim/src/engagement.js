@@ -23,6 +23,7 @@ export const REVIEW_METHOD = 'blind first: every failing run was decided before 
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const str = (v) => typeof v === 'string' && v.trim().length > 0;
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // An ID or name as a message shows it: never "undefined" or "null" for one that is not there.
 const named = (v, none) => (str(v) ? v : typeof v === 'number' ? String(v) : none);
 const time = (v) => (typeof v === 'string' ? Date.parse(v) : NaN);
@@ -158,14 +159,15 @@ export function previousFrom(bytes) {
 export function checkEngagement(m, add) {
   const e = m.engagement;
   const problems = engagementShapeProblems(e ?? {});
-  const packs = Array.isArray(m.packs) ? m.packs : [];
+  // Only entries that name their pack (the packs list check fails any other).
+  const packs = (Array.isArray(m.packs) ? m.packs : []).filter((p) => isObj(p) && str(p.pack));
   for (const p of packs) {
     const cs = (Array.isArray(e?.claims) ? e.claims : []).filter((c) => c?.pack === p.pack);
     if (cs.length !== 1) problems.push(`${cs.length} engagement claims for pack ${p.pack}`);
     else if (cs[0].question_id !== p.claim?.id || cs[0].question !== p.claim?.text) problems.push(`the question for ${p.pack} is not word for word the tested claim`);
   }
   for (const c of Array.isArray(e?.claims) ? e.claims : []) if (!packs.some((p) => p.pack === c?.pack)) problems.push(`engagement claim ${named(c?.question_id, 'with no question ID')} has no test in the file`);
-  if (e && str(e.build) && e.build !== m.target?.build) problems.push(`the build (${e.build}) is not the tested build (${m.target?.build ?? 'none'})`);
+  if (e && str(e.build) && e.build !== m.target?.build) problems.push(`the build (${e.build}) is not the tested build (${named(m.target?.build, 'none named')})`);
   add(problems.length === 0, 'Engagement: the questions and answers are the tested claims, word for word', problems.length ? problems.join('; ') : `prepared for ${e.prepared_for}; ${e.client}, build ${e.build}; tester ${e.tester.name}`);
 }
 

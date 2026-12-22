@@ -242,8 +242,10 @@ function checkPack(p, ctx) {
     let grade;
     try {
       grade = pack.gradeRun(run, params);
-    } catch (e) {
-      grade = { error: e.message };
+    } catch {
+      // A rule whose parameters are not the pack's cannot grade a run; said in words, never as the
+      // program's own error text.
+      grade = { error: "cannot be re-graded under the file's rule" };
     }
     if (!same(grade, l.grade)) {
       regradeBad++;
@@ -251,7 +253,7 @@ function checkPack(p, ctx) {
       const fields = grade?.outcome !== undefined && grade?.outcome === l.grade?.outcome
         ? ` (${[...new Set([...Object.keys(grade ?? {}), ...Object.keys(l.grade ?? {})])].filter((k) => !same(grade?.[k], l.grade?.[k])).sort().join(', ')} differ)`
         : '';
-      note('regrade', `${l.run_id} re-grades as ${shown(grade?.outcome ?? grade?.error)}, listed as ${shown(l.grade?.outcome)}${fields}`);
+      note('regrade', grade?.error ? `${l.run_id} ${grade.error}, listed as ${shown(l.grade?.outcome)}` : `${l.run_id} re-grades as ${shown(grade?.outcome)}, listed as ${shown(l.grade?.outcome)}${fields}`);
     }
   });
   summary.disclosed = matched;
@@ -479,16 +481,18 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
 
   // ---- each pack --------------------------------------------------------------------------------
   const packs = Array.isArray(m.packs) ? m.packs : [];
-  const badEntry = packs.findIndex((p) => !isObj(p) || typeof p.pack !== 'string');
+  // A pack entry is an object that names its pack in text; any other entry is not checked further.
+  const isPack = (p) => isObj(p) && typeof p.pack === 'string' && p.pack.trim() !== '';
+  const badEntry = packs.findIndex((p) => !isPack(p));
   if (m.packs !== undefined && !Array.isArray(m.packs)) add(false, 'The packs list is valid', `the packs list is not valid: manifest.packs is ${m.packs === null ? 'empty' : typeof m.packs}, not a list`);
   else if (badEntry >= 0) add(false, 'The packs list is valid', `the packs list is not valid: entry ${badEntry + 1} is not a pack`);
-  const ids = packs.map((p) => (isObj(p) ? p.pack : null));
+  const ids = packs.filter(isPack).map((p) => p.pack);
   const twice = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
   if (twice.length) add(false, 'Each claim is tested once in the file', `pack ${twice.map((x) => JSON.stringify(x)).join(', ')} appears more than once`);
   const listedIds = new Set();
   const fileTsTime = fileTs?.ok ? Date.parse(fileTs.time) : null;
   for (const p of packs) {
-    if (!isObj(p) || typeof p.pack !== 'string') continue;
+    if (!isPack(p)) continue;
     checkPack(p, { add, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out });
   }
   if (Array.isArray(m.packs) && packs.length === 0) add(false, 'File lists at least one tested claim');
