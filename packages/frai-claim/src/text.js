@@ -235,12 +235,45 @@ function readsFrai(chars) {
  */
 const NEXT_TO_A_BRAND = ['test', 'tested', 'testing', 'tests', 'check', 'checked', 'checks', 'checker', 'lab', 'labs', 'ai', 'verified', 'verify', 'seal', 'sealed', 'seals', 'sign', 'signed', 'signs', 'cert', 'certified', 'certs',
   'approved', 'approval', 'approvals', 'trust', 'trusted', 'official', 'team', 'report', 'reports', 'score', 'inc', 'ltd', 'corp', 'group', 'gmbh', 'llc', 'plc', 'pro', 'hub', 'io', 'hq', 'app', 'safe', 'secure',
-  'audit', 'audited', 'audits', 'compliance', 'compliant', 'ok', 'okay', 'tm', 'sm', 'cc', 'claim', 'claims', 'gate', 'core', 'kit', 'evidence', 'frai'];
+  'audit', 'audited', 'audits', 'compliance', 'compliant', 'ok', 'okay', 'tm', 'sm', 'cc', 'claim', 'claims', 'gate', 'core', 'kit', 'evidence', 'frai',
+  // words that say someone vouches for it (round 5, KN5-2)
+  'validated', 'validation', 'validates', 'validate', 'valid', 'reviewed', 'review', 'reviews', 'reviewer', 'endorsed', 'endorses', 'endorse', 'endorsement', 'passed', 'pass', 'passes',
+  'accredited', 'accreditation', 'badge', 'badges', 'partner', 'partners', 'partnered', 'gold', 'silver', 'platinum', 'qa', 'approves', 'approve', 'approver', 'certificate', 'certificates',
+  'certification', 'certify', 'assured', 'assurance', 'assure', 'secured', 'security', 'safety', 'proof', 'proofed', 'proven', 'guaranteed', 'guarantee', 'guarantees', 'stamp', 'stamped',
+  'rated', 'rating', 'ratings', 'grade', 'graded', 'member', 'members', 'membership', 'dev', 'devs', 'verification', 'verifies', 'licensed', 'license', 'licence', 'registered',
+  'authorised', 'authorized', 'vetted', 'inspected', 'monitored', 'recommended', 'backed', 'powered', 'quality', 'award', 'awarded', 'ready', 'genuine', 'authentic', 'accepted',
+  'confirmed', 'cleared'];
+/**
+ * Small words people put before a brand ("byfrai", "myfrai", "getfrai"). With the words above,
+ * they keep a lowercase name that ends with FRAI from reading as an ordinary name (see endsAName).
+ */
+const BEFORE_A_BRAND = ['by', 'my', 'our', 'your', 'the', 'go', 'get', 'ask', 'use', 'via', 'with', 'for', 'from', 'meet', 'try', 'we', 'you', 'hey', 'hi', 'its', 'im', 'me', 'us',
+  'real', 'true', 'pure', 'super', 'ultra', 'mega', 'best', 'top', 'just', 'all', 'one', 'not', 'no', 'new', 'open', 'smart', 'easy', 'first', 'join', 'call', 'hello', 'love',
+  'and', 'of', 'at', 'to', 'on', 'in', 'is', 'mr', 'dr', 'ms', 'mrs', 'sir', 'dear', 'only', 'this', 'that', 'here'];
 /** Whether letters are one or more of those words in a row ("labs", "labsinc", "testedok"). */
-function brandWords(letters) {
+function brandWords(letters, words = NEXT_TO_A_BRAND) {
   const ends = [true];
-  for (let i = 1; i <= letters.length; i++) ends[i] = NEXT_TO_A_BRAND.some((w) => w.length <= i && ends[i - w.length] && letters.slice(i - w.length, i) === w);
+  for (let i = 1; i <= letters.length; i++) ends[i] = words.some((w) => w.length <= i && ends[i - w.length] && letters.slice(i - w.length, i) === w);
   return letters.length > 0 && ends[letters.length];
+}
+
+const AROUND_A_BRAND = [...NEXT_TO_A_BRAND, ...BEFORE_A_BRAND];
+
+/**
+ * Whether FRAI ends a longer name written in lower case ("Safrai", "safrai", "Kafrai", "Shafrai"),
+ * so the word is a name and not FRAI with something before it (round 5, KN5-5). The four letters
+ * are plain lowercase f, r, a, i; two or more letters come before them, in lower case after an
+ * optional capital; those letters hold no FRAI, are not words people put next to a brand in a row
+ * ("trustfrai", "byfrai", "myfrai", "testedbyfrai", "okfrai"), and neither start nor end with
+ * such a word of three or more letters ("trustsafrai", "bestfrai"). So "SAFRAI", "SFRAI", "sfrai"
+ * and "Efrai" (one letter) still read as FRAI.
+ */
+function endsAName(pre, four) {
+  if (!four.every((x, k) => !x.wild && x.c === 'frai'[k])) return false;
+  if (pre.length < 2 || !pre.every((x, k) => !x.wild && !x.digit && /^\p{L}$/u.test(x.c) && (k === 0 || lower(x)))) return false;
+  const letters = pre.map((x) => x.c).join('').toLowerCase();
+  if (letters.includes('frai') || brandWords(letters, AROUND_A_BRAND)) return false;
+  return !AROUND_A_BRAND.some((w) => w.length >= 3 && (letters.startsWith(w) || letters.endsWith(w)));
 }
 
 // The letters of a piece of a word, lowercase; '' when it is only digits ("FRAI2" ends with FRAI).
@@ -248,7 +281,8 @@ const lettersOf = (chars) => (chars.every((x) => x.digit) ? '' : chars.map((x) =
 
 /**
  * Whether one word or part reads as FRAI: it is FRAI or ends with it (TrustFRAI, SFRAI), letters
- * drawn like I after it included (FRAIǃ, FRAII); it starts with FRAI and the rest is one or more
+ * drawn like I after it included (FRAIǃ, FRAII), unless it is a longer name in lower case that
+ * ends with the letters (Safrai, see endsAName); it starts with FRAI and the rest is one or more
  * words people put next to a brand (FRAILABS, FRAIVERIFIED, FRAILABSINC); or FRAI sits inside it
  * next to such a word (TrustFRAIL). Any other word that starts with or holds the letters is an
  * ordinary word or name: Fraisse, Fraioli, frail, unafraid, rafraichir. With `capitals`, only FRAI
@@ -260,6 +294,7 @@ function partReadsFrai(part, { capitals = false } = {}) {
     if (!readsFrai(four) || (capitals && four.some(lower))) continue;
     const before = lettersOf(part.slice(0, p));
     const after = lettersOf(part.slice(p + 4));
+    if (!after && endsAName(part.slice(0, p), four)) continue;
     if (!after || /^i+$/.test(after)) return true;
     if (!before) {
       if (brandWords(after)) return true;
@@ -300,8 +335,9 @@ function readingSaysFrai(words) {
  * FRAI, ends with it, starts with it and goes on with a word people put next to a brand (labs,
  * test, verified, ...), or holds it next to such a word; or when parts next to each other spell
  * it ("FR AI", "fRAI"). A look-alike the table does not know counts as any letter, but 2 of the
- * 4 letters must be F, R, A or I. "Afraid Labs", "Crème Fraîche", "Frail Systems", "FRAILCare",
- * "Fraisse Conseil", "Fraioli & Co" and names in other scripts pass. A self-tested file must not
+ * 4 letters must be F, R, A or I. A longer name in lower case that ends with FRAI is a name
+ * ("Safrai", see endsAName). "Afraid Labs", "Crème Fraîche", "Frail Systems", "FRAILCare",
+ * "Fraisse Conseil", "Fraioli & Co", "Safrai Consulting" and names in other scripts pass. A self-tested file must not
  * carry such a name, since anyone can make a key.
  */
 export function looksLikeFrai(name) {
