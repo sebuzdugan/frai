@@ -16,6 +16,9 @@ export const screenWidth = (stream = process.stdout) => Math.max(40, Math.min(st
  * Commander's wrap, by display width and at any width: commander's own stops wrapping when the
  * description column is under 40 wide, which leaves lines far wider than a narrow terminal.
  * When the column would be under 20 wide, the description goes under its option, four spaces in.
+ * A word wider than the column (a path, an example) moves left as far as it needs to fit, two
+ * spaces in at the least, as frai verify lays out its checks; the option then stands on a line of
+ * its own.
  */
 export function wrapHelp(str, width, indent) {
     // A text laid out by hand (a line break followed by spaces) is kept as it is.
@@ -23,9 +26,19 @@ export function wrapHelp(str, width, indent) {
         return str;
     const lead = str.slice(0, indent);
     const text = str.slice(indent).replace(/\s+/g, ' ').trim();
-    if (width - indent >= 20)
-        return R.wrapWords(text, width - indent).map((l, i) => `${i === 0 ? lead : ' '.repeat(indent)}${l}`).join('\n');
-    return [lead.trimEnd(), ...R.wrapWords(text, width - 4).map((l) => `    ${l}`)].join('\n');
+    const at = width - indent >= 20 ? indent : 4;
+    const out = at === indent ? [] : [lead.trimEnd()];
+    R.wrapWords(text, width - at).forEach((l, i) => {
+        const w = R.displayWidth(l);
+        if (w > width - at) {
+            if (i === 0 && at === indent)
+                out.push(lead.trimEnd());
+            out.push(`${' '.repeat(Math.max(2, Math.min(at, width - w)))}${l}`);
+        }
+        else
+            out.push(`${i === 0 && at === indent ? lead : ' '.repeat(at)}${l}`);
+    });
+    return out.join('\n');
 }
 /** The help text after the options, laid out at the screen width. Commands sit two spaces in. */
 export function helpText(parts, col = 33) {

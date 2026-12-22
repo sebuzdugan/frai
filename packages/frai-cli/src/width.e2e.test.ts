@@ -187,8 +187,10 @@ describe.skipIf(!hasPython || !existsSync(CLI))('KX-7: every screen fits the ter
     for (const x of results) {
       const limit = Math.min(x.cols, 100);
       for (const [w, line] of x.lines) {
-        // A line over the limit is allowed only when it is one word (a URL, a path, a hash).
-        if (w > limit && /\s/.test(line.trim())) wide.push(`${x.cols} cols, ${x.id}: ${w} wide: ${line}`);
+        // A line over the limit is allowed only when it is one word (a URL, a path, a hash) too wide
+        // to fit even two spaces in: a word that fits moves left until it does.
+        const word = line.trim();
+        if (w > limit && (/\s/.test(word) || w - (line.length - line.trimStart().length) + 2 <= limit)) wide.push(`${x.cols} cols, ${x.id}: ${w} wide: ${line}`);
         // No screen shows a missing value as a word, an empty pair of quotes or empty brackets.
         if (/\bundefined\b|\bnull\b|\bv(undefined|null)\b|\bNaN\b|""|\(\)/.test(line)) noValue.push(`${x.cols} cols, ${x.id}: ${line}`);
       }
