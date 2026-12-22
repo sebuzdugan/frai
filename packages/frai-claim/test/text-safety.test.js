@@ -99,18 +99,34 @@ describe('names that read as FRAI', () => {
     // split across words, other scripts, symbols and prefixes (review)
     'FRA I', 'FR AI', 'F RAI', 'FRΛI', '\ua4dd\ua4e3\ua4ee\ua4f2', '\u15b4\u1587\u15e9I', 'FRA\u01c0', '\u{1d405}\u{1d411}\u{1d400}\u{1d408}', 'FRAI-tested', 'FRAIcheck', 'FR4I',
     // camel case and words that start with "frai" (validator round 2, KX-3)
-    'TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck', 'FRAlcheck', 'MyFraiLabs', 'FRAILabs', 'Fraizer', 'Frailey & Co', 'Fraisier'];
+    'TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck', 'FRAlcheck', 'MyFraiLabs', 'FRAILabs', 'Fraizer',
+    // every name the validator caught in round 3 (KX-3), so they stay caught
+    'FraiLabs', 'TrustFRAI', 'TrustFrai', 'eFRAI', 'MyFraiTool', 'FRAICheck', 'iFRAI', 'Frai-Test', 'F.R.A.I.', 'F_R_A_I', 'Fr-ai', 'AI-FRAI', 'frai.cc', 'FRAI(TM)', 'FRAI2026', 'fRAI', 'FraI',
+    '𝖥𝖱𝖠𝖨', 'ⒻⓇⒶⒾ', 'ꜰʀᴀɪ', 'FRAⅠ', 'FRAİ', '\u15b4\u13a1\u13aa\u13c6', 'FR\u00adAI', 'FR\u200dAI', 'FRA1',
+    // look-alikes the validator found missed in round 3 (KX-3): Latin Extended-B, IPA, Latin Extended-D, math
+    'ƑRAI', 'ƒrai', 'FRAƗ', 'FɌAI', 'FʀɑI', 'FRA\ua7ae', 'FRɅI', 'FR∀I', 'FRAɨ', 'ƑɌɅƗ',
+    // a look-alike the table does not know is a wildcard in a Latin word: Latin small capital Q, Cyrillic iota, a symbol
+    'FRA\ua7af', 'FRA\ua646', 'FR★I',
+    // all-caps and all-lowercase joins (KX-3)
+    'TESTEDBYFRAI', 'SFRAI', 'TRUSTFRAI', 'BYFRAI', 'XFRAI', 'MYFRAI', '2FRAI', '360FRAI', 'AFRAI', 'trustfrai', 'testedbyfrai', 'FRAITESTED', 'TrustFRAIcheck', 'Refrain'];
   it.each(SPOOFS)('%j reads as FRAI', (n) => expect(looksLikeFrai(n)).toBe(true));
   // Ordinary names that only contain the letters are not refused.
   // The real words frail, frailty, frailties, frailer, frailest, fraise, fraises and fraiche pass.
-  it.each(['Ana Developer', 'Fralin Labs', 'Gulf Rail', 'Frank Raimond', 'Acme AI', 'Afraid Labs', 'AFRAID LABS', 'Crème Fraîche', 'Crème Fraîche Ltd', 'Frail Systems', 'FRAIL Systems', 'FrailSystems', 'Frailty Labs', 'Frailties', 'Frailer Co', 'Frailest', 'Fraise', 'Fraises Inc', 'Francesca Rai', 'Ana Frail', 'Fraser', 'Fairway Ltd', 'AFRA Inc', 'McLaren'])('%j does not', (n) => expect(looksLikeFrai(n)).toBe(false));
-  it.each(['TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck'])('verify rejects a self-tested file whose issuer is %j, and seal refuses the name', async (n) => {
+  const NAMES = ['Ana Developer', 'Fralin Labs', 'Gulf Rail', 'GolfRaider', 'Frank Raimond', 'Acme AI', 'Afraid Labs', 'AFRAID LABS', 'AFRAID', 'Unafraid Ltd', 'Crème Fraîche', 'Crème Fraîche Ltd', 'Creme Fraiche', 'Frail Systems', 'FRAIL Systems', 'FrailSystems', 'Frailty Labs', 'Frailties', 'Frailer Co', 'Frailest', 'Fraise', 'Fraises Inc', 'Francesca Rai', 'Ana Frail', 'Fraser', 'Fairway Ltd', 'AFRA Inc', 'McLaren',
+    // the real words, in any case (KX-3)
+    'frail', 'frailty', 'frailties', 'frailer', 'frailest', 'fraise', 'fraises', 'fraiche', 'Frail', 'FRAIL', 'FRAILTY', 'FRAISES', 'FRAICHE', 'Frailly',
+    // ordinary names refused in round 3 (KN-2): surnames, a cake, a word and a camel-case join of FRAIL
+    'Fraiser Consulting', 'Frailness Labs', 'FRAILCare', 'Frailey & Sons', 'Frailey & Co', 'Fraisier Patisserie', 'Fraisier', 'Fraisiers', 'Fraß Küche',
+    // names in other scripts, alone or next to Latin letters
+    '张伟科技', '東京AI', 'スーパーAI', '서울AI', 'محمد للتقنية', 'Китаї', 'Україна', 'Самураи', 'Ελληνική Εταιρεία', 'ΣAI Labs', 'Zoë Ünal', 'Ørsted AI', 'Łukasz AI', '🤖🤖AI'];
+  it.each(NAMES)('%j does not', (n) => expect(looksLikeFrai(n)).toBe(false));
+  it.each(['TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck', 'TESTEDBYFRAI', 'SFRAI', 'ƑRAI', 'FR∀I', 'FʀɑI', 'FRA\ua7ae'])('verify rejects a self-tested file whose issuer is %j, and seal refuses the name', async (n) => {
     const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });
     expect(v.ok).toBe(false);
     expect(v.checks.find((c) => c.text.startsWith('Self-tested:')).detail).toMatch(/says FRAI/);
     await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), issuer: { name: n } })).rejects.toThrow(/reads as FRAI/);
   });
-  it.each(['Afraid Labs', 'Crème Fraîche', 'Frail Systems'])('verify accepts a self-tested file whose issuer is %j', (n) => {
+  it.each(['Afraid Labs', 'Crème Fraîche', 'Frail Systems', 'Fraiser Consulting', 'Frailness Labs', 'FRAILCare', 'Frailey & Sons', 'Fraisier Patisserie', '東京AI'])('verify accepts a self-tested file whose issuer is %j', (n) => {
     const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });
     expect(v.checks.find((c) => c.text.startsWith('Self-tested:')).ok).toBe(true);
   });
