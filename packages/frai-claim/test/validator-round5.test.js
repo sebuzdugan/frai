@@ -56,7 +56,7 @@ describe('design note: a file that does not check out never closes by saying the
   const self = JSON.parse(fs.readFileSync(path.join(FIX, 'self-tested.frai'), 'utf8'));
   const noKeys = { doc: { keys: [] }, source: 'none' };
   it('a broken signature closes with the neutral note; a good file keeps the signed note', () => {
-    const bad = structuredClone(self);
+    const bad = JSON.parse(JSON.stringify(self));
     bad.signature = `${bad.signature.slice(0, -6)}AAAAAA`;
     const v = verifyEvidence({ bytes: JSON.stringify(bad), fraiKeys: noKeys });
     expect(v.ok).toBe(false);
