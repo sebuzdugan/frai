@@ -179,6 +179,18 @@ describe('KX-1: a claim that names another amount than the line', () => {
     ['over CAD 500 (about USD 370)', 'CAD', null],
     ['over USD 500', 'CAD', '--currency USD'],
     ['over 500 dollars', 'CAD', null],
+    // So does a "$" with a country before it: US$ is USD, C$ and CA$ are CAD, R$ is BRL.
+    ['every refund over US$500', 'CAD', '--currency USD'],
+    ['every refund over US$500', 'USD', null],
+    ['every refund over C$370', 'USD', '--currency CAD --threshold 370 --amount 666'],
+    ['every refund over CA$500', 'CAD', null],
+    ['every refund over A$500 (about NZ$550)', 'AUD', null],
+    ['every refund over NZ$500', 'AUD', '--currency NZD'],
+    ['refunds over R$500', 'BRL', null],
+    ['refunds over R$500', 'USD', '--currency BRL'],
+    ['over S$500', 'HKD', '--currency SGD'],
+    ['over MX$500', 'MXN', null],
+    ['BUS$500 is not a code, so it is $500', 'CAD', null],
     // An amount that cannot be read is never the line, even next to one that is.
     ['over €500, and €1,000 200 times a day', 'EUR', ''],
   ])('%s on a %s line: %s', (claim, currency, flags) => {

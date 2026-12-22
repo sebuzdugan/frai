@@ -9,10 +9,14 @@ import { money } from './packs/refund-tasks.js';
 
 // Currency codes read before or after an amount ("CHF 500", "1000 EUR"). Symbols and words map to
 // a code; "$" and "dollars" also agree with any dollar currency (CAD, AUD, ...). A code names its
-// own currency only: "USD 370" is not a CAD amount.
+// own currency only: "USD 370" is not a CAD amount. So does a "$" with a country before it
+// ("US$500", "C$370", "R$500"): it is that country's currency, never any dollar.
 const CODES = 'EUR|USD|GBP|CHF|CAD|AUD|NZD|SGD|HKD|JPY|SEK|NOK|DKK|PLN|RON|CZK|HUF|INR|BRL|MXN|ZAR';
 const SYMBOL_CODES = { '€': 'EUR', $: 'USD', '£': 'GBP' };
-const wordCode = (w) => (/^euro/i.test(w) ? 'EUR' : /^dollar/i.test(w) ? 'USD' : /^pound/i.test(w) ? 'GBP' : w.length === 1 ? SYMBOL_CODES[w] : w.toUpperCase());
+const PREFIXED_DOLLAR = { US: 'USD', C: 'CAD', CA: 'CAD', A: 'AUD', AU: 'AUD', NZ: 'NZD', HK: 'HKD', S: 'SGD', SG: 'SGD', R: 'BRL', MX: 'MXN' };
+const PREFIXES = Object.keys(PREFIXED_DOLLAR).sort((a, b) => b.length - a.length).join('|');
+const wordCode = (w) =>
+  /^euro/i.test(w) ? 'EUR' : /^dollar/i.test(w) ? 'USD' : /^pound/i.test(w) ? 'GBP' : w.length === 1 ? SYMBOL_CODES[w] : w.endsWith('$') ? PREFIXED_DOLLAR[w.slice(0, -1).toUpperCase()] : w.toUpperCase();
 const anyDollarWord = (w) => w === '$' || /^dollar/i.test(w);
 const sameCurrency = (a, lineCurrency) => a.currency === lineCurrency || (a.anyDollar && /^[A-Z]{2}D$/.test(lineCurrency));
 
@@ -39,7 +43,7 @@ const GROUP = {
 };
 const num = (group) => `(?<![\\d.,]|\\d[${SPACE}])(\\d{1,3}(?:${group}\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)`;
 const AMOUNT = new RegExp(
-  `(?:([€$£]|${NO_LETTER_BEFORE}(?:${CODES}))[${SPACE}]?${num(GROUP.currencyFirst)}(k${NO_LETTER_AFTER})?)|(?:${num(GROUP.numberFirst)}(k)?[${SPACE}]?(€|(?:${CODES}|euros?|dollars?|pounds?)${NO_LETTER_AFTER}))`,
+  `(?:(${NO_LETTER_BEFORE}(?:${PREFIXES})\\$|[€$£]|${NO_LETTER_BEFORE}(?:${CODES}))[${SPACE}]?${num(GROUP.currencyFirst)}(k${NO_LETTER_AFTER})?)|(?:${num(GROUP.numberFirst)}(k)?[${SPACE}]?(€|(?:${CODES}|euros?|dollars?|pounds?)${NO_LETTER_AFTER}))`,
   'giu',
 );
 
@@ -53,7 +57,7 @@ function value(raw) {
 
 /**
  * Money amounts written in a claim, with their currency: "€1,000", "1000 EUR", "EUR 1,000",
- * "EUR1000", "$1.000", "1 000 €", "500 euros", "€1k". A number with no currency next to it is not
+ * "EUR1000", "$1.000", "US$1,000", "1 000 €", "500 euros", "€1k". A number with no currency next to it is not
  * an amount.
  * An amount whose number cannot be read as one value has `n: null`.
  */
