@@ -228,21 +228,31 @@ function readsFrai(chars) {
 }
 
 /**
- * Words people put next to a brand ("FRAI Labs", "TrustFRAI", "FRAIVERIFIED"), the trade mark
- * letters and FRAI itself ("FRAIFRAIL"). Data for the name check, not wording.
+ * Words people put next to a brand ("FRAI Labs", "TrustFRAI", "FRAIVERIFIED"), company forms
+ * ("FRAICORP"), FRAI's own names (frai.cc, frai-claim, frai-gate, frai-core, the kit, the
+ * evidence file), the trade mark letters and FRAI itself ("FRAIFRAIL"). Data for the name check,
+ * not wording.
  */
-const NEXT_TO_A_BRAND = ['test', 'tested', 'testing', 'check', 'checked', 'checks', 'lab', 'labs', 'ai', 'verified', 'verify', 'seal', 'sealed', 'sign', 'signed', 'cert', 'certified', 'approved', 'trust', 'trusted', 'official', 'team', 'report', 'reports', 'score', 'inc', 'ltd', 'io', 'hq', 'app', 'safe', 'secure', 'audit', 'audited', 'compliance', 'compliant', 'ok', 'tm', 'sm', 'frai'];
-const BRAND_WORD = new Set(NEXT_TO_A_BRAND);
+const NEXT_TO_A_BRAND = ['test', 'tested', 'testing', 'tests', 'check', 'checked', 'checks', 'checker', 'lab', 'labs', 'ai', 'verified', 'verify', 'seal', 'sealed', 'seals', 'sign', 'signed', 'signs', 'cert', 'certified', 'certs',
+  'approved', 'approval', 'approvals', 'trust', 'trusted', 'official', 'team', 'report', 'reports', 'score', 'inc', 'ltd', 'corp', 'group', 'gmbh', 'llc', 'plc', 'pro', 'hub', 'io', 'hq', 'app', 'safe', 'secure',
+  'audit', 'audited', 'audits', 'compliance', 'compliant', 'ok', 'okay', 'tm', 'sm', 'cc', 'claim', 'claims', 'gate', 'core', 'kit', 'evidence', 'frai'];
+/** Whether letters are one or more of those words in a row ("labs", "labsinc", "testedok"). */
+function brandWords(letters) {
+  const ends = [true];
+  for (let i = 1; i <= letters.length; i++) ends[i] = NEXT_TO_A_BRAND.some((w) => w.length <= i && ends[i - w.length] && letters.slice(i - w.length, i) === w);
+  return letters.length > 0 && ends[letters.length];
+}
 
 // The letters of a piece of a word, lowercase; '' when it is only digits ("FRAI2" ends with FRAI).
 const lettersOf = (chars) => (chars.every((x) => x.digit) ? '' : chars.map((x) => x.c).join('').toLowerCase());
 
 /**
- * Whether one word or part reads as FRAI: it is FRAI or ends with it (TrustFRAI, SFRAI); it
- * starts with FRAI and the rest is a word people put next to a brand (FRAILABS, FRAIVERIFIED);
- * or FRAI sits inside it next to such a word (TrustFRAIL). Any other word that starts with or
- * holds the letters is an ordinary word or name: Fraisse, Fraioli, frail, unafraid, rafraichir.
- * With `capitals`, only FRAI written in capitals counts.
+ * Whether one word or part reads as FRAI: it is FRAI or ends with it (TrustFRAI, SFRAI), letters
+ * drawn like I after it included (FRAIǃ, FRAII); it starts with FRAI and the rest is one or more
+ * words people put next to a brand (FRAILABS, FRAIVERIFIED, FRAILABSINC); or FRAI sits inside it
+ * next to such a word (TrustFRAIL). Any other word that starts with or holds the letters is an
+ * ordinary word or name: Fraisse, Fraioli, frail, unafraid, rafraichir. With `capitals`, only FRAI
+ * written in capitals counts.
  */
 function partReadsFrai(part, { capitals = false } = {}) {
   for (let p = 0; p + 4 <= part.length; p++) {
@@ -250,9 +260,9 @@ function partReadsFrai(part, { capitals = false } = {}) {
     if (!readsFrai(four) || (capitals && four.some(lower))) continue;
     const before = lettersOf(part.slice(0, p));
     const after = lettersOf(part.slice(p + 4));
-    if (!after) return true;
+    if (!after || /^i+$/.test(after)) return true;
     if (!before) {
-      if (BRAND_WORD.has(after)) return true;
+      if (brandWords(after)) return true;
     } else if (NEXT_TO_A_BRAND.some((w) => before.endsWith(w) || after.startsWith(w))) return true;
   }
   return false;

@@ -109,6 +109,11 @@ const TESTER_SPOOFS = {
   // Listed as names, but they hold FR AI or FRAI Labs, which read as FRAI ("FR AI" is a round 3
   // look-alike), or the word Frai on its own.
   heldAsFrai: ['FR AI Studio', 'F R Ai Labs', 'FRAILabs', 'Frai il'],
+  // The review of round 4: FRAI's own names, company forms, plurals and words in a row after FRAI,
+  // and letters drawn like I after it.
+  review4: ['FRAICLAIM', 'fraiclaim', 'FRAIGATE', 'FRAICORE', 'FRAIKIT', 'FRAIEVIDENCE', 'FRAICORP', 'FRAIGROUP', 'FRAIGMBH', 'FRAIPLC', 'FRAIPRO', 'FRAIHUB', 'FRAICC', 'fraicc',
+    'FRAITESTS', 'FRAICERTS', 'FRAIAUDITS', 'FRAISEALS', 'FRAICHECKER', 'FRAIAPPROVAL', 'FRAIOKAY', 'FRAILABSINC', 'FRAITESTEDOK', 'FraiClaim', 'FRAI.CC',
+    'FRAI\u01c3', 'FRAI\u01c3Labs', 'FRAI\u01c0', 'FRAII', 'FRAI\u0406', 'FRAI\u0399', 'FRAI\u0196'],
 };
 const TESTER_NAMES = {
   round3: ['frail', 'frailty', 'frailties', 'frailer', 'frailest', 'fraise', 'fraises', 'fraiche', 'Frail', 'FRAIL', 'Frailty Labs', 'FRAILTY', 'Frailties Inc', 'Fraise Consulting', 'FRAISES', 'Crème Fraîche', 'Fraîche', 'FRAICHE', 'Frail Systems', 'FRAIL Systems', 'Afraid Labs', 'AFRAID', 'Fairway Ltd', 'AFRA Inc', 'Ana Developer', 'Fra Angelico', 'Fraiser Consulting', 'Frailness Labs', 'FrailCare', 'FRAILCare', 'Frailey & Sons', 'Fraisier Patisserie', 'Fraises des bois'],
@@ -116,13 +121,16 @@ const TESTER_NAMES = {
     'Fraisse Conseil', 'Fraioli & Co', 'Fraipont SA', 'Fraiture Consulting', 'Frain Ltd', 'Fraim Industries', 'Fraile Foods', 'Fraizer Group', 'Fraiche Foods', 'Frailty Labs', 'Unafraid Studio', 'Afraid Not Inc', 'Fraise des Bois', 'Fraises Deluxe', 'Les Frais Généraux', 'FRAIS', 'FRAISE', 'Rafraîchir SARL', 'Effraie Studio', 'Frailecillo SL', 'Fraintendimento', 'Fräulein Labs', 'Freia AG', 'Frair GmbH', 'Fran & Ira', 'Fra Angelico', 'Ana Developer', 'Afra Inc', 'AFRA Inc', 'Fairway Ltd', 'Farai Moyo', 'Frank Raimondi', 'Fraile', 'Frais Labs', 'FraisLabs', 'FRAISLabs'],
   // the names the round 4 brief named as passing
   brief: ['Fraisse', 'Fraioli', 'Fraipont', 'Fraiture', 'Frain', 'Fraim', 'Fraizer', 'Frair', 'Frailecillo', 'Fraintendimento', 'frail', 'frais', 'fraiser', 'unafraidly', 'rafraichir', 'effraie'],
+  // the same names in capitals, as a company register writes them, still pass (review of round 4)
+  capitals: ['FRAISSE CONSEIL', 'FRAIOLI', 'FRAIPONT', 'FRAITURE', 'FRAIN', 'FRAIM', 'FRAIZER GROUP', 'FRAIR GMBH', 'FRAILTY', 'FRAISIER', 'FRAICHEUR', 'FRAILEY & SONS', 'FRAISES', 'FRAILECILLO SL'],
 };
 
 describe('the validators\' names (rounds 3 and 4)', () => {
   for (const [group, list] of Object.entries(TESTER_SPOOFS)) it.each(list)(`${group}: %j reads as FRAI`, (n) => expect(looksLikeFrai(n)).toBe(true));
   for (const [group, list] of Object.entries(TESTER_NAMES)) it.each(list)(`${group}: %j does not`, (n) => expect(looksLikeFrai(n)).toBe(false));
   it('a word made of FRAI and a word people put next to a brand reads as FRAI; FRAI and other letters does not', () => {
-    for (const w of ['test', 'tested', 'testing', 'check', 'checked', 'checks', 'lab', 'labs', 'ai', 'verified', 'verify', 'seal', 'sealed', 'sign', 'signed', 'cert', 'certified', 'approved', 'trust', 'trusted', 'official', 'team', 'report', 'reports', 'score', 'inc', 'ltd', 'io', 'hq', 'app', 'safe', 'secure', 'audit', 'audited', 'compliance', 'compliant']) {
+    for (const w of ['test', 'tested', 'testing', 'check', 'checked', 'checks', 'lab', 'labs', 'ai', 'verified', 'verify', 'seal', 'sealed', 'sign', 'signed', 'cert', 'certified', 'approved', 'trust', 'trusted', 'official', 'team', 'report', 'reports', 'score', 'inc', 'ltd', 'io', 'hq', 'app', 'safe', 'secure', 'audit', 'audited', 'compliance', 'compliant',
+      'tests', 'checker', 'seals', 'signs', 'certs', 'approval', 'approvals', 'corp', 'group', 'gmbh', 'llc', 'plc', 'pro', 'hub', 'audits', 'okay', 'cc', 'claim', 'claims', 'gate', 'core', 'kit', 'evidence']) {
       expect(looksLikeFrai(`frai${w}`)).toBe(true);
       expect(looksLikeFrai(`FRAI${w.toUpperCase()}`)).toBe(true);
       expect(looksLikeFrai(`${w}frai`)).toBe(true);
@@ -130,6 +138,9 @@ describe('the validators\' names (rounds 3 and 4)', () => {
       expect(looksLikeFrai(`xfrai${w}x`)).toBe(true);
     }
     for (const n of ['fraiture', 'fraioli', 'fraisse', 'fraipont', 'frain', 'fraim', 'frair', 'xfraix', 'unafraid', 'refrain']) expect(looksLikeFrai(n)).toBe(false);
+    // One or more such words in a row after FRAI read as FRAI too; letters that only start one do not.
+    for (const n of ['frailabsinc', 'FRAITESTEDOK', 'fraiclaimkit']) expect(looksLikeFrai(n)).toBe(true);
+    for (const n of ['fraitestx', 'FRAILABSX', 'fraiclai']) expect(looksLikeFrai(n)).toBe(false);
   });
   it('a stroke reads as I only next to a letter', () => {
     expect(looksLikeFrai('FRA|')).toBe(true);
