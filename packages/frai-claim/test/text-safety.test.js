@@ -326,21 +326,26 @@ describe('FRAI with a word that vouches for something (round 7)', () => {
     }
   });
   it('reads a long name in time that grows with its length, not its square (round 7 review)', () => {
-    for (const name of ['Fraisse '.repeat(3000), 'FRAISSE'.repeat(3000), `${'Fraisse '.repeat(3000)}Tested`, `${'Fraisse-'.repeat(3000)}x`, 'FrAiFrAi'.repeat(4000), `${'Fraisse '.repeat(3000)}\u0422EST`]) {
-      const t = performance.now();
-      fraiNameReason(name);
-      expect(performance.now() - t).toBeLessThan(1500);
-    }
+    // A ratio, not a clock limit, so a busy machine cannot fail it: 4 times the length takes about
+    // 4 times as long (3 to 5 when measured on 22 Dec 2026); a square would take about 16 times.
+    const best = (name) => {
+      let b = Infinity;
+      for (let k = 0; k < 3; k++) {
+        const t = performance.now();
+        fraiNameReason(name);
+        b = Math.min(b, performance.now() - t);
+      }
+      return b;
+    };
+    const shapes = [(n) => 'Fraisse '.repeat(n), (n) => 'FRAISSE'.repeat(n), (n) => `${'Fraisse '.repeat(n)}Tested`, (n) => `${'Fraisse-'.repeat(n)}x`, (n) => 'FrAiFrAi'.repeat(n), (n) => `${'Fraisse '.repeat(n)}\u0422EST`, (n) => 'x '.repeat(n * 20), (n) => 'F\u0180A\u0180'.repeat(n * 10), (n) => `Fraisse ${'a'.repeat(n * 30)}tested`];
+    for (const [i, shape] of shapes.entries()) expect(best(shape(6000)) / best(shape(1500)), `shape ${i}`).toBeLessThan(10);
     expect(fraiNameReason(`${'Fraisse '.repeat(3000)}Tested`)).toMatchObject({ kind: 'vouching', word: 'Tested', stem: 'test' });
-    // Single letters in a long run, very long words and many different letters neither slow nor
-    // overflow the stack.
+    // Single letters in a long run, very long words and many different letters never overflow the stack.
     const many = Array.from({ length: 60000 }, (_, i) => String.fromCodePoint(0x4e00 + (i % 20000), 0x0410 + (i % 32))).join('');
     for (const name of ['x '.repeat(64000), 'F\u0180A\u0180'.repeat(130000), `${'F\u0180A\u0180'.repeat(130000)} Tested`, `Fraisse ${'a'.repeat(300000)}tested`, many]) {
-      const t = performance.now();
       expect(() => fraiNameReason(name)).not.toThrow();
-      expect(performance.now() - t).toBeLessThan(3000);
     }
-  });
+  }, 60_000);
 });
 
 // Round 8: two rules by class, so the safe direction is refusal rather than a longer word list
