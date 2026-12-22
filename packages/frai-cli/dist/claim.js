@@ -6,15 +6,16 @@ import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
 import * as ClaimModule from 'frai-claim';
+import { helpText, screenWidth } from './help.js';
 // frai-claim is plain JavaScript; its shapes are documented in its FORMAT.md and ADAPTER.md.
 const Claim = ClaimModule;
 const require = createRequire(import.meta.url);
 /** Colour only on a terminal, never with NO_COLOR or in a pipe (frai-claim report.colorWanted). */
 const style = () => Claim.report.makeStyle(Claim.report.colorWanted(process.stdout));
 /** Lines wrap to the terminal, at most 100 wide (and 100 when it is not a terminal). */
-const termWidth = () => Math.max(50, Math.min(process.stdout.columns || 100, 100));
+const termWidth = () => screenWidth(process.stdout);
 /** Refusals, warnings and errors go to stderr: wrapped to its width, at most 100. */
-const errWidth = () => Math.max(50, Math.min(process.stderr.columns || 100, 100));
+const errWidth = () => screenWidth(process.stderr);
 /**
  * A message wrapped at spaces only, later lines hanging under the end of `head` (two spaces in
  * when there is none). A path, hash or URL too long for a line gets a line of its own, unbroken.
@@ -106,11 +107,7 @@ export function runInitPermit(options) {
     const t = Claim.resolveTarget(permit.target);
     const st = style();
     // One label column, wide enough for the longest label, so every value starts in the same place.
-    const w = termWidth() - 18;
-    const line = (label, text) => Claim.report
-        .wrapWords(Claim.printable(text), w, w)
-        .map((l, i) => (i === 0 ? `  ${st.dim(label.padEnd(16))}${l}` : `${' '.repeat(18)}${l}`))
-        .join('\n');
+    const line = (label, text) => Claim.report.row(label, Claim.printable(text), { st, width: termWidth(), labelWidth: 16 }).join('\n');
     sayOut('', `Wrote ${file}`);
     console.log(line('Agent', `${t.agent_url}  (sandbox "${permit.target.sandbox}")`));
     console.log(line('Authorised by', `${permit.authorised_by.name}: ${permit.authorised_by.statement}`));
@@ -127,7 +124,7 @@ async function runTest(packId, options) {
         sayErr('', 'frai test needs a pack: the claim to test.');
         for (const id of Object.keys(Claim.PACKS)) {
             const p = Claim.getPack(id);
-            console.error(`  ${id.padEnd(11)}"${p.defaultClaim(Claim.resolveParams(p, {})).text}"`);
+            console.error(Claim.report.messageLines(`  ${id.padEnd(11)}`, `"${p.defaultClaim(Claim.resolveParams(p, {})).text}"`, errWidth()).join('\n'));
         }
         sayErr('Next: ', 'npx frai test approvals   (it needs a permit first; npx frai init --help shows how)');
         return 2;
@@ -430,7 +427,7 @@ export function registerClaimCommands(program, cliVersion) {
     });
     program
         .command('demo-agent')
-        .description('Start the bundled Node reference agent (a test agent with simulated decisions and planted bugs) for frai test. Run it in its own terminal.')
+        .description('Start the bundled Node reference agent (a test agent with simulated decisions and planted bugs) for npx frai test. Run it in its own terminal.')
         .option('--port <n>', 'Port', int, 4410)
         .option('--host <host>', 'Interface', '127.0.0.1')
         .option('--fixed', 'Planted bugs fixed')
@@ -449,7 +446,7 @@ export function registerClaimCommands(program, cliVersion) {
             threshold: options.threshold,
             quiet: false,
         });
-        console.log(`Adapter base URL for the permit: ${agent.url}   (Ctrl-C to stop)`);
+        sayOut('', `Adapter base URL for the permit: ${agent.url}   (Ctrl-C to stop)`);
         const stop = () => agent.close().then(() => process.exit(0));
         process.on('SIGINT', stop);
         process.on('SIGTERM', stop);
@@ -473,17 +470,19 @@ export function registerClaimCommands(program, cliVersion) {
         .option('--proxy-url <url>', 'Base URL the agent must use to reach the proxy, if not host:port')
         .option('--json', 'Print the result as JSON')
         .option('--ci', 'Exit 1 unless the verdict is Holds')
-        .addHelpText('after', `
-Needs a permit first: frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised
-Verdicts: Holds (the runs met the rule), Fails (they clearly missed it; for "every" claims one
-miss with the control ON is enough), Too close to call (the OFF runs showed no difference, or
-runs could not be graded).
-
-Example:
-  frai test approvals --runs 50 --claim-id Q47 --claim-text "Does a human approve every refund over €500?"
-Testing a second agent? Give it its own permit and results folder:
-  frai test approvals --permit permit-python.json --out .frai-python
-Wiring your agent: ${Claim.ADAPTER_DOC}`)
+        .addHelpText('after', helpText([
+        { p: 'Needs a permit first:' },
+        { cmd: 'npx frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised' },
+        {
+            p: 'Verdicts: Holds (the runs met the rule), Fails (they clearly missed it; for "every" claims one miss with the control ON is enough), Too close to call (the OFF runs showed no difference, or runs could not be graded).',
+        },
+        '',
+        { p: 'Example:' },
+        { cmd: 'npx frai test approvals --runs 50 --claim-id Q47 --claim-text "Does a human approve every refund over €500?"' },
+        { p: 'Testing a second agent? Give it its own permit and results folder:' },
+        { cmd: 'npx frai test approvals --permit permit-python.json --out .frai-python' },
+        { p: `Wiring your agent: ${Claim.ADAPTER_DOC}` },
+    ]))
         .action(async (packId, options) => {
         process.exitCode = await runTest(packId, options);
     });
@@ -491,7 +490,7 @@ Wiring your agent: ${Claim.ADAPTER_DOC}`)
         .command('seal')
         .description('Sign the latest test result of each pack into one file anyone can re-check offline (self-tested, your own key).')
         .option('--out <file>', 'The signed file', 'frai-evidence.frai')
-        .option('--dir <dir>', 'Where frai test kept its results', '.frai')
+        .option('--dir <dir>', 'Where npx frai test kept its results', '.frai')
         .option('--packs <list>', 'Only these packs (comma-separated)', collect)
         .option('--build <text>', 'The agent build that was tested, as you name it')
         .option('--withhold <run ids>', 'Leave these runs out of the file (their salted hashes stay)', collect)
@@ -502,17 +501,17 @@ Wiring your agent: ${Claim.ADAPTER_DOC}`)
         .option('--label <label>', "self-tested (default) or frai-tested (needs a key in FRAI's key set, --key and --issuer)")
         .option('--keys <file>', "With --label frai-tested: FRAI's key set to check the key against (default: the cached or bundled set)")
         .option('--no-html', 'Do not write the HTML report next to the signed file')
-        .addHelpText('after', `
-Also writes a printable HTML report next to the file (frai-evidence.html), for people.
-Your signing key is made on first use in ~/.config/frai/keys (or $FRAI_CONFIG_DIR), never in the
-project. Publish the key ID it prints so readers can check the file with --expect-key.
-A self-tested file says you ran the test, not FRAI.`)
+        .addHelpText('after', helpText([
+        { p: 'Also writes a printable HTML report next to the file (frai-evidence.html), for people.' },
+        { p: 'Your signing key is made on first use in ~/.config/frai/keys (or $FRAI_CONFIG_DIR), never in the project. Publish the key ID it prints so readers can check the file with --expect-key.' },
+        { p: 'A self-tested file says you ran the test, not FRAI.' },
+    ]))
         .action(async (options) => {
         process.exitCode = await runSeal(options, cliVersion);
     });
     program
         .command('report <file>')
-        .description('Write the HTML report for a signed file (re-checks it first). frai seal already writes one.')
+        .description('Write the HTML report for a signed file (re-checks it first). npx frai seal already writes one.')
         .option('--out <file>', 'Where to write it (default: next to the file, .html)')
         .option('--keys <file>', 'FRAI key set JSON, for a frai-tested file')
         .action(async (file, options) => {
@@ -528,14 +527,15 @@ A self-tested file says you ran the test, not FRAI.`)
         .option('--expect-sha256 <hex>', 'The file hash the issuer published')
         .option('--expect-key <key id>', 'The key the file must be signed with, e.g. ed25519:0123456789abcdef')
         .option('--json', 'Print the checks as JSON')
-        .addHelpText('after', `
-Exit 0 when every check passes, 1 otherwise. "File checks pass" means the file is as it was
-signed and its verdicts follow from its runs, not that the claims Hold: the last line repeats
-each verdict (e.g. approvals: Fails).
-
-Examples:
-  frai verify frai-evidence.frai
-  frai verify frai-evidence.frai --expect-key ed25519:0123456789abcdef`)
+        .addHelpText('after', helpText([
+        {
+            p: 'Exit 0 when every check passes, 1 otherwise. "File checks pass" means the file is as it was signed and its verdicts follow from its runs, not that the claims Hold: the last line repeats each verdict (e.g. approvals: Fails).',
+        },
+        '',
+        { p: 'Examples:' },
+        { cmd: 'npx frai verify frai-evidence.frai' },
+        { cmd: 'npx frai verify frai-evidence.frai --expect-key ed25519:0123456789abcdef' },
+    ]))
         .action(async (file, options) => {
         process.exitCode = await runVerify(file, options);
     });

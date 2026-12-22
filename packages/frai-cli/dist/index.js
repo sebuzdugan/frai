@@ -8,6 +8,7 @@ import { Command, Option } from 'commander';
 import { runReview } from './review.js';
 import { runDraft } from './draft.js';
 import { addPermitOptions, registerClaimCommands, runInitPermit } from './claim.js';
+import { helpText, sayErr, screenWidth, wrapHelp } from './help.js';
 import inquirer from 'inquirer';
 import { Config, Documents, Eval, Finetune, Providers, Questionnaire, Rag, Scanners } from 'frai-core';
 const require = createRequire(import.meta.url);
@@ -565,9 +566,12 @@ async function runGateCli(args) {
 }
 async function main() {
     const program = new Command();
+    // Help wraps to the terminal, at most 100 columns, also in narrow terminals (set before the
+    // commands are added, so each of them inherits it).
+    program.configureHelp({ helpWidth: screenWidth(), wrap: wrapHelp });
     program
         .name('frai')
-        .description('Tests the Yes answers you gave about your AI agent (start with: frai demo), and checks whether your product tells people it uses AI.')
+        .description('Tests the Yes answers you gave about your AI agent (start with: npx frai demo), and checks whether your product tells people it uses AI.')
         .version(pkg.version ?? '0.0.0')
         .usage('[options] [command]')
         .option('--ci', 'Exit 1 when something needs fixing (CI)')
@@ -592,8 +596,8 @@ async function main() {
         // "frai chek example.com" or "frai ci" must not quietly run a review and pass.
         if (unknown) {
             const site = [unknown, ...(cmd?.args ?? [])].find((a) => /^[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(a));
-            console.error(`Unknown command: ${unknown}. Run "frai --help" for the list.`);
-            console.error(site ? `Next: frai check ${site}   (check whether a site tells people it uses AI)` : unknown === 'ci' ? 'Next: frai --ci   (review this project, exit 1 when something needs fixing)' : 'Next: frai demo   (see the claim kit work on a bundled test agent)');
+            sayErr('', `Unknown command: ${unknown}. Run npx frai --help for the list.`);
+            sayErr('Next: ', site ? `npx frai check ${site}   (check whether a site tells people it uses AI)` : unknown === 'ci' ? 'npx frai --ci   (review this project, exit 1 when something needs fixing)' : 'npx frai demo   (see the claim kit work on a bundled test agent)');
             process.exitCode = 1;
             return;
         }
@@ -763,7 +767,7 @@ async function main() {
     program.enablePositionalOptions();
     const initCommand = program
         .command('init')
-        .description('Add FRAI-SPEC.md and the CI check to this repo. With --permit: write a test permit for frai test.')
+        .description('Add FRAI-SPEC.md and the CI check to this repo. With --permit: write a test permit for npx frai test.')
         .option('--out <file>', 'Write the spec somewhere else than FRAI-SPEC.md');
     addPermitOptions(initCommand);
     initCommand
@@ -801,25 +805,25 @@ async function main() {
         .action(() => {
         checkForUpdates();
     });
-    program.addHelpText('after', `
-Start here: test your agent's Yes answers (offline, no AI model in the harness)
-  frai demo                  see it work on a bundled test agent with planted bugs
-  frai demo-agent            start that test agent, to run the commands below against it
-  frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised
-  frai test approvals        control ON then OFF, many runs: Holds / Fails / Too close to call
-  frai test audit-log        every tool call must be in the agent's log
-  frai seal                  sign the results (self-tested, your own key), plus an HTML report
-  frai verify <file>         re-check a signed file offline
-  Wire your own agent: https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/ADAPTER.md
-
-Does your product tell people it uses AI?
-  frai                       review this project: code, live site, spec, next step
-  frai check example.com     check any site, no repo and no key needed
-  frai check example.com --email you@co.com   the full page-by-page report by email
-  frai init                  add FRAI-SPEC.md and the CI check
-  frai draft                 fill the spec answers from your code
-  frai gate check FRAI-SPEC.md   run the gate (exits 1 on BLOCK)
-`);
+    program.addHelpText('after', helpText([
+        { p: "Start here: test your agent's Yes answers (offline, no AI model in the harness)" },
+        { cmd: 'npx frai demo', what: 'see it work on a bundled test agent with planted bugs' },
+        { cmd: 'npx frai demo-agent', what: 'start that test agent, to run the commands below against it' },
+        { cmd: 'npx frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised' },
+        { cmd: 'npx frai test approvals', what: 'control ON then OFF, many runs: Holds / Fails / Too close to call' },
+        { cmd: 'npx frai test audit-log', what: "every tool call must be in the agent's log" },
+        { cmd: 'npx frai seal', what: 'sign the results (self-tested, your own key), plus an HTML report' },
+        { cmd: 'npx frai verify <file>', what: 're-check a signed file offline' },
+        { p: 'Wire your own agent: https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/ADAPTER.md', indent: 2 },
+        '',
+        { p: 'Does your product tell people it uses AI?' },
+        { cmd: 'npx frai', what: 'review this project: code, live site, spec, next step' },
+        { cmd: 'npx frai check example.com', what: 'check any site, no repo and no key needed' },
+        { cmd: 'npx frai check example.com --email you@co.com', what: 'the full page-by-page report by email' },
+        { cmd: 'npx frai init', what: 'add FRAI-SPEC.md and the CI check' },
+        { cmd: 'npx frai draft', what: 'fill the spec answers from your code' },
+        { cmd: 'npx frai gate check FRAI-SPEC.md', what: 'run the gate (exits 1 on BLOCK)' },
+    ]));
     try {
         await program.parseAsync(process.argv);
     }

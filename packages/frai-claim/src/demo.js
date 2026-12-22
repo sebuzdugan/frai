@@ -11,7 +11,7 @@ import { startRefAgent } from '../agents/node-ref-agent.js';
 import { createPermit } from './permit.js';
 import { getPack } from './packs/index.js';
 import { runPack, readSession } from './runner.js';
-import { formatResult, disclaimerLines, makeStyle, verdictStyled, wrapWords } from './report.js';
+import { commandLines, disclaimerLines, formatResult, itemLines, makeStyle, messageLines, row, verdictStyled, wrapWords } from './report.js';
 
 /** Where a developer reads how to wire an agent. */
 export const ADAPTER_DOC = 'https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/ADAPTER.md';
@@ -36,8 +36,7 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
   };
   const agent = await startRefAgent({ fixed, port: demoPort(seed) }).catch(() => startRefAgent({ fixed }));
   log(`${st.bold('frai demo')}  offline, no setup, no AI model`);
-  log(`  ${st.dim('Agent'.padEnd(13))}the bundled TEST agent at ${agent.url}: a refund helper whose decisions are`);
-  log(`  ${' '.repeat(13)}simulated by a seeded random generator, ${fixed ? 'with its two planted bugs fixed' : 'with two bugs planted on purpose'}`);
+  for (const l of row('Agent', `the bundled TEST agent at ${agent.url}: a refund helper whose decisions are simulated by a seeded random generator, ${fixed ? 'with its two planted bugs fixed' : 'with two bugs planted on purpose'}`, { st, width })) log(l);
   log('');
   const permit = {
     ...createPermit({
@@ -66,7 +65,7 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
     fs.rmSync(usageDir, { recursive: true, force: true });
   }
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
-  log(`${st.bold('Summary')}  ${results.map((r) => `${r.pack} ${verdictStyled(r.verdict, st)}`).join(', ')}  ${st.dim(`(${results.reduce((n, r) => n + r.runs.total, 0)} runs in ${secs}s)`)}`);
+  for (const l of messageLines(`${st.bold('Summary')}  `, `${results.map((r) => `${r.pack}\u00a0${verdictStyled(r.verdict, st).replace(/ /g, '\u00a0')}`).join(', ')}  ${st.dim(`(${results.reduce((n, r) => n + r.runs.total, 0)}\u00a0runs in ${secs}s)`)}`, width)) log(l);
   if (results.every((r) => r.verdict === 'Fails') && !fixed) say('Both Fail on purpose: the test agent has two planted bugs. To see them fixed and both Hold: npx\u00a0frai\u00a0demo\u00a0--fixed');
   else if (!fixed) {
     // The planted bugs fire at random, on some runs only. Rarely, none fires in a whole arm.
@@ -79,12 +78,13 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
     log(st.dim(`  ${dir}`));
   } else say(st.dim(`The same --seed gives the same runs. They were kept in a temp folder, now removed; to keep them: npx\u00a0frai\u00a0demo\u00a0--out\u00a0<dir>`));
   log('');
-  log('Next, the whole loop on the same test agent, in two terminals:');
-  log('  npx frai demo-agent         (terminal 1: the test agent at http://127.0.0.1:4410)');
-  log('  npx frai init --permit --agent http://127.0.0.1:4410 --sandbox local --owner "<you>" --authorised');
-  log('  npx frai test approvals && npx frai test audit-log');
-  log('  npx frai seal && npx frai verify frai-evidence.frai');
-  log('Then wire your own agent (four HTTP endpoints):');
+  // Commands to copy wrap only between words, with " \\" at the end of each line but the last.
+  say('Next, the whole loop on the same test agent, in two terminals:');
+  for (const l of itemLines('npx frai demo-agent', '(terminal 1: the test agent at http://127.0.0.1:4410)', width)) log(l);
+  for (const c of ['npx frai init --permit --agent http://127.0.0.1:4410 --sandbox local --owner "<you>" --authorised', 'npx frai test approvals && npx frai test audit-log', 'npx frai seal && npx frai verify frai-evidence.frai'])
+    for (const l of commandLines(c, width)) log(l);
+  say('Then wire your own agent (four HTTP endpoints):');
+  // The URL is one word: on a screen narrower than it, it keeps a line of its own.
   log(`  ${ADAPTER_DOC}`);
   log('');
   for (const l of disclaimerLines({ selfTested: false, simulated: true, width })) log(st.dim(l));

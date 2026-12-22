@@ -35,8 +35,18 @@ export const verdictStyled = (v, st = PLAIN) => st.bold((v === 'Holds' ? st.gree
 const verdictWord = (v, st = PLAIN) => st.bold((v === 'Holds' ? st.green : v === 'Fails' ? st.red : st.yellow)(String(v).replace(/ /g, '\u00a0')));
 
 const LABEL = 13;
-/** Length as it shows on screen: colour codes take no room. */
-const visible = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '').length;
+// Characters a terminal draws two columns wide (East Asian Wide and Fullwidth, and emoji shown as
+// emoji), and those it draws in no column (combining marks, zero-width characters).
+const WIDE = /[\u1100-\u115f\u231a\u231b\u2329\u232a\u23e9-\u23ec\u23f0\u23f3\u25fd\u25fe\u2614\u2615\u2648-\u2653\u267f\u2693\u26a1\u26aa\u26ab\u26bd\u26be\u26c4\u26c5\u26ce\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753-\u2755\u2757\u2795-\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{16fe0}-\u{16fe4}\u{17000}-\u{18cff}\u{1b000}-\u{1b2ff}\u{1f004}\u{1f0cf}\u{1f18e}\u{1f191}-\u{1f19a}\u{1f200}-\u{1f251}\u{1f300}-\u{1f64f}\u{1f680}-\u{1f6ff}\u{1f7e0}-\u{1f7eb}\u{1f90c}-\u{1f9ff}\u{1fa70}-\u{1faff}\u{20000}-\u{2fffd}\u{30000}-\u{3fffd}]/u;
+const ZERO = /[\p{Mn}\p{Me}\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/u;
+const isWide = (ch) => WIDE.test(ch) && !/[\u{1f3fb}-\u{1f3ff}]/u.test(ch);
+/** Columns `s` takes on a terminal: colour codes take none, wide characters two, combining marks none. */
+export function displayWidth(s) {
+  let n = 0;
+  for (const ch of String(s).replace(/\x1b\[[0-9;]*m/g, '')) n += ZERO.test(ch) ? 0 : isWide(ch) ? 2 : 1;
+  return n;
+}
+const visible = displayWidth;
 
 /**
  * Words of `text` in lines: the first up to `first` wide, the rest up to `rest`. A word longer than
@@ -68,7 +78,15 @@ function hanging(head, text, width, { minText = 30, fallbackIndent = 2 + LABEL +
     return out;
   }
   for (const [i, para] of String(text).split('\n').entries()) {
-    wrapWords(para, width - h).forEach((l, j) => out.push(i === 0 && j === 0 ? `${head}${l}` : `${' '.repeat(h)}${l}`));
+    wrapWords(para, width - h).forEach((l, j) => {
+      const first = i === 0 && j === 0;
+      // A word wider than the column (a path, a hash, a URL) moves left as far as it needs to
+      // fit, two spaces in at the least; the head then stands on a line of its own.
+      if (visible(l) > width - h) {
+        if (first) out.push(head.trimEnd());
+        out.push(`${' '.repeat(Math.max(2, Math.min(h, width - visible(l))))}${l}`);
+      } else out.push(first ? `${head}${l}` : `${' '.repeat(h)}${l}`);
+    });
   }
   return out;
 }
@@ -89,9 +107,59 @@ export function messageLines(head, text = '', width = 100) {
   return hanging(head, t, width, { minText: 30, fallbackIndent: 4 });
 }
 
+/** A shell command as one word list: a quoted part ("<you>", a claim's words) stays one word. */
+const shellWords = (cmd) => String(cmd).match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
+
+/**
+ * A command to copy, in lines that fit `width`: it breaks only between words, each line but the
+ * last ends in " \\" so the lines paste as one command, and later lines are two spaces further in.
+ * A word longer than a line keeps a line of its own.
+ */
+export function commandLines(cmd, width = 100, indent = 2) {
+  const one = `${' '.repeat(indent)}${cmd}`;
+  if (visible(one) <= width) return [one];
+  // A flag and its value stay on one line when they fit ("--claim-id Q47").
+  const words = shellWords(cmd);
+  const units = [];
+  for (let i = 0; i < words.length; i++) {
+    const pair = /^-/.test(words[i]) && i + 1 < words.length && !/^-|^&&$|^\|\|?$/.test(words[i + 1]);
+    units.push(pair ? [words[i], words[++i]] : [words[i]]);
+  }
+  const room = width - 2; // room for the " \\" that joins a line to the next
+  const lines = [];
+  let line = '';
+  const put = (w) => {
+    if (line && visible(line) + 1 + visible(w) > room) {
+      lines.push(`${line} \\`);
+      line = `${' '.repeat(indent + 2)}${w}`;
+    } else line = line ? `${line} ${w}` : `${' '.repeat(indent)}${w}`;
+  };
+  for (const u of units) {
+    const joined = u.join(' ');
+    // A pair too long for a line of its own is placed word by word.
+    if (u.length > 1 && indent + 2 + visible(joined) > room) u.forEach(put);
+    else put(joined);
+  }
+  lines.push(line);
+  return lines;
+}
+
+/**
+ * A command and what it does, in two columns: `what` starts at column `col` and wraps under
+ * itself. When the command is too long for its column, or the screen too narrow, the command
+ * comes first (wrapped as above) and `what` goes under it, further in.
+ */
+export function itemLines(cmd, what, width = 100, col = 28, indent = 2) {
+  const head = `${' '.repeat(indent)}${cmd}`;
+  if (visible(head) + 2 <= col && width - col >= 30) return wrapWords(what, width - col).map((l, i) => `${i === 0 ? head.padEnd(col) : ' '.repeat(col)}${l}`);
+  const oneLine = `${head}   ${what}`;
+  if (visible(oneLine) <= width) return [oneLine];
+  return [...commandLines(cmd, width, indent), ...wrapWords(what, width - indent - 4).map((l) => `${' '.repeat(indent + 4)}${l}`)];
+}
+
 /** One aligned row: a label column, then text wrapped to `width` with a hanging indent. */
-export function row(label, text, { st = PLAIN, width = 100, indent = 2 } = {}) {
-  return hanging(`${' '.repeat(indent)}${st.dim(label.padEnd(LABEL))}`, text, width, { minText: 20 });
+export function row(label, text, { st = PLAIN, width = 100, indent = 2, labelWidth = LABEL } = {}) {
+  return hanging(`${' '.repeat(indent)}${st.dim(label.padEnd(labelWidth))}`, text, width, { minText: 20 });
 }
 const shortHash = (h) => `${String(h).slice(0, 16)}…`;
 /** An ID cut to `n` characters with an ellipsis in the middle, so any agent's IDs fit the screen. */

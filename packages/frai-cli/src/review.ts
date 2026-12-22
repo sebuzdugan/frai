@@ -354,7 +354,7 @@ export async function runReview(options: ReviewOptions = {}): Promise<number> {
   const url = rawUrl ? normalizeUrl(rawUrl) : null;
 
   if (options.siteOnly && !url) {
-    console.log('\n  Pass a site to check, for example: frai check yourcompany.com\n');
+    console.log('\n  Pass a site to check, for example: npx frai check yourcompany.com\n');
     return 2;
   }
 
@@ -480,7 +480,7 @@ export async function runReview(options: ReviewOptions = {}): Promise<number> {
     if (options.offline) {
       out.push(`  ${dim('Skipped, you asked for --offline.')}`);
     } else if (!url) {
-      out.push(`  ${dim('No public URL found. Pass one: frai --url yourcompany.com')}`);
+      out.push(`  ${dim('No public URL found. Pass one: npx frai --url yourcompany.com')}`);
     } else if (site && 'error' in site) {
       out.push(`  ${dim(`${url}: ${site.error}`)}`);
     } else if (site && !('error' in site)) {
