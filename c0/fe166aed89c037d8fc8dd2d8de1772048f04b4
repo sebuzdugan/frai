@@ -1,0 +1,32 @@
+packages/frai-claim/src/text.js
+  s_ba30fff77c85e6::t_7f75a6d7316339 941-943
+  s_ba30fff77c85e6::t_76bb5fccb06f07 1205-1206,1209-1211,1213,1216,1221-1225
+  s_ba30fff77c85e6::t_5d9f24581baf6a 712-735,738-752,755-769
+  s_ba30fff77c85e6::t_4f0e27f1dfa5c6 834-835,838
+  s_ba30fff77c85e6::t_68ae1a6683953f 1237-1238
+  s_ba30fff77c85e6::t_e1a665e16071cc 234-238,240
+  s_ba30fff77c85e6::t_5ceb091e7b2072 287-291,295,299,301
+  s_ba30fff77c85e6::t_a1ecf0f64c2b13 903,908,910
+  s_ba30fff77c85e6::t_eff52b4a98f62c 205-207
+  s_ba30fff77c85e6::t_7668dcbe597702 969-974,977-981
+  s_ba30fff77c85e6::t_57aed86e563851 1128-1130,1133-1135,1142
+  s_ba30fff77c85e6::t_d79665efb2ca44 1109-1112,1114-1119
+packages/frai-claim/test/validator-round8.test.js
+  s_ba30fff77c85e6::t_5332da8d7dc2e5 1-76,78-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c0fe166aed89c037d8fc8dd2d8de1772048f04b4",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
