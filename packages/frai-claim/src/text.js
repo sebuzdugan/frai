@@ -110,17 +110,35 @@ const MIXED_SCRIPT = /^[\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Armenian}\p
 const LETTER = /^\p{L}$/u;
 const PICTOGRAPH = /^\p{Extended_Pictographic}$/u;
 
-/** The name folded to single characters: no format characters, no marks, NFKD, boxed letters as letters, strokes marked. */
+// One unsafe character (UNSAFE is global, so it keeps its place between calls).
+const UNSAFE_ONE = new RegExp(UNSAFE.source, 'u');
+
+/**
+ * The name folded to single characters: no format characters, no marks, NFKD, boxed letters as
+ * letters, strokes marked. Each one keeps where it came from in the name (`at` to `end`), so a word
+ * can be shown as it was written.
+ */
 function fold(name) {
+  const text = String(name ?? '');
   const out = [];
-  for (const ch of String(name ?? '').replace(/\p{Cf}/gu, '').replace(UNSAFE, ' ')) {
+  let end = 0;
+  for (const raw of text) {
+    const at = end;
+    end += raw.length;
+    if (/\p{Cf}/u.test(raw)) continue;
+    const ch = UNSAFE_ONE.test(raw) ? ' ' : raw;
+    const put = (c) => out.push({ ch: c, at, end });
     const boxed = boxedLetter(ch.codePointAt(0));
-    if (BAR.has(ch)) out.push(STROKE);
-    else if (boxed) out.push(boxed);
-    else for (const d of ch.normalize('NFKD')) if (!/\p{M}/u.test(d)) out.push(BAR.has(d) ? STROKE : d);
+    if (BAR.has(ch)) put(STROKE);
+    else if (boxed) put(boxed);
+    else for (const d of ch.normalize('NFKD')) if (!/\p{M}/u.test(d)) put(BAR.has(d) ? STROKE : d);
   }
   return out;
 }
+
+// Digits and a sign drawn like letters in a word ("TRU5TED", "T3ST", "$EAL"). Only the vouching
+// check reads them (see vouchingWord): elsewhere they end a word, as before.
+const DIGIT_LETTER = { '0': 'o', '3': 'e', '5': 's', '7': 't', '8': 'b', '9': 'g', $: 's' };
 
 /**
  * The name as words, the way a reader takes it in: each word a list of characters, each one a
@@ -128,10 +146,13 @@ function fold(name) {
  * with `symbolsSplit` false a symbol inside a word is a wildcard ("FR★I") and a stroke next to a
  * letter is I ("FRA|"); with it true every symbol and punctuation mark only separates words
  * ("F✓R✓A✓I" is F R A I). Single letters in a row, with only spaces, symbols or punctuation
- * between them, join into one word ("F R A I", "F.R.A.I", "F→R→A→I" read as FRAI).
+ * between them, join into one word ("F R A I", "F.R.A.I", "F→R→A→I" read as FRAI). With `digits`,
+ * the digits and sign of DIGIT_LETTER read as their letters too. Each character keeps `at` and
+ * `end`, where it came from in the name.
  */
-function readAs(name, { symbolsSplit = false } = {}) {
-  const t = fold(name);
+function readAs(name, { symbolsSplit = false, digits = false } = {}) {
+  const folded = fold(name);
+  const t = folded.map((x) => x.ch);
   const inWord = (ch) => typeof ch === 'string' && (CONFUSABLE[ch] !== undefined || /[\p{L}\p{N}]/u.test(ch));
   const words = [];
   let word = [];
@@ -142,18 +163,19 @@ function readAs(name, { symbolsSplit = false } = {}) {
     word = [];
   };
   t.forEach((ch, i) => {
+    const from = { at: folded[i].at, end: folded[i].end };
     if (ch === STROKE) {
-      if (!symbolsSplit && (inWord(t[i - 1]) || inWord(t[i + 1]))) word.push({ c: 'I', wild: false });
+      if (!symbolsSplit && (inWord(t[i - 1]) || inWord(t[i + 1]))) word.push({ c: 'I', wild: false, ...from });
       else end();
       return;
     }
-    const mapped = CONFUSABLE[ch];
+    const mapped = CONFUSABLE[ch] ?? (digits ? DIGIT_LETTER[ch] : undefined);
     const cp = ch.codePointAt(0);
-    if (mapped && !(symbolsSplit && !/[\p{L}\p{N}]/u.test(ch))) for (const c of mapped) word.push({ c, wild: false, digit: /\p{N}/u.test(ch) });
-    else if (/^[A-Za-z]$/.test(ch)) word.push({ c: ch, wild: false, latin: true });
-    else if (cp > 0x7f && LETTER.test(ch) && OTHER_LATIN.test(ch)) word.push({ c: ch, wild: true });
-    else if (!symbolsSplit && cp > 0x7f && SYMBOL.test(ch) && !PICTOGRAPH.test(ch)) word.push({ c: ch, wild: true });
-    else if (cp > 0x7f && LETTER.test(ch) && MIXED_SCRIPT.test(ch)) word.push({ c: ch, wild: 'mixed' });
+    if (mapped && !(symbolsSplit && !/[\p{L}\p{N}]/u.test(ch))) for (const c of mapped) word.push({ c, wild: false, digit: /\p{N}/u.test(ch), ...from });
+    else if (/^[A-Za-z]$/.test(ch)) word.push({ c: ch, wild: false, latin: true, ...from });
+    else if (cp > 0x7f && LETTER.test(ch) && OTHER_LATIN.test(ch)) word.push({ c: ch, wild: true, ...from });
+    else if (!symbolsSplit && cp > 0x7f && SYMBOL.test(ch) && !PICTOGRAPH.test(ch)) word.push({ c: ch, wild: true, ...from });
+    else if (cp > 0x7f && LETTER.test(ch) && MIXED_SCRIPT.test(ch)) word.push({ c: ch, wild: 'mixed', ...from });
     else end(/[\p{L}\p{N}]/u.test(ch));
   });
   end();
@@ -173,6 +195,8 @@ function readAs(name, { symbolsSplit = false } = {}) {
       c: caps >= 2 && x.c === 'l' && i > 0 && /\p{Lu}/u.test(w[i - 1].c) ? 'I' : x.c,
       wild: x.wild === 'mixed' ? latin : x.wild,
       digit: x.digit === true,
+      at: x.at,
+      end: x.end,
     }));
   });
 }
@@ -326,6 +350,90 @@ function readingSaysFrai(words) {
 }
 
 /**
+ * Word stems that say someone vouches for a thing, in English and common EU forms (round 7,
+ * KN5-2, KN6-1). A name with FRAI's letters anywhere in it and one of these anywhere else reads as
+ * FRAI vouching for the test ("FRAIGUARD", "Guardfrai", "FRAITESTEDAGENT", "Frain Security"), so a
+ * self-tested file cannot carry it. A stem, not a word list, so any word built on it counts.
+ * Kept clear of the real names that must pass (Fraisse, Fraioli, Safrai Consulting, Frailness
+ * Labs, Fraiser Consulting, ...): no lab, partner, quality, label or seg- (Segura). Data for the
+ * name check, not wording.
+ */
+const VOUCHING = [
+  // English
+  'test', 'cert', 'valid', 'verif', 'approv', 'audit', 'assur', 'guarant', 'endors', 'trust', 'seal', 'guard', 'shield', 'accredit', 'inspect', 'review',
+  'compli', 'conform', 'official', 'stamp', 'badge', 'safe', 'secur', 'check', 'vouch', 'warrant', 'vetted', 'licens', 'licenc', 'authoriz', 'authoris',
+  'award', 'signed', 'signat', 'proof', 'passed',
+  // German, Dutch and the Nordic languages
+  'zertif', 'pruf', 'pruef', 'genehm', 'zugelass', 'zulass', 'begutacht', 'sicher', 'vertrau', 'konform', 'akkredit', 'inspekt', 'offiziell',
+  'gekeurd', 'keurmerk', 'veilig', 'vertrouw', 'zegel', 'godkand', 'godkend', 'godkjen', 'sertif',
+  // French, Spanish, Italian, Portuguese and Romanian
+  'approuv', 'aprob', 'aprov', 'garant', 'homolog', 'omolog', 'agree', 'autoris', 'autoriz', 'officiel', 'oficial', 'ufficial', 'confian', 'fiduc',
+  'sceau', 'sicur', 'collaud', 'ispezion', 'acredit', 'avalad',
+  // Polish
+  'weryfik', 'zatwierdz', 'audyt', 'gwarant', 'bezpiecz', 'zaufan', 'akredyt',
+];
+
+// i and l are drawn alike in many fonts ("SEAI", "VAlID"), so either stands for the other.
+const sameLetter = (c, s) => c === s || (c === 'i' && s === 'l') || (c === 'l' && s === 'i');
+
+/** The first vouching stem in a piece of a word, or null. One wildcard may stand in for a letter. */
+function vouchingStemIn(piece) {
+  const cs = piece.map((x) => x.c.toLowerCase());
+  for (const stem of VOUCHING) {
+    for (let q = 0; q + stem.length <= piece.length; q++) {
+      let wild = 0;
+      let k = 0;
+      for (; k < stem.length; k++) {
+        if (sameLetter(cs[q + k], stem[k])) continue;
+        if (piece[q + k].wild && ++wild <= 1) continue;
+        break;
+      }
+      if (k === stem.length) return stem;
+    }
+  }
+  return null;
+}
+
+/**
+ * In one reading (see `readAs`), the word that pairs a vouching stem with FRAI: once four
+ * characters in a row in a word spell FRAI (see `readsFrai`), every other word and the letters
+ * before and after those four in their own word are searched for a stem. Words are searched one
+ * at a time, so "Point Estates" is not "test".
+ */
+function vouchingWord(words) {
+  for (let i = 0; i < words.length; i++) {
+    for (let p = 0; p + 4 <= words[i].length; p++) {
+      if (!readsFrai(words[i].slice(p, p + 4))) continue;
+      const rest = [...words.slice(0, i), words[i].slice(0, p), words[i].slice(p + 4), ...words.slice(i + 1)];
+      for (const piece of rest) {
+        const stem = vouchingStemIn(piece);
+        if (stem) return { piece, stem };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Why a name reads as FRAI, or null when it does not. `{ word: null }` when it reads as FRAI by
+ * itself (see `looksLikeFrai`); `{ word, stem }` when it holds FRAI's letters and a word that
+ * vouches for something: `word` is that word as written in the name ("Security", "GUARD" in
+ * "FRAIGUARD"), `stem` the vouching stem found in it ("secur", "guard").
+ */
+export function fraiNameReason(name) {
+  if (readingSaysFrai(readAs(name)) || readingSaysFrai(readAs(name, { symbolsSplit: true }))) return { word: null };
+  for (const symbolsSplit of [false, true]) {
+    const hit = vouchingWord(readAs(name, { symbolsSplit, digits: true }));
+    if (hit) {
+      const at = Math.min(...hit.piece.map((x) => x.at));
+      const end = Math.max(...hit.piece.map((x) => x.end));
+      return { word: String(name ?? '').slice(at, end), stem: hit.stem };
+    }
+  }
+  return null;
+}
+
+/**
  * True when a name reads as FRAI: "FRAI", "Tested by FRAI", "TestedByFRAI", "TESTEDBYFRAI",
  * "TrustFRAI", "FraiCheck", "FRAIVERIFIED", "frai.cc", "F.R.A.I.", "F R A I", "F→R→A→I", "FR AI",
  * "FRAl", "FRA|", Cyrillic "FRАI", "ƑRAI", "FR∀I", "🅕🅡🅐🅘", "Fraì", "FRAI-tested". The rule
@@ -336,12 +444,15 @@ function readingSaysFrai(words) {
  * test, verified, ...), or holds it next to such a word; or when parts next to each other spell
  * it ("FR AI", "fRAI"). A look-alike the table does not know counts as any letter, but 2 of the
  * 4 letters must be F, R, A or I. A longer name in lower case that ends with FRAI is a name
- * ("Safrai", see endsAName). "Afraid Labs", "Crème Fraîche", "Frail Systems", "FRAILCare",
- * "Fraisse Conseil", "Fraioli & Co", "Safrai Consulting" and names in other scripts pass. A self-tested file must not
- * carry such a name, since anyone can make a key.
+ * ("Safrai", see endsAName). It also reads as FRAI when four characters in a row anywhere spell
+ * FRAI and the rest of the name holds a stem that vouches for something ("FRAIGUARD",
+ * "FRAITESTEDAGENT", "Frain Security", see VOUCHING and fraiNameReason). "Afraid Labs", "Crème
+ * Fraîche", "Frail Systems", "FRAILCare", "Fraisse Conseil", "Fraioli & Co", "Safrai Consulting"
+ * and names in other scripts pass. A self-tested file must not carry such a name, since anyone can
+ * make a key.
  */
 export function looksLikeFrai(name) {
-  return readingSaysFrai(readAs(name)) || readingSaysFrai(readAs(name, { symbolsSplit: true }));
+  return fraiNameReason(name) !== null;
 }
 
 /**
