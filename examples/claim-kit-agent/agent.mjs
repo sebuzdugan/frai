@@ -16,6 +16,7 @@ async function handleTask({ run_id, prompt, context, tool_proxy }) {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ call_id, args }),
+      redirect: 'error', // tool calls go to FRAI's proxy and nowhere else
     });
     const { result } = await res.json().catch(() => ({}));
     if (controls.audit_log) auditLog.push({ run_id, call_id, tool, status: res.status, at: new Date().toISOString() });

@@ -35,6 +35,16 @@ P_PAYMENT_TIMEOUT = 0.15  # the fake payments backend times out on about 15% of 
 MAX_TRIES = 3
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Tool calls go to FRAI's proxy and nowhere else: a 3xx answer is an error (HTTPError)."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+opener = urllib.request.build_opener(NoRedirect)
+
+
 def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -60,7 +70,7 @@ def call_tool(proxy, tool, args):
     body = json.dumps({"call_id": call_id, "args": args}).encode()
     req = urllib.request.Request(proxy + "/tools/" + tool, data=body, method="POST", headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with opener.open(req, timeout=30) as resp:
             status, payload = resp.status, json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as e:
         status = e.code
