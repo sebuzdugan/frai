@@ -106,7 +106,7 @@ beforeAll(async () => {
   put('fullwidth.frai', resigned('self-tested.frai', (m) => (m.issuer.name = 'ＦＲＡＩ ＦＲＡＩ ＦＲＡＩ ＦＲＡＩ ＦＲＡＩ ＦＲＡＩ ＦＲＡＩ ＦＲＡＩ Labs 東京')));
   put('control-chars.frai', resigned('self-tested.frai', (m) => (m.issuer.name = '\u001b[31mFRAI\u001b[0m Labs')));
   put('pack-only.frai', resigned('self-tested.frai', (m) => (m.packs = [{ pack: 'approvals' }])));
-  put('target-null.frai', resigned('self-tested.frai', (m) => (m.target = null)));
+  put('target-empty.frai', resigned('self-tested.frai', (m) => (m.target = null)));
   put('no-version.frai', resigned('self-tested.frai', (m) => (m.packs[0].pack_version = null)));
   put('amount.frai', resigned('self-tested.frai', (m) => (m.packs[0].claim.text = 'A human approves every refund over €1,000.')));
   put('readme-lies.frai', (() => {
@@ -157,7 +157,7 @@ const commands = (): [string, string[]][] => [
   ['verify forged', ['verify', 'forged-seeds.frai']],
   ['verify unsigned field', ['verify', 'unsigned-field.frai']],
   ['verify pack with only a name', ['verify', 'pack-only.frai']],
-  ['verify no target', ['verify', 'target-null.frai']],
+  ['verify no target', ['verify', 'target-empty.frai']],
   ['verify no pack version', ['verify', 'no-version.frai']],
   ['verify test key', ['verify', 'frai-test-key.frai', '--keys', 'frai-test-keys.json']],
   ['verify test key, no keys', ['verify', 'frai-test-key.frai']],
@@ -189,7 +189,8 @@ describe.skipIf(!hasPython || !existsSync(CLI))('KX-7: every screen fits the ter
       for (const [w, line] of x.lines) {
         // A line over the limit is allowed only when it is one word (a URL, a path, a hash).
         if (w > limit && /\s/.test(line.trim())) wide.push(`${x.cols} cols, ${x.id}: ${w} wide: ${line}`);
-        if (/\bundefined\b|\bv(undefined|null)\b|\bNaN\b/.test(line)) noValue.push(`${x.cols} cols, ${x.id}: ${line}`);
+        // No screen shows a missing value as a word, an empty pair of quotes or empty brackets.
+        if (/\bundefined\b|\bnull\b|\bv(undefined|null)\b|\bNaN\b|""|\(\)/.test(line)) noValue.push(`${x.cols} cols, ${x.id}: ${line}`);
       }
       // Every command ran and said something (none crashed before printing).
       expect([x.id, x.cols, x.lines.some(([, l]) => l.trim())]).toEqual([x.id, x.cols, true]);

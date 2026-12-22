@@ -7,7 +7,10 @@ import * as ClaimModule from 'frai-claim';
 // frai-claim is plain JavaScript; its shapes are documented in its FORMAT.md.
 const Claim = ClaimModule;
 const R = Claim.report;
-/** The width to wrap at: the terminal's columns, at most 100, at least 40; 100 when not a terminal. */
+/**
+ * The width to wrap at: the terminal's columns, at most 100; 100 when not a terminal. At least 40,
+ * as for commander's own help: the tables need that much, and a narrower terminal wraps the lines.
+ */
 export const screenWidth = (stream = process.stdout) => Math.max(40, Math.min(stream.columns || 100, 100));
 /**
  * Commander's wrap, by display width and at any width: commander's own stops wrapping when the

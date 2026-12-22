@@ -56,7 +56,11 @@ const visible = displayWidth;
 export function wrapWords(text, first, rest = first) {
   const lines = [];
   let line = '';
-  for (const w of String(text).split(' ')) {
+  // Words joined by no-break spaces ("--expect-key\u00a0<id>") stay on one line, unless together they
+  // are wider than any line: then they break at those spaces too.
+  const widest = Math.min(first, rest);
+  const words = String(text).split(' ').flatMap((w) => (w.includes('\u00a0') && visible(w) > widest ? w.split('\u00a0') : [w]));
+  for (const w of words) {
     const max = lines.length ? rest : first;
     if (line && visible(line) + 1 + visible(w) > max) {
       lines.push(line);

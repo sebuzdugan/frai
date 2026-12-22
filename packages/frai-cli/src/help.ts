@@ -9,7 +9,10 @@ import * as ClaimModule from 'frai-claim';
 const Claim: any = ClaimModule;
 const R = Claim.report;
 
-/** The width to wrap at: the terminal's columns, at most 100, at least 40; 100 when not a terminal. */
+/**
+ * The width to wrap at: the terminal's columns, at most 100; 100 when not a terminal. At least 40,
+ * as for commander's own help: the tables need that much, and a narrower terminal wraps the lines.
+ */
 export const screenWidth = (stream: { columns?: number } = process.stdout) => Math.max(40, Math.min(stream.columns || 100, 100));
 
 /**
