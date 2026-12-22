@@ -220,14 +220,19 @@ function readAs(name, { symbolsSplit = false, digits = false, cjkSplit = false }
     const latin = w.some((x) => x.latin);
     // "FRAl": in a word with two or more capitals, a lowercase l right after a capital reads as I.
     const caps = w.filter((x) => /\p{Lu}/u.test(x.c)).length;
-    return w.map((x, i) => ({
-      c: caps >= 2 && x.c === 'l' && i > 0 && /\p{Lu}/u.test(w[i - 1].c) ? 'I' : x.c,
-      wild: x.wild === 'mixed' ? latin : x.wild,
+    return w.map((x, i) => {
+      const asI = caps >= 2 && x.c === 'l' && i > 0 && /\p{Lu}/u.test(w[i - 1].c);
+      return {
+        c: asI ? 'I' : x.c,
+        // Typed as l (see partReadsFrai).
+        l: asI,
+        wild: x.wild === 'mixed' ? latin : x.wild,
       digit: x.digit === true,
-      cased: x.cased === true,
-      at: x.at,
-      end: x.end,
-    }));
+        cased: x.cased === true,
+        at: x.at,
+        end: x.end,
+      };
+    });
   });
 }
 
@@ -339,11 +344,12 @@ function endsAName(pre, four) {
  * ordinary word or name: Fraisse, Fraioli, frail, unafraid, rafraichir. With `capitals`, only FRAI
  * written in capitals counts; with `mixed`, only FRAI whose case changes inside it (see mixedInside),
  * and the part is read in lower case, as a reader who sees through the case would ("ChefRai" is chefrai, a
- * name; "byfRAi" is byfrai). The part's letters (lower case; none when they are all digits, so
+ * name; "byfRAi" is byfrai); with `mixed` 'typed', an l read as I is an l again outside the four
+ * ("frAIClaim" is fraiclaim, not fraiciaim) and an i inside them ("frAlClaim"). The part's letters (lower case; none when they are all digits, so
  * "FRAI2" ends with FRAI) are worked out once, so a long part is read in time that grows with its length (round 7 review).
  */
 function partReadsFrai(given, { capitals = false, mixed = false } = {}) {
-  const part = mixed ? given.map((x) => ({ ...x, c: x.c.toLowerCase() })) : given;
+  const part = mixed ? given.map((x) => ({ ...x, c: (mixed === 'typed' && x.l ? 'l' : x.c).toLowerCase() })) : given;
   const text = [''];
   const letters = [0];
   part.forEach((x, k) => {
@@ -356,7 +362,7 @@ function partReadsFrai(given, { capitals = false, mixed = false } = {}) {
   // The letters of part.slice(a, b), or '' when every character there is a digit.
   const lettersIn = (a, b) => (letters[b] - letters[a] === 0 ? '' : all.slice(from[a], from[b]));
   for (let p = 0; p + 4 <= part.length; p++) {
-    const four = part.slice(p, p + 4);
+    const four = mixed === 'typed' ? part.slice(p, p + 4).map((x, k) => (given[p + k].l ? { ...x, c: 'i' } : x)) : part.slice(p, p + 4);
     if (!readsFrai(four) || (capitals && four.some(lower)) || (mixed && !mixedInside(given.slice(p, p + 4)))) continue;
     const before = lettersIn(0, p);
     const after = lettersIn(p + 4, part.length);
@@ -399,7 +405,7 @@ function readingSaysFrai(words) {
     // case changes inside FRAI's letters, which only hides them ("FRAilabs", "byfRAi"; round 8
     // review). "GolfRaider" is read as golfraider, a name.
     if ([...caseParts, ...splitAt(word, capitalRunBreaks(word))].some((part) => partReadsFrai(part))) return { from: w, to: w };
-    if (partReadsFrai(word, { capitals: true }) || partReadsFrai(word, { mixed: true })) return { from: w, to: w };
+    if (partReadsFrai(word, { capitals: true }) || partReadsFrai(word, { mixed: true }) || partReadsFrai(word, { mixed: 'typed' })) return { from: w, to: w };
   }
   // Letters split across parts ("FRA I", "FR AI", "Fra-i", "fRAI") read as one word.
   for (let i = 0; i < parts.length; i++) {

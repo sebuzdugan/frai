@@ -417,6 +417,8 @@ describe('round 8 review: case inside the four, Chinese and Japanese look-alikes
   it.each([
     ...['FrAILABS', 'fRAILABS', 'FRaILABS', 'FraILABS', 'fRAICORP', 'FrAIKIT', 'FrAIGOLD', 'fRAIPARTNERS', 'InfrAI'].map((n) => [n, 'frai']),
     ...['FRAilabs', 'FrAicorp', 'FrAigold', 'fraILAB', 'FraIINC', 'frAIHQ', 'AcmefRAII', 'InfrAII', 'byfRAi', 'ProfRai'].map((n) => [n, 'frai']),
+    // An l after a capital reads as I ("FRAl"), but is an l again in the lower case reading ("Claim", "Llc").
+    ...['frAIClaim', 'FrAIClaim', 'fraILlc', 'FrAILlc', 'FrAlClaim', 'FrAIl'].map((n) => [n, 'frai']),
     ...['fRAISSE', 'FrAISSE', 'AcmefRAI', 'ACMEFRaI', 'SafRAI', 'ChefRAI'].map((n) => [n, 'join']),
   ])('%j is refused (%s)', (name, kind) => expect(fraiNameReason(name)).toMatchObject({ kind, word: name }));
   it.each(['GolfRaider', 'GolfRaiders', 'FrailSystems', 'IBM Fraisse', 'Fraisse', 'Fra1sse', 'Safrai', 'unafraidly', 'iFrame', 'DeepFrame', 'ChefRai', 'SafRai', 'SelfRaising', 'TurfRaiders'])(
@@ -429,7 +431,7 @@ describe('round 8 review: case inside the four, Chinese and Japanese look-alikes
       const four = [...'frai'].map((c, k) => (bits & (1 << k) ? c.toUpperCase() : c)).join('');
       if (!/[A-Z]/.test(four.slice(1)) || !/[a-z]/.test(four.slice(four[0] === 'F' ? 1 : 0))) continue;
       for (const before of ['', 'by', 'trust', 'Acme', 'acme', 'In']) {
-        for (const after of ['', 'labs', 'LABS', 'Labs', 'i', 'I', 'gold', 'corp', 'INC', 'hq']) {
+        for (const after of ['', 'labs', 'LABS', 'Labs', 'i', 'I', 'gold', 'corp', 'INC', 'hq', 'Claim', 'Llc', 'CLAIM']) {
           const word = before + four + after;
           if (fraiNameReason(word.toLowerCase()) && fraiNameReason(word) === null) missed.push(word);
         }
