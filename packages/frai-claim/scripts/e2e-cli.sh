@@ -124,6 +124,10 @@ expect "frai verify --keys -> FRAI issuer" 0 "FRAI \\(TEST KEY" -- npx --no-inst
 show "Signed by|Issuer|issuer|withheld|=>"
 expect "same file without the test keys -> ✗" 1 "✗" -- npx --no-install frai verify "$FIX/frai-test-key.frai"
 show "✗"
+expect "--fetch-keys at a URL that does not answer names that URL, never as FRAI's" 0 "Could not fetch the key set at http://127.0.0.1:9/k.json" -- npx --no-install frai verify "$FIX/self-tested.frai" --fetch-keys http://127.0.0.1:9/k.json
+printf '{"keys":[{"key_id":"ed25519:0000000000000000","alg":"Ed25519","status":"\\u001b]0;pwned\\u0007\\u009b31m","public_key":"AAAA"},{"key_id":"x","alg":"Ed25519","public_key":"AAAA"}]}' > "$WORK/escape-keys.json"
+expect "a key set with escape codes is refused, its text written out" 1 "has no status" -- npx --no-install frai verify "$FIX/self-tested.frai" --keys "$WORK/escape-keys.json"
+if LC_ALL=C grep -q $'\x1b' "$WORK/last.txt" || LC_ALL=C grep -q $'\xc2\x9b' "$WORK/last.txt"; then bad "no raw escape code from a key set reaches the terminal"; else ok "no raw escape code from a key set reaches the terminal"; fi
 expect "golden tampered file -> ✗" 1 "Does not check out" -- npx --no-install frai verify "$FIX/tampered.frai"
 expect "Claim Check file (engagement + blind review) -> passes" 0 "Reviewer: .* decided" -- npx --no-install frai verify "$FIX/claim-check.frai" --keys "$FIX/frai-test-keys.json"
 show "Engagement|Review|Prepared for|Reviewer|=>"

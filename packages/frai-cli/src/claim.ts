@@ -294,18 +294,27 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
 async function runVerify(file: string, options: Opts): Promise<number> {
   // With --json the output is always one JSON object, even when the file or a flag is unusable.
   const fail = (why: string): number => {
-    if (options.json) console.log(JSON.stringify({ ok: false, error: why, checks: [{ ok: false, text: 'File is malformed', detail: why }], fileSha256: null, issuer: null, label: null, packs: [] }, null, 2));
-    else sayErr('', why);
+    // The reason can hold text from a key set or a server: control characters are written out.
+    const said = Claim.printable(why);
+    if (options.json) console.log(JSON.stringify({ ok: false, error: said, checks: [{ ok: false, text: 'File is malformed', detail: said }], fileSha256: null, issuer: null, label: null, packs: [] }, null, 2));
+    else sayErr('', said);
     return 1;
   };
   if (!fs.existsSync(file)) return fail(`No file at ${file}`);
   let fraiKeys;
+  let fetchNote: string | null = null;
   try {
     if (options.fetchKeys) {
+      const url = typeof options.fetchKeys === 'string' ? options.fetchKeys : Claim.KEY_SET_URL;
       try {
-        fraiKeys = await Claim.fetchFraiKeySet(typeof options.fetchKeys === 'string' ? options.fetchKeys : undefined);
+        fraiKeys = await Claim.fetchFraiKeySet(url);
       } catch (e) {
-        if (!options.json) sayErr('', `Could not fetch FRAI's key set (${(e as Error).message}); using the offline copy.`);
+        // Says whose key set could not be fetched: another URL's is never called FRAI's.
+        const why = Claim.printable((e as Error).message);
+        fetchNote = url === Claim.KEY_SET_URL
+          ? `Could not fetch FRAI's key set (${why}); using the offline copy.`
+          : `Could not fetch the key set at ${Claim.printable(url)} (${why}); checking against FRAI's key set bundled with frai instead.`;
+        if (!options.json) sayErr('', fetchNote);
         fraiKeys = Claim.loadFraiKeySet();
       }
     } else fraiKeys = Claim.loadFraiKeySet(options.keys);
@@ -340,6 +349,8 @@ async function runVerify(file: string, options: Opts): Promise<number> {
   } catch (e) {
     return fail(`Could not re-check ${file}: ${(e as Error).message}`);
   }
+  // On screen the note went to stderr before the checks; in JSON it is the first warning.
+  if (fetchNote && options.json) v.warnings.unshift(fetchNote);
   if (options.json) console.log(JSON.stringify(v, null, 2));
   else for (const l of Claim.report.formatVerify(v, path.basename(file), { style: style(), width: termWidth() })) console.log(l);
   return v.ok ? 0 : 1;
@@ -361,7 +372,7 @@ async function runReport(file: string, options: Opts): Promise<number> {
     fraiKeys = Claim.loadFraiKeySet(options.keys);
     v = Claim.verifyEvidence({ bytes, fraiKeys });
   } catch (e) {
-    sayErr('', `Could not re-check ${file}: ${(e as Error).message}`);
+    sayErr('', Claim.printable(`Could not re-check ${file}: ${(e as Error).message}`));
     return 1;
   }
   if (!v.ok) {
@@ -369,7 +380,7 @@ async function runReport(file: string, options: Opts): Promise<number> {
     return 1;
   }
   const out = options.out ?? htmlPathFor(file);
-  fs.writeFileSync(path.resolve(out), Claim.renderReportHtml(JSON.parse(bytes.toString('utf8')), { fileName: path.basename(file), fileSha256: v.fileSha256, keySet: { official: fraiKeys.official, source: fraiKeys.source } }));
+  fs.writeFileSync(path.resolve(out), Claim.renderReportHtml(JSON.parse(bytes.toString('utf8')), { fileName: path.basename(file), fileSha256: v.fileSha256, keySet: { official: fraiKeys.official, source: fraiKeys.source, testKey: v.issuer?.test_key === true } }));
   const st = style();
   sayOut('', `${st.bold('frai\u00a0report')}  wrote ${out}  ${st.dim(`(from ${file}, which checks out)`)}`);
   return 0;

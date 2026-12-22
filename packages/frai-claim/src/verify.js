@@ -352,11 +352,13 @@ function checkSigner(env, m, manifestHash, ctx) {
     const sigOk = verifyDigest(manifestHash, env.signature, found.key);
     const embeddedOk = env.public_key === undefined || env.public_key === found.entry.public_key;
     // A test key is named as one wherever the key is named, so a sample file never reads as FRAI's.
-    const testKey = isTestKey(found.entry, fraiKeys.doc, m.issuer?.name);
+    // The key set says which keys are test keys, never the file's own issuer name.
+    const testKey = isTestKey(found.entry, fraiKeys.doc, null);
     const keyWord = testKey ? 'FRAI TEST key' : supplied ? 'key' : 'FRAI key';
     out.issuer = { type: 'frai', name: m.issuer?.name ?? null, key_id: m.key_id, key_status: found.entry.status ?? null, key_source: fraiKeys.source, key_set_official: !supplied, key_set: supplied ? 'supplied' : 'published', test_key: testKey };
     const issuerWords = supplied ? `issuer ${m.issuer?.name ? `"${printable(m.issuer.name)}"` : 'with no name'} per a key set you supplied (not FRAI's published key set)` : `issuer: ${m.issuer?.name ?? '?'}`;
-    add(sigOk && embeddedOk && m.issuer?.type === 'frai', `Signature matches ${keyWord} ${m.key_id} (${found.entry.status})`, `${issuerWords}; key from ${fraiKeys.source}`);
+    const status = typeof found.entry.status === 'string' && found.entry.status ? found.entry.status : 'no status';
+    add(sigOk && embeddedOk && m.issuer?.type === 'frai', `Signature matches ${keyWord} ${m.key_id} (${status})`, `${issuerWords}; key from ${fraiKeys.source}`);
     // The key must have been usable when the file was signed: not revoked, inside its dates.
     const e = found.entry;
     const problems = [];
@@ -401,7 +403,8 @@ function checkSigner(env, m, manifestHash, ctx) {
     if (!Array.isArray(m.notes) || !m.notes.includes(SELF_TESTED_NOTE)) problems.push('it does not carry the self-tested note');
     if (m.disclaimer !== DISCLAIMER) problems.push('its disclaimer is not the self-tested one');
     add(problems.length === 0, 'Self-tested: the file says so and does not name FRAI as its issuer', problems.length ? problems.join('; ') : `issuer "${printable(name)}", developer key ${id}`);
-    if (findKey(id, fraiKeys?.doc)) add(null, `Note: key ${id} is also a FRAI key`);
+    // Only FRAI's published key set makes a key a FRAI key (KN-1).
+    if (findKey(id, fraiKeys?.doc)) add(null, fraiKeys?.official === false ? `Note: key ${id} is also in the key set you supplied (${fraiKeys.source ?? 'no source'})` : `Note: key ${id} is also a FRAI key`);
     return;
   }
   add(false, 'File has a known label', `label is ${shown(m.label)}`);

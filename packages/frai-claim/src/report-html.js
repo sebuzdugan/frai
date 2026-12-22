@@ -194,8 +194,9 @@ export function notTested(m, lastRunAt) {
  * @param o.fileName    its file name, for the re-check command
  * @param o.fileSha256  SHA-256 of its bytes
  * @param o.maxExamples how many misses to list per claim
- * @param o.keySet      the key set the file was checked against ({ official, source }); one that is
- *                      not FRAI's published set is named as the reader's own, never as FRAI's
+ * @param o.keySet      the key set the file was checked against ({ official, source, testKey }); one
+ *                      that is not FRAI's published set is named as the reader's own, never as
+ *                      FRAI's; testKey is whether that key set lists the signing key as a test key
  */
 export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha256 = '', maxExamples = 5, keySet = null } = {}) {
   const m = env.manifest;
@@ -211,12 +212,14 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   const keyId = m.key_id;
   // A key set the reader passed in (--keys, --fetch-keys <url>) is theirs, not FRAI's (KN-1).
   const supplied = !self && keySet?.official === false;
-  const testKey = isTestKey(null, null, m.issuer?.name);
+  // Whether the key is a test key is the key set's word (as frai verify found it); with no key set
+  // to go by, the issuer name decides, as frai seal wrote it.
+  const testKey = typeof keySet?.testKey === 'boolean' ? keySet.testKey : isTestKey(null, null, m.issuer?.name);
   const labelWords = self ? 'Self-tested' : supplied ? 'Labelled FRAI-tested' : 'FRAI-tested';
   const fraiKeyWord = testKey ? 'FRAI TEST key' : supplied ? 'key' : 'FRAI key';
   const disclaimer = m.label === LABELS.frai && !supplied ? FRAI_TESTED_DISCLAIMER : DISCLAIMER;
   const suppliedWords = `a key set you supplied${text(keySet?.source) ? ` (${esc(keySet.source)})` : ''}, not FRAI's published key set`;
-  const issuerName = supplied ? `"${m.issuer?.name ?? ''}", per a key set you supplied` : m.issuer?.name;
+  const issuerName = supplied ? `${text(m.issuer?.name) ? `"${m.issuer.name}"` : 'no name'}, per a key set you supplied` : m.issuer?.name;
 
   const glance = m.packs
     .map((p) => `<tr><td class="qid">${esc(p.claim?.id ?? p.pack)}</td><td>${esc(p.claim?.text)}</td><td class="v"><span class="verdict ${verdictClass(p.verdict)}">${esc(p.verdict)}</span>${amountDiffers(p) ? '<span class="amount-flag">amount differs, see note</span>' : ''}</td></tr>`)

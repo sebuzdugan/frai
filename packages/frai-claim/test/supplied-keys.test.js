@@ -61,4 +61,35 @@ describe('KN-1: a key set you supplied is named as yours, never as FRAI', () => 
     expect(out).toMatch(/Signed by FRAI TEST key ed25519:[0-9a-f]{16} \(active\), from frai-test-keys\.json \(not FRAI's published key set\)\./);
     expect(out).toContain('Issuer: "FRAI (TEST KEY, fixtures only)" per a key set you supplied');
   });
+
+  it("the key set says which keys are test keys, never the file's own issuer name (round 3 review)", () => {
+    const named = fraiTested(key, 'Acme Test Lab');
+    const v = verifyEvidence({ bytes: named, fraiKeys: { doc: keySet, source: 'hostile-keys.json', official: false } });
+    expect(v.issuer.test_key).toBe(false);
+    expect(report.formatVerify(v, 'x.frai', { width: 400 }).join('\n')).not.toContain('FRAI TEST key');
+    const marked = keySetDocument([{ ...publishKey(createPublicKey(key), 'active', '2026-01-01T00:00:00Z'), test: true }], 'Acme');
+    const t = verifyEvidence({ bytes: named, fraiKeys: { doc: marked, source: 'hostile-keys.json', official: false } });
+    expect(t.issuer.test_key).toBe(true);
+    expect(report.formatVerify(t, 'x.frai', { width: 400 }).join('\n')).toContain(`FRAI TEST key ${t.issuer.key_id}`);
+  });
+
+  it('a self-tested key that is also in a key set you supplied is never called a FRAI key (round 3 review)', () => {
+    const own = pem();
+    const env = structuredClone(self);
+    env.manifest.key_id = keyIdForPrivateKey(own);
+    const s = signManifest(env.manifest, own);
+    const bytes2 = Buffer.from(JSON.stringify({ ...env, sha256: s.sha256, signature: s.signature, public_key: s.public_key }));
+    const set = keySetDocument([publishKey(createPublicKey(own), 'active', '2026-01-01T00:00:00Z')], 'FRAI');
+    const note = (official) => verifyEvidence({ bytes: bytes2, fraiKeys: { doc: set, source: 'mine.json', official } }).checks.find((c) => c.ok === null && /^Note: key/.test(c.text))?.text;
+    expect(note(false)).toBe(`Note: key ${env.manifest.key_id} is also in the key set you supplied (mine.json)`);
+    expect(note(true)).toBe(`Note: key ${env.manifest.key_id} is also a FRAI key`);
+  });
+
+  it('a key with no status in the key set is said in words', () => {
+    const entry = publishKey(createPublicKey(key), 'active', '2026-01-01T00:00:00Z');
+    delete entry.status;
+    const v = verifyEvidence({ bytes, fraiKeys: { doc: keySetDocument([entry], 'x'), source: 'x.json', official: false } });
+    expect(v.checks.map((c) => `${c.text} ${c.detail ?? ''}`).join('\n')).not.toMatch(/undefined|\bnull\b/);
+    expect(v.checks.find((c) => c.text.startsWith('Signature matches')).text).toBe(`Signature matches key ${v.issuer.key_id} (no status)`);
+  });
 });

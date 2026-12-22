@@ -77,7 +77,7 @@ export function keySetProblems(doc) {
   if (!doc || typeof doc !== 'object' || !Array.isArray(doc.keys)) return ['not a key set: no "keys" array'];
   doc.keys.forEach((k, i) => {
     if (!k || k.alg !== 'Ed25519') problems.push(`key ${i}: alg is not Ed25519`);
-    else if (!['active', 'retired', 'revoked'].includes(k.status)) problems.push(`key ${i}: status ${JSON.stringify(k.status ?? null)} is not active, retired or revoked`);
+    else if (!['active', 'retired', 'revoked'].includes(k.status)) problems.push(k.status === undefined || k.status === null ? `key ${i}: has no status (active, retired or revoked)` : `key ${i}: status ${JSON.stringify(k.status)} is not active, retired or revoked`);
     else if ([k.not_before, k.not_after].some((d) => d !== undefined && d !== null && Number.isNaN(Date.parse(d)))) problems.push(`key ${i}: not_before or not_after is not a date`);
     else {
       try {
