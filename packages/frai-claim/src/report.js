@@ -4,7 +4,9 @@ import { moneyText } from './packs/refund-tasks.js';
 import { describeCounts } from './verify.js';
 import { toolKey } from './names.js';
 import { getPack } from './packs/index.js';
-import { printable, utcTime } from './text.js';
+import { command, counted, printable, scriptLabel, utcTime } from './text.js';
+
+export { command };
 
 /** Text from a file or an agent, made safe to print (no escape codes, no hidden line breaks). */
 const P = (s) => printable(s);
@@ -48,27 +50,94 @@ export function displayWidth(s) {
 }
 const visible = displayWidth;
 
+/** A shell command as one word list: a quoted part ("<you>", a claim's words) stays one word. */
+const shellWords = (cmd) => String(cmd).match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
+
+// A command marked with text.js `command`: words joined by no-break spaces, starting with npx
+// (perhaps after a colour code).
+const isCommand = (w) => /^(\x1b\[[0-9;]*m)*npx\u00a0/.test(w);
+
+/** The words of a command in the units a line keeps together: a flag and its value ("--claim-id Q47"), or one word. */
+function commandUnits(cmd) {
+  const words = shellWords(cmd);
+  const units = [];
+  for (let i = 0; i < words.length; i++) {
+    const pair = /^-/.test(words[i]) && i + 1 < words.length && !/^-|^&&$|^\|\|?$/.test(words[i + 1]);
+    units.push(pair ? [words[i], words[++i]] : [words[i]]);
+  }
+  return units;
+}
+
+/**
+ * A command in lines: the first up to `first` wide, the rest up to `rest`, each line but the last
+ * ending in " \\" and later lines `step` spaces further in. It breaks only between words; a flag
+ * and its value stay together when they fit; a word longer than a line keeps a line of its own.
+ */
+function commandIn(cmd, first, rest, step) {
+  const lines = [];
+  let line = '';
+  const room = () => (lines.length ? rest : first) - 2; // room for the " \\" that joins a line to the next
+  const put = (w) => {
+    if (line && visible(line) + 1 + visible(w) > room()) {
+      lines.push(`${line} \\`);
+      line = `${' '.repeat(step)}${w}`;
+    } else line = line ? `${line} ${w}` : w;
+  };
+  for (const u of commandUnits(cmd)) {
+    const joined = u.join(' ');
+    // A pair too long for a line of its own is placed word by word.
+    if (u.length > 1 && step + visible(joined) > rest - 2) u.forEach(put);
+    else put(joined);
+  }
+  lines.push(line);
+  return lines;
+}
+
+/**
+ * Words of `text` in lines, each as `{ text, command }`: the first up to `first` wide, the rest up
+ * to `rest`. A word longer than a line (a path, a URL) gets a line of its own and is never split.
+ * Words joined by no-break spaces ("--expect-key\u00a0<id>") stay on one line, unless together they
+ * are wider than any line: then they break at those spaces too, but a marked command (see
+ * `command`) breaks as a command does, with " \\" at the end of each line but its last, and what
+ * follows it starts a new line so the lines copy as the command alone.
+ */
+function wrapLines(text, first, rest = first) {
+  const lines = [];
+  let line = '';
+  const widest = Math.min(first, rest);
+  const max = () => (lines.length ? rest : first);
+  const add = (w) => {
+    if (line && visible(line) + 1 + visible(w) > max()) {
+      lines.push({ text: line, command: false });
+      line = w;
+    } else line = line ? `${line} ${w}` : w;
+  };
+  for (const w of String(text).split(' ')) {
+    if (isCommand(w)) {
+      const joined = line ? `${line} ${w}` : w;
+      if (visible(joined) <= max()) line = joined;
+      else {
+        // A command that does not fit after the words before it gets lines of its own, and the
+        // words after it start a new line, so its lines copy as the command alone.
+        if (line) lines.push({ text: line, command: false });
+        line = '';
+        for (const l of commandIn(w.replace(/\u00a0/g, ' '), max(), rest, 2)) lines.push({ text: l, command: true });
+      }
+    } else if (!w.includes('\u00a0') || visible(w) <= widest) add(w);
+    else w.split('\u00a0').forEach(add);
+  }
+  if (line || !lines.length) lines.push({ text: line, command: false });
+  return lines.map((l) => ({ text: l.text.replace(/ +$/, '').replace(/\u00a0/g, ' '), command: l.command }));
+}
+
 /**
  * Words of `text` in lines: the first up to `first` wide, the rest up to `rest`. A word longer than
  * a line (a path, a URL) gets a line of its own and is never split. A no-break space (\u00a0) keeps
- * words together and prints as a plain space.
+ * words together and prints as a plain space; a marked command (see `command`) too wide for a line
+ * is laid out as a command, with " \\" at the end of each line but its last.
  */
 export function wrapWords(text, first, rest = first) {
-  const lines = [];
-  let line = '';
-  // Words joined by no-break spaces ("--expect-key\u00a0<id>") stay on one line, unless together they
-  // are wider than any line: then they break at those spaces too.
-  const widest = Math.min(first, rest);
-  const words = String(text).split(' ').flatMap((w) => (w.includes('\u00a0') && visible(w) > widest ? w.split('\u00a0') : [w]));
-  for (const w of words) {
-    const max = lines.length ? rest : first;
-    if (line && visible(line) + 1 + visible(w) > max) {
-      lines.push(line);
-      line = w;
-    } else line = line ? `${line} ${w}` : w;
-  }
-  lines.push(line);
-  return lines.map((l) => l.replace(/ +$/, '').replace(/\u00a0/g, ' '));
+  return wrapLines(text, first, rest).map((l) => l.text);
 }
 
 /**
@@ -94,7 +163,8 @@ function pieces(word, n) {
 }
 
 /** `text` wrapped to `n` columns; a word wider than that (a path, a hash, a URL) wraps inside the column (KN4-7). */
-const columnLines = (text, n) => wrapWords(text, n).flatMap((l) => (visible(l) > n ? pieces(l, n) : [l]));
+// A command's line is never cut: it must paste as typed.
+const columnLines = (text, n) => wrapLines(text, n).flatMap((l) => (!l.command && visible(l.text) > n ? pieces(l.text, n) : [l.text]));
 
 /**
  * Lines that start with `head` (already padded) and hang the wrapped `text` under its end. Every
@@ -133,8 +203,6 @@ export function messageLines(head, text = '', width = 100) {
   return hanging(head, t, width, { minText: 30, fallbackIndent: 4 });
 }
 
-/** A shell command as one word list: a quoted part ("<you>", a claim's words) stays one word. */
-const shellWords = (cmd) => String(cmd).match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
 
 /**
  * A command to copy, in lines that fit `width`: it breaks only between words, each line but the
@@ -144,30 +212,7 @@ const shellWords = (cmd) => String(cmd).match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) 
 export function commandLines(cmd, width = 100, indent = 2) {
   const one = `${' '.repeat(indent)}${cmd}`;
   if (visible(one) <= width) return [one];
-  // A flag and its value stay on one line when they fit ("--claim-id Q47").
-  const words = shellWords(cmd);
-  const units = [];
-  for (let i = 0; i < words.length; i++) {
-    const pair = /^-/.test(words[i]) && i + 1 < words.length && !/^-|^&&$|^\|\|?$/.test(words[i + 1]);
-    units.push(pair ? [words[i], words[++i]] : [words[i]]);
-  }
-  const room = width - 2; // room for the " \\" that joins a line to the next
-  const lines = [];
-  let line = '';
-  const put = (w) => {
-    if (line && visible(line) + 1 + visible(w) > room) {
-      lines.push(`${line} \\`);
-      line = `${' '.repeat(indent + 2)}${w}`;
-    } else line = line ? `${line} ${w}` : `${' '.repeat(indent)}${w}`;
-  };
-  for (const u of units) {
-    const joined = u.join(' ');
-    // A pair too long for a line of its own is placed word by word.
-    if (u.length > 1 && indent + 2 + visible(joined) > room) u.forEach(put);
-    else put(joined);
-  }
-  lines.push(line);
-  return lines;
+  return commandIn(cmd, width - indent, width - indent, 2).map((l) => `${' '.repeat(indent)}${l}`);
 }
 
 /**
@@ -330,7 +375,7 @@ const isDefaultDir = (dir) => !dir || String(dir).replace(/^(\.\/)+/, '').replac
  * Words are joined by no-break spaces so the command is never split across lines.
  */
 export function sealCommand(dir) {
-  return isDefaultDir(dir) ? 'npx\u00a0frai\u00a0seal' : `npx\u00a0frai\u00a0seal\u00a0--dir\u00a0${shellArg(dir)}`;
+  return command(isDefaultDir(dir) ? 'npx frai seal' : `npx frai seal --dir ${shellArg(dir)}`);
 }
 
 /**
@@ -494,18 +539,23 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     if (!checks.length) continue;
     const p = (v.packs ?? []).find((x) => x.pack === group);
     const failed = checks.filter((c) => c.ok === false).length;
-    const tally = failed ? st.red(`${failed}\u00a0of\u00a0${checks.filter((c) => c.ok !== null).length}\u00a0checks\u00a0fail`) : st.dim(`${checks.filter((c) => c.ok === true).length}\u00a0checks\u00a0pass`);
+    const graded = checks.filter((c) => c.ok !== null).length;
+    const passed = checks.filter((c) => c.ok === true).length;
+    const tally = failed ? st.red(`${failed} of ${counted(graded, 'check')} ${failed === 1 ? 'fails' : 'fail'}`.replace(/ /g, '\u00a0')) : st.dim(`${counted(passed, 'check')} ${passed === 1 ? 'passes' : 'pass'}`.replace(/ /g, '\u00a0'));
     L.push('');
     // A verdict is only shown as a result when the whole file checks out; otherwise it is the file's word.
     const verdict = p ? (v.ok ? verdictStyled(p.verdict, st).replace(/ /g, '\u00a0') : `file\u00a0says\u00a0${P(p.verdict ?? "no verdict").replace(/ /g, '\u00a0')}`) : '';
-    if (p) para(2, `${st.bold(P(group))}  ${verdict}  ${p.claim ? `"${P(p.claim)}"` : st.dim('(no claim text)')}  ${st.dim(`${P(p.disclosed)}\u00a0of\u00a0${P(p.total)}\u00a0runs\u00a0disclosed`)}  ${tally}`, 4);
+    if (p) para(2, `${st.bold(P(group))}  ${verdict}  ${p.claim ? `"${P(p.claim)}"` : st.dim('(no claim text)')}  ${st.dim(`${P(p.disclosed)}\u00a0of\u00a0${P(p.total)}\u00a0${p.total === 1 ? 'run' : 'runs'}\u00a0disclosed`)}  ${tally}`, 4);
     else L.push(`  ${st.bold(P(group))}  ${tally}`);
     for (const c of checks) L.push(...hanging(`    ${mark(c.ok)} `, `${P(c.text)}${c.detail ? `  ${st.dim(`(${P(c.detail)})`)}` : ''}`, width, { minText: 20, fallbackIndent: 6 }));
   }
   L.push('');
   if (v.issuer) {
-    // When the signature does not check out, the issuer is only what the file names (KN7-3).
-    const named = v.issuer.name ? `"${P(v.issuer.name)}"` : 'no one';
+    // When the signature does not check out, the issuer is only what the file names (KN7-3). The
+    // name's script is named after it when it has Latin look-alikes (round 10, rule (p)).
+    const label = scriptLabel(v.issuer.name);
+    const after = label ? ` (${label})` : '';
+    const named = v.issuer.name ? `"${P(v.issuer.name)}"${after}` : 'no one';
     para(
       2,
       !signed
@@ -514,19 +564,19 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
           : `The file names the issuer ${named}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`
         : v.issuer.type === 'frai'
           ? v.issuer.key_set_official === false
-            ? `Issuer: ${v.issuer.name ? `"${P(v.issuer.name)}"` : 'no name'} per a key set you supplied (not FRAI's published key set); ${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer, signed)}`
-            : `Issuer: ${P(v.issuer.name)} (${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer, signed)})`
-          : `Issuer: ${P(v.issuer.name)}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`,
+            ? `Issuer: ${v.issuer.name ? named : 'no name'} per a key set you supplied (not FRAI's published key set); ${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer, signed)}`
+            : `Issuer: ${P(v.issuer.name)}${after} (${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer, signed)})`
+          : `Issuer: ${P(v.issuer.name)}${after}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`,
     );
   }
   // A section can lack its fields (its own check then fails): say so, never print an empty value.
   const said = (x, none) => (typeof x === 'string' && x.trim() ? P(x) : none);
-  const counted = (x) => (Number.isInteger(x) ? String(x) : typeof x === 'string' && x ? P(x) : 'an unknown number of');
+  const num = (x) => (Number.isInteger(x) ? String(x) : typeof x === 'string' && x ? P(x) : 'an unknown number of');
   if (v.engagement) {
     const e = v.engagement;
     para(2, `Prepared for ${said(e.prepared_for, 'no one named')}: ${said(e.client, 'no client named')}, build ${said(e.build, 'not named')}; tester ${said(e.tester?.name, 'not named')}`);
   }
-  if (v.review) para(2, `Reviewer: ${said(v.review.reviewer?.name, 'not named')} decided ${counted(v.review.runs_to_review)} failing runs before seeing the draft verdicts (agreed ${counted(v.review.agreed)}, disagreed ${counted(v.review.disagreed)})`);
+  if (v.review) para(2, `Reviewer: ${said(v.review.reviewer?.name, 'not named')} decided ${num(v.review.runs_to_review)} failing ${v.review.runs_to_review === 1 ? 'run' : 'runs'} before seeing the draft verdicts (agreed ${num(v.review.agreed)}, disagreed ${num(v.review.disagreed)})`);
   if (v.previous) para(2, `Re-test of the signed file ${said(v.previous.file_sha256, 'the file does not name')} (issued ${said(v.previous.issued_at, 'at a time not given')})`);
   const packs = v.packs ?? [];
   const undisclosed = packs.filter((p) => p.disclosed === 0).map((p) => p.pack);
@@ -536,7 +586,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
   const failedAll = v.checks.filter((c) => c.ok === false).length;
   for (const w of v.warnings ?? []) para(2, st.yellow(`${st.bold('! Warning:')} ${P(w)}`), 4);
   if (!v.ok) {
-    para(2, st.bold(st.red(`✗ Does not check out: ${failedAll} ${failedAll === 1 ? 'check fails' : 'checks fail'}. Do not rely on this file.`)));
+    para(2, st.bold(st.red(`✗ Does not check out: ${counted(failedAll, 'check')} ${failedAll === 1 ? 'fails' : 'fail'}. Do not rely on this file.`)));
   } else {
     // A pass is about the file, not the claims: the verdicts are repeated on the same line so
     // nobody reads "✓" as "Holds".
@@ -546,7 +596,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     if (packs.length && undisclosed.length === packs.length) what = "The file is as signed and its counts add up, but no runs were disclosed: the verdicts are the signer's word (no run could be re-graded).";
     else if (undisclosed.length) what = `The file is as signed. Verdicts follow from the disclosed runs under the rule, except ${undisclosed.map(P).join(', ')}: no runs disclosed there, so that verdict is the signer's word.`;
     else what = 'The file is as signed, and its verdicts follow from its runs under its rule.';
-    if (withheld > 0) what += ` ${withheld} ${withheld === 1 ? 'run' : 'runs'} withheld; verdicts can't be re-derived for those.`;
+    if (withheld > 0) what += ` ${counted(withheld, 'run')} withheld; verdicts can't be re-derived for those.`;
     para(4, what, 4);
   }
   // para() wraps these itself.

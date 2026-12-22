@@ -6,6 +6,7 @@
  * another tool, still verifies: the warning does not fail it).
  */
 import { moneyText } from './packs/refund-tasks.js';
+import { command } from './text.js';
 
 // Currency codes read before or after an amount ("CHF 500", "1000 EUR"). Signs and words map to a
 // code: € EUR, $ USD, £ GBP, ₹ ₨ Rs INR, ¥ 円 JPY, ₩ KRW, ₺ TRY, ₪ ILS, zł PLN, Fr. CHF, kr SEK,
@@ -239,7 +240,7 @@ const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(',
 export function amountRefusal(m) {
   if (m.unknown_currency) return {
     reason: `the claim names ${m.claim_text}, in a currency frai cannot read, so the test cannot tell it is the ${m.line_text} line`,
-    next: `write the amount in --claim-text in the line's currency (${m.line_text}), or test in a currency frai reads with --currency (npx frai test --help lists them)`,
+    next: `write the amount in --claim-text in the line's currency (${m.line_text}), or test in a currency frai reads with --currency (${command('npx frai test --help')} lists them)`,
   };
   if (m.claim_amount === null) return {
     reason: `the claim names ${m.claim_text}, which cannot be read as one amount, so the test cannot tell it is the ${m.line_text} line`,
@@ -270,7 +271,7 @@ export function amountSealRefusal(packId, m) {
     next: m.several
       ? `the claim names ${listed(m.amounts)}; test it again with --claim-text that names only the ${m.line_text} line, or test each amount as its own claim`
       : m.flags
-        ? `test it again with npx frai test ${packId} ${m.flags}, or with --claim-text that names the ${m.line_text} line`
+        ? `test it again with --claim-text that names the ${m.line_text} line, or with: ${command(`npx frai test ${packId} ${m.flags}`)}`
         : `test it again with --claim-text that names the ${m.line_text} line`,
   };
 }

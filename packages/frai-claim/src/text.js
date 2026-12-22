@@ -11,16 +11,92 @@ const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u206
 
 const hex = (ch) => {
   const c = ch.codePointAt(0);
-  return c < 0x100 ? `\\x${c.toString(16).padStart(2, '0')}` : `\\u${c.toString(16).padStart(4, '0')}`;
+  return c < 0x100 ? `\\x${c.toString(16).padStart(2, '0')}` : c <= 0xffff ? `\\u${c.toString(16).padStart(4, '0')}` : `\\u{${c.toString(16)}}`;
 };
 const NAMED = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
 
+// Round 10 (KN9-2): every character that is drawn as nothing or steers the text around it, by its
+// Unicode class rather than a list: controls (Cc), line and paragraph separators, format characters
+// (Cf) and the other default-ignorable characters (variation selectors, the combining grapheme
+// joiner, the Hangul fillers, the tags). A screen shows each one written out ("\u206a"), and an
+// issuer name may not hold one. Four uses are ordinary text and stay as they are: the zero-width
+// joiner or non-joiner between two letters of a script written with them (Persian, Hindi), the
+// joiner inside an emoji ("👩‍💻"), the emoji variation selector after an emoji ("❤️"), and an
+// emoji tag sequence (the flag of Scotland).
+const HIDDEN = /^[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]$/u;
+const ANY_HIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+// The scripts written with the zero-width joiner and non-joiner: joining scripts (Arabic, Syriac,
+// N'Ko, Mongolian and others) and the Brahmic scripts of India and South-East Asia (Unicode UAX #31,
+// annex A). Data for the check, not wording.
+const JOINER_SCRIPTS = new Set(['Arabic', 'Syriac', 'Nko', 'Mongolian', 'Adlam', 'Hanifi_Rohingya', 'Mandaic', 'Manichaean', 'Psalter_Pahlavi', 'Phags_Pa', 'Sogdian',
+  'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala', 'Tibetan', 'Myanmar', 'Khmer', 'Javanese', 'Balinese',
+  'Sundanese', 'Tai_Tham', 'Newa', 'Grantha', 'Sharada', 'Chakma']);
+const ZWNJ = '\u200c';
+const ZWJ = '\u200d';
+const VS16 = '\ufe0f';
+const isTag = (ch) => ch !== undefined && ch.codePointAt(0) >= 0xe0020 && ch.codePointAt(0) <= 0xe007e;
+const EMOJI = /^\p{Emoji}$/u;
+const EMOJI_PART = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}]$/u;
+const LETTER_OR_MARK = /^[\p{L}\p{M}]$/u;
+
 /**
- * The text with every unsafe character written out visibly (an escape code becomes "\x1b", a
- * line break "\n"), so a crafted name or reason prints as one plain line. `multiline` keeps "\n".
+ * The places (in `chars`, the text's characters) of the hidden characters that are not one of the
+ * four ordinary uses (see HIDDEN). Each character is looked at once, so this is linear in the text.
+ */
+function hiddenPlaces(chars) {
+  const out = [];
+  const joinedBy = (c) => (c !== undefined && LETTER_OR_MARK.test(c) ? (scriptsOf(c) ?? []).filter((s) => JOINER_SCRIPTS.has(s)) : []);
+  for (let j = 0; j < chars.length; j++) {
+    const c = chars[j];
+    // An emoji tag sequence: an emoji, one or more tags, then the cancel tag.
+    if (/^\p{Extended_Pictographic}$/u.test(c) && isTag(chars[j + 1])) {
+      let k = j + 1;
+      while (isTag(chars[k])) k++;
+      if (chars[k] === '\u{e007f}') {
+        j = k;
+        continue;
+      }
+    }
+    if (!HIDDEN.test(c)) continue;
+    const prev = chars[j - 1];
+    const next = chars[j + 1];
+    if (c === VS16 && prev !== undefined && EMOJI.test(prev)) continue;
+    if (c === ZWJ && prev !== undefined && next !== undefined && /^\p{Extended_Pictographic}$/u.test(next) && (EMOJI_PART.test(prev) || (prev === VS16 && chars[j - 2] !== undefined && EMOJI.test(chars[j - 2])))) continue;
+    if ((c === ZWJ || c === ZWNJ) && joinedBy(prev).some((s) => joinedBy(next).includes(s))) continue;
+    out.push(j);
+  }
+  return out;
+}
+
+/**
+ * The text with every hidden character written out visibly (an escape code becomes "\x1b", a line
+ * break "\n", a bidi override "\u202e"), so a crafted name or reason prints as one plain line and
+ * cannot reorder or hide what is around it. `multiline` keeps "\n". Every place that shows text
+ * from a file goes through this (round 10, PN9-1).
  */
 export function printable(value, { multiline = false } = {}) {
-  return String(value ?? '').replace(UNSAFE, (ch) => (multiline && ch === '\n' ? ch : NAMED[ch] ?? hex(ch)));
+  const text = String(value ?? '');
+  if (!ANY_HIDDEN.test(text)) return text;
+  const chars = Array.from(text);
+  const bad = new Set(hiddenPlaces(chars));
+  return chars.map((ch, j) => (bad.has(j) && !(multiline && ch === '\n') ? (NAMED[ch] ?? hex(ch)) : ch)).join('');
+}
+
+/** The first hidden character in a text that is not an ordinary use (see HIDDEN), with where it is, or null. */
+function firstHidden(text, skip = () => false) {
+  if (!ANY_HIDDEN.test(text)) return null;
+  const chars = Array.from(text);
+  const places = hiddenPlaces(chars);
+  let at = 0;
+  let k = 0;
+  for (let j = 0; j < chars.length && k < places.length; j++) {
+    if (places[k] === j) {
+      if (!skip(chars[j])) return { at, char: chars[j] };
+      k++;
+    }
+    at += chars[j].length;
+  }
+  return null;
 }
 
 /** The unsafe characters in a string (none for plain text), written out visibly. */
@@ -79,6 +155,10 @@ const CONFUSABLE = {
   '\ua4dd': 'F', '\ua4e3': 'R', '\ua4ee': 'A', '\ua4f2': 'I', '\u13aa': 'A', '\u13a1': 'R', '\u13c6': 'I', '\u15b4': 'F', '\u1587': 'R', '\u15e9': 'A', '\u1491': 'I',
   // and the small Cherokee letters, drawn as the capitals are, smaller (round 9: "Ᏼꭱꭺꮖ")
   '\uab7a': 'a', '\uab71': 'r', '\uab96': 'i',
+  // and, since round 10, the syllabics and Cyrillic letters the round 9 tester found drawn like A,
+  // R and I ("ᖴᖇᗅᑊ", "ᖴᖇᐱᑊ", "ҒԖАꙆ"). The table cannot be complete: the label of rule (p) is what
+  // shows a reader that such a name is not in Latin letters.
+  '\u15c5': 'A', '\u1431': 'A', '\u144a': 'I', '\u0516': 'R', '\u0517': 'r', '\ua646': 'I', '\ua647': 'i',
   // Latin Extended-B, IPA, Latin Extended-D, phonetic, letterlike and math look-alikes
   Ƒ: 'F', ƒ: 'f', Ⅎ: 'F', ⅎ: 'f', Ꞙ: 'F', ꞙ: 'f', ᵮ: 'f', ᶂ: 'f', ꟻ: 'F', ꜰ: 'F', ſ: 'f',
   Ɍ: 'R', ɍ: 'r', Ʀ: 'R', ʀ: 'R', ʁ: 'R', ɼ: 'r', ɽ: 'r', ɾ: 'r', ɿ: 'r', ᵲ: 'r', ᵳ: 'r', ᶉ: 'r', Ꞧ: 'R', ꞧ: 'r', Ꝛ: 'R', ꝛ: 'r',
@@ -502,6 +582,24 @@ const VOUCHING = [
   // Bulgarian and Greek, in Latin letters
   'preporach', 'zapechat', 'otorizir', 'otorizats', 'bezopas', 'ofitsial', 'elegmen', 'pistopoi', 'egekrim', 'epikyr', 'episim', 'engyim', 'axiopist', 'sfragism',
   'synistom', 'asfales',
+  // Round 10 (KN5-2): the common words the round 9 tester found unrefused, as stems; the short or
+  // common ones are whole words (WHOLE_WORDS).
+  // Greek, as written in Latin letters (ELOT and the common spellings: gk and nk for γκ, gg for γγ)
+  'dokimasm', 'egkekrim', 'enkekrim', 'epalithev', 'diapistev', 'symmorfo', 'eggyim', 'exousiodot',
+  // Slovene, Slovak and Czech
+  'zavarovan', 'uradny', 'uradne', 'uradna', 'preveren',
+  // Bulgarian, in Latin letters
+  'doveren', 'siguren', 'upalnomosten', 'saglasuvan',
+  // Romanian
+  'controlat', 'avizat', 'recunosc',
+  // Polish, Latvian, Lithuanian and Estonian
+  'zalecan', 'aizsarg', 'atitink', 'toendat', 'toestat',
+  // Croatian and Hungarian
+  'jamcen', 'uskladen',
+  // French, Spanish, Italian and Portuguese
+  'cautionn', 'avalise', 'respaldad', 'avallat', 'endossad',
+  // Dutch, Swedish, Danish, Finnish and Maltese
+  'bevoegd', 'sakrad', 'tjekket', 'todennet',
 ];
 
 /**
@@ -510,7 +608,14 @@ const VOUCHING = [
  * "Fraisse Integrated" is not. The habilitation words are whole words so "Rehabilitation" and
  * "Rehabilitación" pass (round 9 review). Data for the name check, not wording.
  */
-const WHOLE_WORDS = ['proven', 'rated', 'graded', 'passes', 'sigur', 'habilitacion', 'habilitacao', 'habilitar', 'habilitation'];
+// Since round 10 also the words of the round 9 tester that are inside other words, or start
+// common words and names: the Slovene varno (safe), skladno (compliant) and uradno (official), the
+// Czech uredni (official), the Irish slan (safe), daingean (secure; also a town) and molta
+// (recommended; also Italian "much"), the Latvian dross (safe; also an English word), the
+// Hungarian vedett (protected; not Vedette) and biztos (sure; not Biztosito, an insurer), the
+// Greek asfalis (safe; not Asfalistiki, insurance) and the Maltese fdat (trusted).
+const WHOLE_WORDS = ['proven', 'rated', 'graded', 'passes', 'sigur', 'habilitacion', 'habilitacao', 'habilitar', 'habilitation',
+  'varno', 'skladno', 'uradno', 'uredni', 'slan', 'daingean', 'molta', 'dross', 'vedett', 'biztos', 'asfalis', 'fdat'];
 const LONGEST_WHOLE = Math.max(...WHOLE_WORDS.map((w) => w.length));
 
 // i and l are drawn alike in many fonts ("SEAI", "VAlID"), so either stands for the other.
@@ -631,20 +736,25 @@ function vouchingWord(words, name) {
   for (let j = words.length - 1; j >= 0; j--) nextWith[j] = stemOf(j) ? j : nextWith[j + 1];
   let joined = null;
   // The word or words to name (whole, never a part of one: round 8, KN7-2) and the word with FRAI.
-  const hit = (from, to, stem, i) => ({ from, to, stem, frai: i });
+  // `part`: in one word with FRAI's letters, the letters from where the stem starts to the end of
+  // that side of the word, as typed ("bestätigt" in "Fraibestätigt", "Tested" in "FraisseTested";
+  // round 10, PN9-5), so a refusal names them, not the folded stem.
+  const hit = (from, to, stem, i, part = null) => ({ from, to, stem, frai: i, part: part && part[0] < part[1] ? { at: words[i][part[0]].at, end: words[i][part[1] - 1].end } : null });
   for (let i = 0; i < words.length; i++) {
     for (let p = 0; p + 4 <= words[i].length; p++) {
       if (!readsFrai(words[i].slice(p, p + 4))) continue;
       // In order: the words before, the letters before FRAI, the letters after it, the words after.
       if (firstWith >= 0 && firstWith < i) return hit(firstWith, firstWith, stemOf(firstWith), i);
       const before = placesOf(i).find((x) => x && x.first + x.stem.length <= p);
-      if (before) return hit(i, i, before.stem, i);
+      if (before) return hit(i, i, before.stem, i, [before.first, p]);
       const after = placesOf(i).find((x) => x && x.last >= p + 4);
-      if (after) return hit(i, i, after.stem, i);
+      if (after) return hit(i, i, after.stem, i, [after.first >= p + 4 ? after.first : after.last, words[i].length]);
       // A whole-word stem that is all the rest of the word ("Fraisigur", "SigurFRAI"; round 9).
       const short = (from, to) => (to - from <= LONGEST_WHOLE ? words[i].slice(from, to).map((x) => x.c.toLowerCase()).join('') : '');
-      const rest = [short(p + 4, words[i].length), short(0, p)].find((t) => WHOLE_WORDS.includes(t));
-      if (rest) return hit(i, i, rest, i);
+      const restAfter = short(p + 4, words[i].length);
+      if (WHOLE_WORDS.includes(restAfter)) return hit(i, i, restAfter, i, [p + 4, words[i].length]);
+      const restBefore = short(0, p);
+      if (WHOLE_WORDS.includes(restBefore)) return hit(i, i, restBefore, i, [0, p]);
       if (nextWith[i + 1] >= 0) return hit(nextWith[i + 1], nextWith[i + 1], stemOf(nextWith[i + 1]), i);
       joined ??= joinedStems(words, name);
       const chain = joined.find((c) => i < c.from || i > c.to);
@@ -731,6 +841,25 @@ function otherScriptOf(ch) {
 const NO_LOOK_ALIKES = new Set(['Arabic', 'Hebrew', 'Han', 'Hiragana', 'Katakana', 'Hangul', 'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Tamil', 'Telugu',
   'Kannada', 'Malayalam', 'Sinhala', 'Thai', 'Lao', 'Khmer', 'Myanmar', 'Tibetan', 'Ethiopic']);
 
+/**
+ * Round 10 (KN7-1), rule (o) of FORMAT.md section 6: the scripts an issuer name may use. Latin, the
+ * scripts of NO_LOOK_ALIKES, and the living scripts that have letters drawn like Latin ones, which
+ * a name shows with its script named (rule (p)): Cyrillic, Greek, Armenian, Georgian, Cherokee,
+ * Lisu, Canadian syllabics, Tifinagh, Vai, Osage, Adlam, N'Ko, Coptic and Bopomofo. The other
+ * living scripts of Unicode's identifier tables (UAX #31, recommended and limited use) are allowed
+ * and treated the same way, the safe way, as their letters were not checked one by one. Any other
+ * script (Gothic, Old Italic, Runic, Deseret, Glagolitic, Ogham and the other historic ones) is
+ * refused. Data for the name check, not wording.
+ */
+const LABELLED_SCRIPTS = new Set(['Cyrillic', 'Greek', 'Armenian', 'Georgian', 'Cherokee', 'Lisu', 'Canadian_Aboriginal', 'Tifinagh', 'Vai', 'Osage', 'Adlam', 'Nko', 'Coptic',
+  'Bopomofo',
+  // the other living scripts of UAX #31 tables 4 and 7
+  'Oriya', 'Thaana', 'Syriac', 'Mongolian', 'Yi', 'Javanese', 'Balinese', 'Sundanese', 'Bamum', 'Batak', 'Chakma', 'Cham', 'Hanifi_Rohingya', 'Kayah_Li', 'Lepcha', 'Limbu',
+  'Mandaic', 'Meetei_Mayek', 'Miao', 'New_Tai_Lue', 'Newa', 'Nyiakeng_Puachue_Hmong', 'Ol_Chiki', 'Saurashtra', 'Syloti_Nagri', 'Tai_Le', 'Tai_Tham', 'Tai_Viet', 'Wancho']);
+const ALLOWED_SCRIPTS = new Set(['Latin', ...NO_LOOK_ALIKES, ...LABELLED_SCRIPTS]);
+// How a message names a script: as FORMAT.md does, not by its Unicode name.
+const SCRIPT_NAMES_SAID = { Canadian_Aboriginal: 'Canadian syllabics', Nko: "N'Ko", Letterlike: 'letter-like symbols' };
+
 /** The script of a letter or digit drawn in a script with Latin look-alikes (not Latin, none of NO_LOOK_ALIKES), or null. */
 function lookAlikeScriptOf(ch) {
   if (typeof ch !== 'string' || !/^[\p{L}\p{N}]$/u.test(ch)) return null;
@@ -738,28 +867,183 @@ function lookAlikeScriptOf(ch) {
   return s && !s.includes('Latin') && !s.some((x) => NO_LOOK_ALIKES.has(x)) ? s[0] : null;
 }
 
+const COMMON_LETTER = /^(?=[\p{Lu}\p{Ll}\p{Lt}])\p{Script=Common}$/u;
+// Full-width Latin letters ("Ａｃｍｅ"): Latin by script, but letter-like symbols to a reader.
+const FULL_WIDTH = /^[\uff21-\uff3a\uff41-\uff5a]$/u;
+
 /**
- * The first word with a letter or digit of a script that has Latin look-alikes (see
- * lookAlikeScriptOf), as `{ at, end, scripts }` in the name, or null. Words are read as
- * mixedScriptWord reads them, so this is linear in the name.
+ * The script a letter or digit counts as for rules (p) and (q), as typed (not folded): its own
+ * script; for a letter with a case that is in no script (the mathematical letters "𝐀" and "𝛢",
+ * "ℂ"), the script of the letter it is drawn as when that is not Latin ("Greek" for 𝛢), else
+ * "Letterlike"; null for a Latin letter, a digit in every script, or a modifier letter in every
+ * script such as "ʻ".
  */
-function lookAlikeScriptWord(name) {
+function typedScriptOf(ch) {
+  if (!/^[\p{L}\p{N}]$/u.test(ch)) return null;
+  const s = scriptsOf(ch);
+  if (s === null) {
+    if (!COMMON_LETTER.test(ch)) return null;
+    const first = Array.from(ch.normalize('NFKD'))[0];
+    const drawn = first ? scriptsOf(first) : null;
+    return drawn && !drawn.includes('Latin') ? drawn[0] : 'Letterlike';
+  }
+  if (s.includes('Latin')) return FULL_WIDTH.test(ch) ? 'Letterlike' : null;
+  return s[0];
+}
+
+/**
+ * Rule (q), since round 10: the first word with a letter or digit that is not Latin, as typed, as
+ * `{ at, end, scripts }` in the name, or null. Words are the letters, digits and marks between
+ * other characters, as typed (so "Fraisse-Ελλάς" has the word "Ελλάς", and an Arabic ligature that
+ * folds to marks alone is still a letter); each character is read once, so this is linear.
+ */
+function notLatinWord(name) {
   const text = String(name ?? '');
-  const folded = fold(text);
-  const isLetter = (x) => typeof x?.ch === 'string' && /^[\p{L}\p{N}]$/u.test(x.ch);
   let start = -1;
-  const scripts = [];
-  for (let i = 0; i <= folded.length; i++) {
-    if (!isLetter(folded[i])) {
-      if (start >= 0 && scripts.length) return { at: folded[start].at, end: folded[i - 1].end, scripts };
+  let scripts = [];
+  let at = 0;
+  for (const c of `${text} `) {
+    if (/^[\p{L}\p{N}\p{M}]$/u.test(c)) {
+      if (start < 0) {
+        start = at;
+        scripts = [];
+      }
+      // "𝛢" is a Greek look-alike though it folds to "Α", and "山" is not Latin. Letter-like
+      // symbols in Latin shapes ("𝐓𝐄𝐒𝐓", "Ｔｅｓｔ") are left to rule (o).
+      const s = typedScriptOf(c);
+      if (s && s !== 'Letterlike' && !scripts.includes(s)) scripts.push(s);
+    } else {
+      if (start >= 0 && scripts.length) return { at: start, end: at, scripts };
       start = -1;
-      continue;
     }
-    if (start < 0) start = i;
-    const s = lookAlikeScriptOf(folded[i].ch);
-    if (s && !scripts.includes(s)) scripts.push(s);
+    at += c.length;
   }
   return null;
+}
+
+// Rule (o): Chinese and Japanese characters that fancy-text tools use for Latin letters
+// ("丅乇丂丅乇刀" for TESTED), and the ones of them no ordinary word uses. Data, not wording.
+const LETTER_SHAPES = new Set([...'卂乃匚刀乇下千厶卄工丨丁长乚从𠘨几口尸卩㔿尺丂丅凵山乂丫乙丹爪ムリナﾑﾉキエれㄥㄖㄒㄩㄚㄗㄎㄈ']);
+const RARE_SHAPES = new Set([...'卂匚乇厶卄乚𠘨尸㔿丂丅凵乂ㄥㄖㄒㄩㄚㄗㄎㄈ']);
+const TRADE_MARKS = new Set(['\u2122', '\u2120']);
+/**
+ * A symbol drawn as one letter: a boxed letter ("ⓐ", "🅐") or one whose compatibility form is a
+ * single letter, perhaps in brackets ("ℱ", "⒜", "Ⓐ"). Not a symbol for a word or a unit ("№", "℃",
+ * "℡", "㏍"), which cannot stand in for one letter of a name, and not an enclosed Chinese, Japanese
+ * or Korean character ("㈱", "㊑", "㉠"), which company names in those languages use (round 10 review).
+ */
+const CJK_SCRIPTS = new Set(['Han', 'Hiragana', 'Katakana', 'Hangul']);
+function drawnAsLetter(c) {
+  if (boxedLetter(c.codePointAt(0)) != null) return true;
+  const m = /^\(?(\p{L})\)?$/u.exec(c.normalize('NFKD').replace(/\p{M}/gu, ''));
+  return Boolean(m) && !(scriptsOf(m[1]) ?? []).some((x) => CJK_SCRIPTS.has(x));
+}
+const isRegional = (ch) => ch !== undefined && ch.codePointAt(0) >= 0x1f1e6 && ch.codePointAt(0) <= 0x1f1ff;
+
+/**
+ * Rule (o), since round 10: the first character of the name a reader can take for a letter it is
+ * not, by class, as `{ kind, at, end, scripts?, char }`, or null:
+ * - `oldScript`: a letter of a script not in ALLOWED_SCRIPTS (Gothic, Old Italic, Runic, ...);
+ * - `symbols`: a letter-like symbol: a mathematical or letterlike letter ("𝐀", "ℂ"), a full-width
+ *   letter ("Ａ"), a circled, squared or parenthesised letter ("ⓐ", "🅐", "⒜"), a regional
+ *   indicator letter that is not one of a pair (a flag), and any other symbol drawn as one letter,
+ *   but not the trade mark signs ™ and ℠ or a symbol for a word or a unit ("№", "℃", "㈱");
+ * - `shapes`: three or more Chinese or Japanese characters in a row that fancy text uses for Latin
+ *   letters, two or more of them ones no ordinary word uses ("丅乇丂丅乇刀");
+ * - `unassigned`: a private-use or unassigned character, which can show as anything.
+ * `at` and `end` are where the character is (for shapes, the run).
+ */
+function notAllowedIn(text) {
+  let at = 0;
+  let run = { at: -1, end: -1, n: 0, rare: 0 };
+  const chars = Array.from(text);
+  for (let j = 0; j < chars.length; j++) {
+    const c = chars[j];
+    const end = at + c.length;
+    const here = { at, end, char: c };
+    at = end;
+    if (LETTER_SHAPES.has(c)) {
+      if (run.n === 0) run = { at: here.at, end, n: 0, rare: 0 };
+      run.n++;
+      run.end = end;
+      if (RARE_SHAPES.has(c)) run.rare++;
+      if (run.n >= 3 && run.rare >= 2) {
+        // The whole run, to where it ends.
+        let k = j + 1;
+        let e = end;
+        while (k < chars.length && LETTER_SHAPES.has(chars[k])) e += chars[k++].length;
+        return { kind: 'shapes', at: run.at, end: e, char: c };
+      }
+    } else run = { at: -1, end: -1, n: 0, rare: 0 };
+    if (/^[\p{Co}\p{Cn}\p{Cs}]$/u.test(c)) return { kind: 'unassigned', ...here };
+    if (/^[\p{L}\p{N}\p{M}]$/u.test(c)) {
+      const s = scriptsOf(c);
+      if (s === null) {
+        if (COMMON_LETTER.test(c)) return { kind: 'symbols', ...here };
+        continue;
+      }
+      if (s.includes('Unknown')) return { kind: 'unassigned', ...here };
+      if (!s.some((x) => ALLOWED_SCRIPTS.has(x))) return { kind: 'oldScript', ...here, scripts: [s[0]] };
+      if (FULL_WIDTH.test(c)) return { kind: 'symbols', ...here };
+      continue;
+    }
+    if (!/^\p{S}$/u.test(c) || TRADE_MARKS.has(c)) continue;
+    if (isRegional(c)) {
+      // A pair is a flag ("🇫🇷"); a letter left over is a boxed letter.
+      let k = j;
+      while (isRegional(chars[k])) k++;
+      if ((k - j) % 2 === 0) {
+        for (let m = j + 1; m < k; m++) at += chars[m].length;
+        j = k - 1;
+        continue;
+      }
+      return { kind: 'symbols', ...here };
+    }
+    if (drawnAsLetter(c)) return { kind: 'symbols', ...here };
+  }
+  return null;
+}
+
+/** The name with each letter-like symbol written as the letters it is drawn as ("𝐀𝐜𝐦𝐞" as "Acme", "ⓐ" as "a"). */
+function inPlainLetters(text) {
+  let out = '';
+  for (const c of text) {
+    const boxed = boxedLetter(c.codePointAt(0));
+    // A full-width letter, digit or sign ("Ａ", "＆") as the plain one, with the others.
+    const letterLike = COMMON_LETTER.test(c) || /^[\uff01-\uff5e]$/u.test(c) || (/^\p{S}$/u.test(c) && !TRADE_MARKS.has(c) && !isRegional(c) && drawnAsLetter(c));
+    out += boxed ?? (letterLike ? c.normalize('NFKD').replace(/\p{M}/gu, '') : c);
+  }
+  return out;
+}
+
+/**
+ * Rule (p), since round 10: how a name's letters are named beside it, wherever the issuer name is
+ * shown: "Cyrillic letters" for "Иван Петров", "Canadian syllabics letters", "Greek and Cyrillic
+ * letters", "letter-like symbols", or '' for a name in Latin letters or in scripts with no Latin
+ * look-alikes ("山田太郎", "محمد"). A reader then knows that a name drawn like Latin letters is not.
+ */
+export function scriptLabel(name) {
+  const scripts = [];
+  let symbols = false;
+  for (const c of String(name ?? '')) {
+    if (/^[\p{L}\p{N}]$/u.test(c)) {
+      const s = typedScriptOf(c);
+      if (s === 'Letterlike') symbols = true;
+      else if (s && !NO_LOOK_ALIKES.has(s) && !(scriptsOf(c) ?? []).some((x) => NO_LOOK_ALIKES.has(x)) && !scripts.includes(s)) scripts.push(s);
+    } else if (/^\p{S}$/u.test(c) && !TRADE_MARKS.has(c) && !isRegional(c) && drawnAsLetter(c)) symbols = true;
+  }
+  const letters = scripts.length ? `${list(scripts.map(scriptSaid))} letters` : '';
+  return [letters, symbols ? 'letter-like symbols' : ''].filter(Boolean).join(' and ');
+}
+
+/**
+ * The issuer name as every screen and report shows it (round 10, rule (p)): written out safely
+ * (see shownName) and followed by its script when that has Latin look-alikes: "Иван Петров
+ * (Cyrillic letters)", "ᖴᖇᗅᑊᐪᕮᔕᐪᕮᗪ (Canadian syllabics letters)". The same words on the site.
+ */
+export function issuerShown(name) {
+  const label = scriptLabel(name);
+  return `${shownName(name)}${label ? ` (${label})` : ''}`;
 }
 
 /** In one reading, the first four characters that spell FRAI (see readsFrai), as `{ w, p }`, or null; with `other`, only four with a letter that is not Latin. */
@@ -837,17 +1121,20 @@ function mixedScriptWord(name) {
 const FILLER = /^(?:\u2800|(?![\p{Cf}\p{M}])\p{Default_Ignorable_Code_Point})$/u;
 const SPACE = /[\s\p{Z}]/u;
 
-/** The first blank filler in the name (or, with `re`, the first character it matches) and the word around it (to the nearest spaces), or null. */
-function fillerIn(text, re = FILLER) {
+/** The word around the characters from `i` to `j` of a name, to the nearest spaces, as `{ at, end }`. */
+function toSpaces(text, i, j) {
+  let a = i;
+  while (a > 0 && !SPACE.test(text[a - 1])) a--;
+  let b = j;
+  while (b < text.length && !SPACE.test(text[b])) b++;
+  return { at: a, end: b };
+}
+
+/** The first blank filler in the name and the word around it (to the nearest spaces), or null. */
+function fillerIn(text) {
   let i = 0;
   for (const ch of text) {
-    if (re.test(ch)) {
-      let a = i;
-      while (a > 0 && !SPACE.test(text[a - 1])) a--;
-      let b = i + ch.length;
-      while (b < text.length && !SPACE.test(text[b])) b++;
-      return { at: a, end: b, char: ch };
-    }
+    if (FILLER.test(ch)) return { ...toSpaces(text, i, i + ch.length), char: ch };
     i += ch.length;
   }
   return null;
@@ -943,10 +1230,31 @@ function wholeWords(text, at, end) {
   return { word: text.slice(at, end), at, end };
 }
 
+/**
+ * A reading with each word of 1 to 3 characters also joined to the word after it, as a reader
+ * runs short words together (round 10, KN7-1): "FR AITESTED", "ꓝꓣ ꓮꓲꓔꓰꓢꓔꓰꓓ" and
+ * "FR ꓮꓲꓔꓰꓢꓔꓰꓓ" are each one word. A chain of short words joins on ("F RA ITESTED").
+ */
+function joinShort(words) {
+  const out = [];
+  for (let i = 0; i < words.length; i++) {
+    let w = words[i];
+    while (words[i].length <= 3 && i + 1 < words.length) w = w.concat(words[++i]);
+    out.push(w);
+  }
+  return out;
+}
+
+const isOldScript = (c) => /^[\p{L}\p{N}\p{M}]$/u.test(c) && (scriptsOf(c) ?? ['Latin']).every((x) => !ALLOWED_SCRIPTS.has(x));
+
 function reasonFor(text) {
-  // A control, bidi or zero-width character, refused as a blank filler is (round 9, KN8-2).
-  const control = fillerIn(text, UNSAFE_ONE);
-  if (control) return { kind: 'control', word: text.slice(control.at, control.end), at: control.at, end: control.end, char: control.char };
+  // A control, bidi, zero-width or other hidden character, refused as a blank filler is (round 9,
+  // KN8-2; by its Unicode class since round 10, KN9-2). The Hangul fillers are blank letters (k).
+  const control = firstHidden(text, (ch) => FILLER.test(ch));
+  if (control) {
+    const span = toSpaces(text, control.at, control.at + control.char.length);
+    return { kind: 'control', word: text.slice(span.at, span.end), ...span, char: control.char };
+  }
   const filler = fillerIn(text);
   if (filler) return { kind: 'filler', word: text.slice(filler.at, filler.end), at: filler.at, end: filler.end, char: filler.char };
   const mixed = mixedScriptWord(text);
@@ -955,15 +1263,18 @@ function reasonFor(text) {
   const plain = [readAs(text), readAs(text, { symbolsSplit: true })];
   // Read once more with the Chinese, Japanese and Korean look-alikes ending words, when it has one.
   if ([...text].some((c) => CJK_LOOK_ALIKE.has(c.normalize('NFKD')))) plain.push(readAs(text, { cjkSplit: true }));
+  // And each with its short words joined to the next (round 10), for FRAI readings only: the case
+  // rules, the vouching words and rule (q) read the words as typed.
+  const readings = [...plain, ...plain.map(joinShort).filter((w, i) => w.length !== plain[i].length)];
   const vouching = () => {
     for (const symbolsSplit of [false, true]) {
       const words = readAs(text, { symbolsSplit, digits: true });
       const hit = vouchingWord(words, text);
-      if (hit) return { ...where(words, hit.from, hit.to), stem: hit.stem, fraiWord: where(words, hit.frai, hit.frai).word };
+      if (hit) return { ...where(words, hit.from, hit.to), stem: hit.stem, typed: hit.part ? text.slice(hit.part.at, hit.part.end) : null, fraiWord: where(words, hit.frai, hit.frai).word };
     }
     return null;
   };
-  for (const words of plain) {
+  for (const words of readings) {
     const r = readingSaysFrai(words);
     if (!r) continue;
     const self = where(words, r.from, r.to);
@@ -972,20 +1283,27 @@ function reasonFor(text) {
     const also = v && (v.end <= self.at || v.at >= self.end) ? { word: v.word, at: v.at, end: v.end, stem: v.stem } : null;
     return { kind: 'frai', ...self, ...(also ? { also } : {}) };
   }
-  // Round 9 (KN7-1), two rules by class, (m) and (n) of FORMAT.md section 6. (m) FRAI's letters
-  // drawn, in whole or in part, in letters that are not Latin, whatever follows them
-  // ("ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ", "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ").
-  for (const words of plain) {
+  // Round 9 (KN7-1), rules by class of FORMAT.md section 6. (m) FRAI's letters drawn, in whole or
+  // in part, in letters that are not Latin, whatever follows them ("ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ", "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ").
+  for (const words of readings) {
     const f = fraiFour(words, { other: true });
     if (f) return { kind: 'lookalike', ...where(words, f.w, f.w), scripts: f.scripts };
   }
   const v = vouching();
   if (v) return { kind: 'vouching', ...v };
-  // (n) A name with FRAI's letters adds words only in Latin letters or in a script with no Latin
-  // look-alikes ("Fraisse ꓔꓰꓢꓔꓰꓓ", "Fraisse Иван"; "Иван Петров" has no FRAI reading and passes).
+  // (q) A name with FRAI's letters adds words in Latin letters only, since round 10 in no other
+  // script at all ("Fraisse ꓔꓰꓢꓔꓰꓓ", "Fraisse Иван", "Fraisse 丅乇丂丅乇刀", "Fraisse 认证";
+  // "Иван Петров" and "山田太郎" have no FRAI reading and pass).
   const four = plain.map((words) => [words, fraiFour(words)]).find(([, f]) => f);
-  const look = four && lookAlikeScriptWord(text);
-  if (look) return { kind: 'alphabet', ...wholeWords(text, look.at, look.end), scripts: look.scripts, fraiWord: where(four[0], four[1].w, four[1].w).word };
+  const other = four && notLatinWord(text);
+  if (other) return { kind: 'alphabet', ...wholeWords(text, other.at, other.end), scripts: other.scripts, fraiWord: where(four[0], four[1].w, four[1].w).word };
+  // (o) Letters of a script not in use today, letter-like symbols, Chinese characters used as
+  // Latin letter shapes, and characters with no fixed meaning (round 10).
+  const odd = notAllowedIn(text);
+  if (odd) {
+    const span = odd.kind === 'symbols' || odd.kind === 'unassigned' ? toSpaces(text, odd.at, odd.end) : wholeWords(text, odd.at, odd.end);
+    return { kind: odd.kind, word: text.slice(span.at, span.end), at: span.at, end: span.end, char: odd.char, ...(odd.scripts ? { scripts: odd.scripts } : {}) };
+  }
   for (const words of plain) {
     const c = caseSaysFrai(words);
     if (c) return { kind: c.kind, ...where(words, c.w, c.w) };
@@ -1132,9 +1450,34 @@ function initialsInLatin(word) {
   if (!initials) return null;
   let out = '';
   for (const c of word) {
-    if (!lookAlikeScriptOf(c)) out += c;
+    if (!typedScriptOf(c)) out += c;
     else if (SAID_AS_DRAWN[c]) out += SAID_AS_DRAWN[c];
     else return null;
+  }
+  return out;
+}
+
+// Characters that start a new line. What follows one is on a line of its own, which can fake a
+// line of output ("Acme Labs\n✓ Signed by FRAI"), so a name to use keeps only what comes before it
+// (round 10, PN9-5).
+const LINE_BREAK = /^[\n\v\f\r\u001c-\u001e\u0085\u2028\u2029]$/u;
+
+/**
+ * The text without its hidden characters (see HIDDEN), as a name to use: up to the first line
+ * break that has letters before it; a tab or separator between words is a space; anything else
+ * hidden is dropped. Blank filler letters stay (rule (k) names them).
+ */
+export function withoutHidden(value) {
+  const chars = Array.from(String(value ?? ''));
+  const bad = new Set(hiddenPlaces(chars));
+  let out = '';
+  for (let j = 0; j < chars.length; j++) {
+    const ch = chars[j];
+    if (!bad.has(j) || FILLER.test(ch)) out += ch;
+    else if (LINE_BREAK.test(ch)) {
+      if (/\p{L}/u.test(out)) break;
+      out += ' ';
+    } else if (/^[\t\u001f]$/u.test(ch)) out += ' ';
   }
   return out;
 }
@@ -1148,8 +1491,7 @@ function changesFor(text, why) {
   const spaces = { name: at(spaced(why.word)), advice: 'put a space between the words' };
   switch (why.kind) {
     case 'control':
-      // A line break or tab between words is a space; any other such character is dropped.
-      return [{ name: tidy(text.replace(UNSAFE, (ch) => (/[\t\n\v\f\r\u001c-\u001f\u0085\u2028\u2029]/u.test(ch) ? ' ' : ''))), advice: 'type it without the control character' }];
+      return [{ name: tidy(withoutHidden(text)), advice: 'type it without the control character' }];
     case 'filler':
       return [{ name: tidy(text.replace(new RegExp(FILLER.source.slice(1, -1), 'gu'), '')), advice: 'type it without the blank character' }];
     case 'lookalike':
@@ -1158,9 +1500,21 @@ function changesFor(text, why) {
       // Each word in another alphabet as Latin initials ("Fraisse Α.Ε." as "Fraisse A.E.") or left
       // out; then only the word named left out, as it is read (a part of "Fraisse-Ελλάς", or "𝛢𝛣").
       const advice = 'write the whole name in one alphabet';
-      const words = tidy(text.split(/([\s\p{Z}]+)/u).map((w) => ([...w].some(lookAlikeScriptOf) ? (initialsInLatin(w) ?? '') : w)).join(''));
+      const words = tidy(text.split(/([\s\p{Z}]+)/u).map((w) => ([...w].some(typedScriptOf) ? (initialsInLatin(w) ?? '') : w)).join(''));
       return [{ name: words, advice, own: true }, { ...without, advice }];
     }
+    case 'oldScript': {
+      // Each word with letters of such a script left out, then only the word named.
+      const advice = 'write the name in Latin letters or in an alphabet in use today';
+      const words = tidy(text.split(/([\s\p{Z}]+)/u).map((w) => ([...w].some(isOldScript) ? '' : w)).join(''));
+      return [{ name: words, advice, own: true }, { ...without, advice }];
+    }
+    case 'symbols':
+      return [{ name: tidy(inPlainLetters(text)), advice: 'write it in plain letters' }, without];
+    case 'shapes':
+      return [without];
+    case 'unassigned':
+      return [{ name: tidy(Array.from(text).filter((c) => !/^[\p{Co}\p{Cn}\p{Cs}]$/u.test(c)).join('')), advice: 'type it without that character' }];
     case 'script': {
       const one = inOneScript(why.word);
       return [...(one ? [{ name: at(one), advice: 'write each word in one alphabet' }] : []), without];
@@ -1209,23 +1563,25 @@ function suggestionFor(text, why, depth = 0) {
   return null;
 }
 
-const SCRIPT_WORD = (s) => s.replace(/_/g, ' ');
+const scriptSaid = (s) => SCRIPT_NAMES_SAID[s] ?? s.replace(/_/g, ' ');
 const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
 /**
  * Why a self-tested file cannot carry a name, in words, or null when it can: `says` (what the name
  * does, naming the word as written, for "the issuer name ... <says>"), `advice` and `suggestion`
  * (a name that passes, or null; then the advice is to use your own name or your company's).
- * `controlOnly`: only a control, bidi or zero-width character is refused, as on a frai-tested seal.
+ * `controlOnly`: only a control, bidi, zero-width or other invisible character is refused, as on a
+ * frai-tested seal.
  */
 export function fraiNameRefusal(name, { controlOnly = false } = {}) {
   const why = fraiNameReason(name);
-  if (!why || (controlOnly && why.kind !== 'control')) return null;
+  // A Hangul filler is as invisible as a control character: refused on every label (round 10, KN9-2).
+  if (!why || (controlOnly && why.kind !== 'control' && why.kind !== 'filler')) return null;
   const word = shownName(why.word);
   const text = String(name ?? '');
   const whole = why.word.trim() === text.trim();
   const code = (ch) => `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
-  const scripts = (xs) => list(xs.map(SCRIPT_WORD));
+  const scripts = (xs) => list(xs.map(scriptSaid));
   let says;
   switch (why.kind) {
     case 'control':
@@ -1247,7 +1603,20 @@ export function fraiNameRefusal(name, { controlOnly = false } = {}) {
       says = `has the letters FRAI ("${shownName(why.fraiWord)}") and the word "${word}" in another alphabet (${scripts(why.scripts)}), which can make it look like another name`;
       break;
     case 'vouching':
-      says = why.word === why.fraiWord ? `holds the letters FRAI and "${why.stem}" in one word ("${word}"), so it reads as FRAI vouching for the test` : `holds the letters FRAI and the word "${word}", so it reads as FRAI vouching for the test`;
+      // The vouching letters as typed ("bestätigt"), never the folded stem (round 10, PN9-5).
+      says = why.word === why.fraiWord ? `holds the letters FRAI and "${shownName(why.typed ?? why.stem)}" in one word ("${word}"), so it reads as FRAI vouching for the test` : `holds the letters FRAI and the word "${word}", so it reads as FRAI vouching for the test`;
+      break;
+    case 'oldScript':
+      says = `has letters of an old alphabet (${scripts(why.scripts)}) in the word "${word}", which can be drawn like Latin letters`;
+      break;
+    case 'symbols':
+      says = `has symbols drawn as letters in the word "${word}", which can make it look like another name`;
+      break;
+    case 'shapes':
+      says = `uses Chinese or Japanese characters as Latin letter shapes ("${word}"), which can make it look like another name`;
+      break;
+    case 'unassigned':
+      says = `holds a character with no fixed look (${code(why.char)}) in the word "${word}", which can show as anything`;
       break;
     case 'capitals':
       says = `has the letters FRAI in capitals inside more than 4 capitals ("${word}"), so it can read as FRAI`;
@@ -1260,7 +1629,7 @@ export function fraiNameRefusal(name, { controlOnly = false } = {}) {
   const plain = controlOnly ? changesFor(text, why)[0] : null;
   const found = plain ? (plain.name && [...plain.name].length <= SHOWN ? { suggestion: plain.name, advice: plain.advice } : null) : suggestionFor(text, why);
   // On a frai-tested seal a name too long to show is still only to be typed without the character.
-  const otherwise = why.kind === 'alphabet' ? 'write the whole name in one alphabet' : plain ? 'type it without the control character' : "use your own name or your company's";
+  const otherwise = why.kind === 'alphabet' ? 'write the whole name in one alphabet' : why.kind === 'oldScript' ? 'write the name in Latin letters or in an alphabet in use today' : plain ? 'type it without the control character' : "use your own name or your company's";
   return { reason: why, says, advice: found ? found.advice : otherwise, suggestion: found ? found.suggestion : null };
 }
 
@@ -1270,6 +1639,42 @@ export function fraiNameRefusal(name, { controlOnly = false } = {}) {
  */
 export function isTestKey(entry, keySet, issuerName) {
   return entry?.test === true || /\btest\b/i.test(String(keySet?.issuer ?? '')) || /\btest\b/i.test(String(issuerName ?? ''));
+}
+
+/**
+ * A count and its noun, singular for 1 ("1 failing run", "2 failing runs"; round 10, PN9-4). Every
+ * count the kit prints goes through this, and the site uses the same words. `plural` for a noun
+ * that does not just add "s" ("1 entry", "3 entries").
+ */
+/**
+ * `value` as JSON for a screen or a pipe (frai verify --json, frai test --json): the same data, with
+ * every control, bidi, zero-width and other invisible character written as a \\u escape, which
+ * JSON reads back as the same character (round 10, PN9-1). A name in the file can then never
+ * reorder or hide what a terminal shows.
+ */
+export function jsonForScreen(value, space = 2) {
+  const u = (n) => `\\u${n.toString(16).padStart(4, '0')}`;
+  // JSON.stringify writes every control character inside a string as an escape already; a line
+  // break left in its text is the layout's, between values.
+  return JSON.stringify(value, null, space).replace(new RegExp(`(?!\\n)${ANY_HIDDEN.source}`, 'gu'), (c) => {
+    const n = c.codePointAt(0);
+    if (n < 0x10000) return u(n);
+    const m = n - 0x10000;
+    return `${u(0xd800 + (m >> 10))}${u(0xdc00 + (m & 0x3ff))}`;
+  });
+}
+
+/**
+ * A command to copy, marked for the terminal's wrapper (report.js messageLines): its words joined
+ * by no-break spaces, so a message keeps it whole, and when it is too wide for a line it is laid
+ * out with " \\" at the end of each line but its last, so it pastes as one command (round 10,
+ * KN9-1). A quoted value with spaces stays one word. Only for text that goes through that wrapper,
+ * which prints the no-break spaces as plain ones.
+ */
+export const command = (cmd) => String(cmd).replace(/ /g, '\u00a0');
+
+export function counted(n, noun, plural = `${noun}s`) {
+  return `${n} ${n === 1 ? noun : plural}`;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

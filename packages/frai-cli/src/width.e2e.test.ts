@@ -121,6 +121,17 @@ beforeAll(async () => {
   const result = JSON.parse(readFileSync(resultFile, 'utf8'));
   result.claim.text = 'A human approves every refund over €1,000.';
   writeFileSync(resultFile, JSON.stringify(result, null, 2));
+  // Round 10 (KN9-1): seal refusals with every option, a frai-tested one with a throwaway key and
+  // key set, and results under two permits, so each Next command can be copied as printed and run.
+  const qaKey = newKey();
+  put('qa-key.pem', qaKey);
+  put('qa-keys.json', JSON.stringify(Claim.keySetDocument([Claim.publishKey(createPublicKey(qaKey), 'active', '2026-01-01T00:00:00Z')])));
+  cpSync(path.join(base, '.frai'), path.join(base, '.frai-mixed'), { recursive: true });
+  const mixedLatest = JSON.parse(readFileSync(path.join(base, '.frai-mixed', 'latest.json'), 'utf8'));
+  const mixedFile = path.join(base, '.frai-mixed', mixedLatest['audit-log'], 'result.json');
+  const mixed = JSON.parse(readFileSync(mixedFile, 'utf8'));
+  mixed.permit.sha256 = 'f'.repeat(64);
+  writeFileSync(mixedFile, JSON.stringify(mixed, null, 2));
   for (const w of WIDTHS) cpSync(base, path.join(work, `w${w}`), { recursive: true });
 }, 120_000);
 
@@ -179,6 +190,24 @@ const commands = (): [string, string[]][] => [
   ['demo --runs 0', ['demo', '--runs', '0']],
   ['demo-agent --port abc', ['demo-agent', '--port', 'abc']],
   ['report --fetch-keys, offline', ['report', 'self-tested.frai', '--fetch-keys', 'http://127.0.0.1:1/frai-keys.json', '--out', 'r3.html']],
+  // Round 10 (KN9-1): every option the user gave is kept in the Next command.
+  ...SEAL_AGAIN.map(([id, args]): [string, string[]] => [id, args]),
+];
+
+/** Seal refusals whose Next command must keep every option given (KN9-1), with the options it must hold. */
+const SEAL_AGAIN: [string, string[], string[]][] = [
+  [
+    'seal, FRAI name, every option',
+    ['seal', '--issuer', 'FraiLabs', '--packs', 'approvals,audit-log', '--build', 'build 7', '--withhold', 'r1', '--no-runs', '--timestamp', '--out', 'my evidence.frai', '--no-html'],
+    // "<your name>" reaches the shell stub as VALUE-your_name (a placeholder is not a redirect).
+    ['--packs', 'approvals,audit-log', '--build', 'build 7', '--withhold', 'r1', '--no-runs', '--timestamp', '--issuer', 'VALUE-your_name', '--out', 'my evidence.frai', '--no-html'],
+  ],
+  [
+    'seal, frai-tested, hidden character',
+    ['seal', '--label', 'frai-tested', '--key', 'qa-key.pem', '--keys', 'qa-keys.json', '--issuer', 'Acme\u200bStudio', '--packs', 'approvals', '--build', 'b 1', '--out', 'x.frai', '--no-html'],
+    ['--packs', 'approvals', '--build', 'b 1', '--label', 'frai-tested', '--key', 'qa-key.pem', '--keys', 'qa-keys.json', '--issuer', 'AcmeStudio', '--out', 'x.frai', '--no-html'],
+  ],
+  ['seal, two permits', ['seal', '--dir', '.frai-mixed', '--build', 'b 1', '--out', 'mix.frai', '--no-html'], ['--dir', '.frai-mixed', '--build', 'b 1', '--out', 'mix.frai', '--no-html']],
 ];
 
 describe.skipIf(!hasPython || !existsSync(CLI))('KX-7: every screen fits the terminal', () => {
@@ -224,6 +253,48 @@ describe.skipIf(!hasPython || !existsSync(CLI))('KX-7: every screen fits the ter
       }
     }
     expect(shifted).toEqual([]);
+    // KN9-1: a command wrapped over lines ends each but its last in " \\", so the lines copied as
+    // printed run as one command; a flag never starts a line under a command without one.
+    const stub = path.join(work, 'stub-bin');
+    mkdirSync(stub, { recursive: true });
+    writeFileSync(path.join(stub, 'npx'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+    // A placeholder (<url>, <you>) stands for a value: the shell would read its < as a redirect.
+    const run = (text: string) => spawnSync('/bin/sh', ['-c', text.replace(/<([^<>\n]+)>/g, (_, v: string) => `VALUE-${v.replace(/ /g, '_')}`)], { encoding: 'utf8', env: { ...process.env, PATH: `${stub}:${process.env.PATH}` } });
+    const broken: string[] = [];
+    const ran: Record<string, string[][]> = {};
+    for (const x of results) {
+      const all = x.lines.map(([, l]) => l);
+      all.forEach((l, i) => {
+        if (/^\s*--/.test(l) && i > 0 && /npx frai|\\$/.test(all[i - 1]) && !/ \\$/.test(all[i - 1]) && !/help/.test(x.id)) broken.push(`${x.cols} cols, ${x.id}: ${all[i - 1]} / ${l}`);
+        if (!/npx frai/.test(l) || !/ \\$/.test(l)) return;
+        const seg = [l.slice(l.indexOf('npx frai'))];
+        for (let j = i + 1; j < all.length && / \\$/.test(seg[seg.length - 1]); j++) seg.push(all[j]);
+        const text = seg.join('\n').replace(/;$/, '');
+        const r = run(text);
+        const one = run(text.replace(/ \\\n */g, ' '));
+        if (r.status !== 0 || r.stdout !== one.stdout || !r.stdout.startsWith('frai\n')) broken.push(`${x.cols} cols, ${x.id}: ${text} -> ${r.status} ${r.stderr}`);
+        (ran[`${x.cols} ${x.id}`] ??= []).push(r.stdout.trim().split('\n'));
+      });
+    }
+    expect(broken).toEqual([]);
+    // Each seal command keeps every option given (or the name to use in place of the refused one).
+    for (const cols of [60, 80, 100]) {
+      for (const [id, , want] of SEAL_AGAIN) {
+        const x = results.find((r) => r.id === id && r.cols === cols)!;
+        expect([cols, id, x.code]).toEqual([cols, id, 2]);
+        const said = x.lines.map(([, l]) => l).join('\n').replace(/ \\\n */g, ' ').replace(/\n +/g, ' ');
+        const seals = [...said.matchAll(/npx frai seal (.*?)(?:;|$| then:)/gm)].map((m) => run(`npx frai seal ${m[1]}`).stdout.trim().split('\n').slice(2));
+        expect(seals.length, `${cols} ${id}`).toBeGreaterThan(0);
+        for (const argv of seals) for (let k = 0; k < want.length; k += 1) if (want[k].startsWith('--')) expect(argv, `${cols} ${id}`).toContain(want[k]);
+        for (const argv of seals) {
+          for (let k = 0; k + 1 < want.length; k += 1) {
+            if (!want[k].startsWith('--') || want[k + 1].startsWith('--')) continue;
+            expect(argv[argv.indexOf(want[k]) + 1], `${cols} ${id} ${want[k]}`).toBe(want[k + 1]);
+          }
+        }
+      }
+    }
+    expect(Object.keys(ran).some((k) => k.startsWith('60 seal'))).toBe(true);
     // The screens that matter most were seen at each width.
     for (const cols of WIDTHS) expect(results.filter((x) => x.cols === cols).map((x) => x.id)).toEqual(commands().map(([id]) => id));
   }, 300_000);

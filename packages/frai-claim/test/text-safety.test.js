@@ -6,7 +6,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { approvalsPack, createPermit, fraiNameReason, fraiNameRefusal, keyIdForPrivateKey, keySetDocument, looksLikeFrai, printable, renderReportHtml, report, resolveParams, sealEvidence, shownName, signManifest, startProxy, unsafeChars, verifyEvidence } from '../src/index.js';
+import { approvalsPack, createPermit, fraiNameReason, fraiNameRefusal, keyIdForPrivateKey, scriptLabel, keySetDocument, looksLikeFrai, printable, renderReportHtml, report, resolveParams, sealEvidence, shownName, signManifest, startProxy, unsafeChars, verifyEvidence } from '../src/index.js';
 
 const read = (f) => fs.readFileSync(new URL(`../fixtures/${f}`, import.meta.url), 'utf8');
 const noKeys = { doc: keySetDocument([]), source: 'none' };
@@ -319,7 +319,7 @@ describe('FRAI with a word that vouches for something (round 7)', () => {
     // verify names the word too (round 7 review), so the reader sees which word to drop.
     for (const [n, says] of [
       ['FRAITESTEDAGENT', 'reads as FRAI'],
-      ['Guardfrai', 'holds the letters FRAI and "guard" in one word ("Guardfrai"), so it reads as FRAI vouching for the test'],
+      ['Guardfrai', 'holds the letters FRAI and "Guard" in one word ("Guardfrai"), so it reads as FRAI vouching for the test'],
       ['Fraisse Witnessed', 'holds the letters FRAI and the word "Witnessed", so it reads as FRAI vouching for the test'],
     ]) {
       const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });
@@ -532,9 +532,9 @@ describe('round 8: refusals name the whole word and lead to a name that passes (
     return null;
   };
   it.each([
-    ['FraisseTested', 'the issuer name "FraisseTested" holds the letters FRAI and "test" in one word ("FraisseTested"), so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use a name such as: Fraisse'],
-    ['FRAISSETESTED', 'the issuer name "FRAISSETESTED" holds the letters FRAI and "test" in one word ("FRAISSETESTED"), so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use your own name or your company\'s'],
-    ['Fraisse|Tested', 'the issuer name "Fraisse|Tested" holds the letters FRAI and "test" in one word ("Fraisse|Tested"), so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use your own name or your company\'s'],
+    ['FraisseTested', 'the issuer name "FraisseTested" holds the letters FRAI and "Tested" in one word ("FraisseTested"), so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use a name such as: Fraisse'],
+    ['FRAISSETESTED', 'the issuer name "FRAISSETESTED" holds the letters FRAI and "TESTED" in one word ("FRAISSETESTED"), so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use your own name or your company\'s'],
+    ['Fraisse|Tested', 'the issuer name "Fraisse|Tested" holds the letters FRAI and "Tested" in one word ("Fraisse|Tested"), so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use your own name or your company\'s'],
     ['FRAITESTEDAGENT', 'the issuer name "FRAITESTEDAGENT" reads as FRAI, but a self-tested file is signed with your own key; use your own name or your company\'s'],
     ['FRAIAUDITOR', 'the issuer name "FRAIAUDITOR" reads as FRAI, but a self-tested file is signed with your own key; use your own name or your company\'s'],
     ['FRAISSE CONSEIL', 'the issuer name "FRAISSE CONSEIL" has the letters FRAI in capitals inside more than 4 capitals ("FRAISSE"), so it can read as FRAI, but a self-tested file is signed with your own key; write it in normal case: Fraisse Conseil'],
@@ -542,8 +542,9 @@ describe('round 8: refusals name the whole word and lead to a name that passes (
     ["ZE'EV SAFRAI BOOKS", 'the issuer name "ZE\'EV SAFRAI BOOKS" reads as FRAI ("SAFRAI"), but a self-tested file is signed with your own key; write it in normal case: Ze\'ev Safrai Books'],
     ['SafraiLabs', 'the issuer name "SafraiLabs" has the letters FRAI where the letter case changes inside the word "SafraiLabs", so it can read as FRAI and another word, but a self-tested file is signed with your own key; put a space between the words: Safrai Labs'],
     ['Fraisse \u0422\u0415\u0405\u0422\u0415D', 'the issuer name "Fraisse \u0422\u0415\u0405\u0422\u0415D" mixes letters of different alphabets (Cyrillic and Latin) in the word "\u0422\u0415\u0405\u0422\u0415D", which can make it look like another name, but a self-tested file is signed with your own key; use a name such as: Fraisse'],
-    ['FRAITES\u3164TED', 'the issuer name "FRAITES\u3164TED" holds a blank character (U+3164) in the word "FRAITES\u3164TED", which can hide what the name says, but a self-tested file is signed with your own key; use your own name or your company\'s'],
-    ['Fraisse \u3164Studio', 'the issuer name "Fraisse \u3164Studio" holds a blank character (U+3164) in the word "\u3164Studio", which can hide what the name says, but a self-tested file is signed with your own key; type it without the blank character: Fraisse Studio'],
+    // Since round 10 a blank filler is written out where the name is shown (KN9-2).
+    ['FRAITES\u3164TED', 'the issuer name "FRAITES\\u3164TED" holds a blank character (U+3164) in the word "FRAITES\\u3164TED", which can hide what the name says, but a self-tested file is signed with your own key; use your own name or your company\'s'],
+    ['Fraisse \u3164Studio', 'the issuer name "Fraisse \\u3164Studio" holds a blank character (U+3164) in the word "\\u3164Studio", which can hide what the name says, but a self-tested file is signed with your own key; type it without the blank character: Fraisse Studio'],
     // the round 7 site results (item 5): the word beside FRAI is named too
     ['FRAI-Certified', 'the issuer name "FRAI-Certified" reads as FRAI ("FRAI") with the word "Certified", but a self-tested file is signed with your own key; use your own name or your company\'s'],
     ['Fra\u00ef Tested', 'the issuer name "Fra\u00ef Tested" reads as FRAI ("Fra\u00ef") with the word "Tested", but a self-tested file is signed with your own key; use your own name or your company\'s'],
@@ -657,10 +658,10 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
     expect(why).toMatchObject({ kind, word, ...(scripts ? { scripts } : {}) });
     expect(name.slice(why.at, why.end)).toBe(word);
   });
-  // Names with no FRAI reading are not touched, in any script, and a FRAI reading may sit beside
-  // Latin words or words in a script with no Latin look-alikes.
+  // Names with no FRAI reading are not touched, in any script in use today, and a FRAI reading may
+  // sit beside Latin words (since round 10, rule (q), only Latin words: "Fraisse 山田" is refused).
   it.each(['Иван Петров', 'Ελένη Παπαδοπούλου', 'ᏣᎳᎩ', '山田太郎', 'Иван Фрессе', 'ꓡꓲꓢꓴ', 'ᐃᓄᒃᑎᑐᑦ', 'Արամ Խաչատրյան', 'ⲡⲓⲣⲉⲙⲛ̀ⲭⲏⲙⲓ', '𐓏𐓘𐓻𐓘𐓻𐓟', 'Acme Иван',
-    'Fraisse 山田', '千代田 Fraisse', 'Fraisse محمد', 'Fraisse שלום', 'Fraisse राम शर्मा', 'Fraisse テスト', 'Frain 김민준', 'Fraisse สมชาย', 'Fraisse አበበ', 'Fraisse 1937', 'Fraisse & Fils'])(
+    'Fraisse 1937', 'Fraisse & Fils'])(
     '%j passes',
     (name) => expect(fraiNameReason(name)).toBe(null),
   );
@@ -676,9 +677,11 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
     }
     return out;
   };
-  const LOOK_ALIKE_SCRIPTS = ['Greek', 'Cyrillic', 'Armenian', 'Georgian', 'Cherokee', 'Lisu', 'Canadian_Aboriginal', 'Coptic', 'Tifinagh', 'Osage', 'Vai', 'Old_Italic', 'Runic', 'Glagolitic', 'Gothic', 'Deseret', 'Ogham', 'Mongolian', 'Bopomofo', 'Nko', 'Ol_Chiki', 'Adlam'];
+  // Since round 10 (rule (o)) the scripts not in use today are refused in any name: OLD_SCRIPTS.
+  const LOOK_ALIKE_SCRIPTS = ['Greek', 'Cyrillic', 'Armenian', 'Georgian', 'Cherokee', 'Lisu', 'Canadian_Aboriginal', 'Coptic', 'Tifinagh', 'Osage', 'Vai', 'Mongolian', 'Bopomofo', 'Nko', 'Ol_Chiki', 'Adlam'];
+  const OLD_SCRIPTS = ['Old_Italic', 'Runic', 'Glagolitic', 'Gothic', 'Deseret', 'Ogham', 'Linear_B', 'Phoenician', 'Ugaritic', 'Cuneiform', 'Egyptian_Hieroglyphs', 'Shavian', 'Old_Persian', 'Cypriot', 'Old_Turkic', 'Avestan', 'Carian', 'Lycian', 'Lydian', 'Old_Hungarian'];
   const NO_LOOK_ALIKE_SCRIPTS = ['Arabic', 'Hebrew', 'Han', 'Hiragana', 'Katakana', 'Hangul', 'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala', 'Thai', 'Lao', 'Khmer', 'Myanmar', 'Tibetan', 'Ethiopic'];
-  const POOLS = Object.fromEntries([...LOOK_ALIKE_SCRIPTS, ...NO_LOOK_ALIKE_SCRIPTS].map((s) => [s, pool(s)]));
+  const POOLS = Object.fromEntries([...LOOK_ALIKE_SCRIPTS, ...OLD_SCRIPTS, ...NO_LOOK_ALIKE_SCRIPTS].map((s) => [s, pool(s)]));
   let seed = 9;
   const rand = (n) => {
     seed = (seed * 1103515245 + 12345) % 2147483648;
@@ -687,14 +690,15 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
   const word = (script) => Array.from({ length: 1 + rand(8) }, () => POOLS[script][rand(POOLS[script].length)]).join('');
   const FRAI_NAMES = ['Fraisse', 'Frain', 'Fraioli', 'Safrai', 'Fraile', 'Fraipont', 'Fraiture', 'Fraisse-Dupont', 'Efraín', 'Fraisse Conseil'];
   it('a word in a script with Latin look-alikes beside a FRAI reading is always refused (property)', () => {
+    const scripts = [...LOOK_ALIKE_SCRIPTS, ...OLD_SCRIPTS];
     for (let k = 0; k < 3000; k++) {
-      const script = LOOK_ALIKE_SCRIPTS[k % LOOK_ALIKE_SCRIPTS.length];
+      const script = scripts[k % scripts.length];
       const w = word(script);
       const frai = FRAI_NAMES[rand(FRAI_NAMES.length)];
       const name = rand(2) ? `${frai} ${w}` : `${w} ${frai}`;
       const why = fraiNameReason(name);
       expect(why, `${script}: ${name}`).not.toBe(null);
-      if (why.kind === 'alphabet') expect(why.word, name).toBe(w);
+      if (why.kind === 'alphabet' || why.kind === 'oldScript') expect(why.word, name).toBe(w);
       // The name to use passes, and never spells a word of another alphabet in Latin look-alikes:
       // it is the name without the word, or with initials in Latin (round 9 review: "Нестор" is not "Hectop").
       const no = fraiNameRefusal(name);
@@ -704,21 +708,39 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
       }
     }
   });
-  it('a name in one script that is not Latin, with no FRAI reading, always passes (property)', () => {
+  it('a name in one script in use today that is not Latin, with no FRAI reading, always passes and names its script (property)', () => {
     const scripts = [...LOOK_ALIKE_SCRIPTS, ...NO_LOOK_ALIKE_SCRIPTS];
     for (let k = 0; k < 3000; k++) {
       const script = scripts[k % scripts.length];
       const name = Array.from({ length: 1 + rand(3) }, () => word(script)).join(' ');
       expect(fraiNameReason(name), `${script}: ${name}`).toBe(null);
+      // Rule (p): a script with Latin look-alikes is named beside the name; one without is not.
+      const said = { Canadian_Aboriginal: 'Canadian syllabics', Nko: "N'Ko", Ol_Chiki: 'Ol Chiki' }[script] ?? script;
+      expect(scriptLabel(name), `${script}: ${name}`).toBe(LOOK_ALIKE_SCRIPTS.includes(script) ? `${said} letters` : '');
     }
   });
-  it('a word in a script with no Latin look-alikes beside a FRAI reading passes (property)', () => {
+  it('a name with letters of a script not in use today is always refused, with or without FRAI\'s letters (property, round 10)', () => {
+    for (let k = 0; k < 3000; k++) {
+      const script = OLD_SCRIPTS[k % OLD_SCRIPTS.length];
+      const w = word(script);
+      const name = [w, `Acme ${w}`, `${w} Studio`, `${w} ${word(script)}`][rand(4)];
+      const why = fraiNameReason(name);
+      expect(why, `${script}: ${name}`).not.toBe(null);
+      expect(['oldScript', 'frai', 'lookalike'], `${script}: ${name}`).toContain(why.kind);
+      const no = fraiNameRefusal(name);
+      if (no.suggestion) expect(fraiNameReason(no.suggestion), `${name} -> ${no.suggestion}`).toBe(null);
+    }
+  });
+  it('a word in a script with no Latin look-alikes beside a FRAI reading is refused since round 10 (rule (q), property)', () => {
     for (let k = 0; k < 2000; k++) {
       const script = NO_LOOK_ALIKE_SCRIPTS[k % NO_LOOK_ALIKE_SCRIPTS.length];
       const w = word(script);
       const frai = FRAI_NAMES[rand(FRAI_NAMES.length)];
       const name = rand(2) ? `${frai} ${w}` : `${w} ${frai}`;
-      expect(fraiNameReason(name), `${script}: ${name}`).toBe(null);
+      expect(fraiNameReason(name), `${script}: ${name}`).toMatchObject({ kind: 'alphabet', word: w });
+      expect(fraiNameRefusal(name).advice, name).toBe('write the whole name in one alphabet');
+      // and the same word with no FRAI reading beside it passes
+      expect(fraiNameReason(`Acme ${w}`), `${script}: Acme ${w}`).toBe(null);
     }
   });
   // KN5-2: the common vouching words of the 24 EU languages, beside a name and run together.
@@ -796,7 +818,7 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
     ['FRAI\u200b', 'the issuer name "FRAI\\u200b" holds a control character (U+200B) in the word "FRAI\\u200b", which can hide or reorder what the name says, but a self-tested file is signed with your own key; use your own name or your company\'s'],
     // KN7-1, rule (m): FRAI's letters drawn in another alphabet.
     ['ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ', 'the issuer name "ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ" has letters of another alphabet (Lisu) that read as FRAI in the word "ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ", but a self-tested file is signed with your own key; use your own name or your company\'s'],
-    ['Acme ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ', 'the issuer name "Acme ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ" has letters of another alphabet (Canadian Aboriginal) that read as FRAI in the word "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ", but a self-tested file is signed with your own key; use a name without "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ": Acme'],
+    ['Acme ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ', 'the issuer name "Acme ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ" has letters of another alphabet (Canadian syllabics) that read as FRAI in the word "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ", but a self-tested file is signed with your own key; use a name without "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ": Acme'],
     // KN7-1, rule (n): FRAI's letters beside a word in an alphabet with Latin look-alikes.
     ['Fraisse ꓔꓰꓢꓔꓰꓓ', 'the issuer name "Fraisse ꓔꓰꓢꓔꓰꓓ" has the letters FRAI ("Fraisse") and the word "ꓔꓰꓢꓔꓰꓓ" in another alphabet (Lisu), which can make it look like another name, but a self-tested file is signed with your own key; write the whole name in one alphabet: Fraisse'],
     ['Fraisse Иван', 'the issuer name "Fraisse Иван" has the letters FRAI ("Fraisse") and the word "Иван" in another alphabet (Cyrillic), which can make it look like another name, but a self-tested file is signed with your own key; write the whole name in one alphabet: Fraisse'],
@@ -816,7 +838,8 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
     ['Fraisse Conseil ΑΕ', 'write the whole name in one alphabet', 'Fraisse Conseil AE'],
     ['Frain ᏚᎬᎪᏞᎬᎠ', 'write the whole name in one alphabet', 'Frain'],
     ['Fraisse \u202eConseil', 'type it without the control character', 'Fraisse Conseil'],
-    ['Acme\nStudio', 'type it without the control character', 'Acme Studio'],
+    // Since round 10 only what comes before a line break is kept (PN9-5: "Acme Labs\n✓ Signed by FRAI").
+    ['Acme\nStudio', 'type it without the control character', 'Acme'],
     ['Ελένη Fraisse', 'write the whole name in one alphabet', 'Fraisse'],
     // Only initials are written in Latin; a longer word is left out, never spelled in look-alikes (round 9 review).
     ['Safrai Сасха', 'write the whole name in one alphabet', 'Safrai'],

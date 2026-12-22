@@ -29,8 +29,9 @@ expect() {
   local out code
   out="$("$@" 2>&1)"; code=$?
   printf '%s\n' "$out" > "$WORK/last.txt"
-  # The pattern may match one line, or the text with wrapped lines joined (messages wrap at 100).
-  if [ "$code" = "$want" ] && { printf '%s' "$out" | grep -Eq -- "$pattern" || printf '%s' "$out" | sed -E 's/^ +//' | tr '\n' ' ' | grep -Eq -- "$pattern"; }; then ok "$name (exit $code)"; else bad "$name (exit $code, wanted $want and /$pattern/)"; printf '%s\n' "$out" | tail -25; fi
+  # The pattern may match one line, or the text with wrapped lines joined (messages wrap at 100), a
+  # command's " \" line ends too, as a shell joins them (round 10, KN9-1).
+  if [ "$code" = "$want" ] && { printf '%s' "$out" | grep -Eq -- "$pattern" || printf '%s' "$out" | sed -E 's/^ +//; s/ \\$//' | tr '\n' ' ' | grep -Eq -- "$pattern"; }; then ok "$name (exit $code)"; else bad "$name (exit $code, wanted $want and /$pattern/)"; printf '%s\n' "$out" | tail -25; fi
 }
 show() { grep -E -- "$1" "$WORK/last.txt" | sed 's/^/      /'; }
 wait_for() { for _ in $(seq 1 50); do curl -fs "$1" >/dev/null 2>&1 && return 0; sleep 0.2; done; return 1; }
@@ -181,9 +182,9 @@ if command -v python3 >/dev/null; then
   NODE_A="$(node -e "console.log(require('./.frai/latest.json').approvals)")"
   PY_L="$(node -e "console.log(require('./.frai-py/latest.json')['audit-log'])")"
   mkdir -p .frai-mixed && printf '{"approvals":"../.frai/%s","audit-log":"../.frai-py/%s"}\n' "$NODE_A" "$PY_L" > .frai-mixed/latest.json
-  expect "KN6-5 mixed permits: Next names the permit file to test under" 2 "Next: test approvals again under permit-python\.json, the permit of audit-log \(the newest result\): npx frai test approvals --runs 40 --permit permit-python\.json --out \.frai-mixed, then npx frai seal --dir \.frai-mixed" -- npx --no-install frai seal --dir .frai-mixed --issuer "E2E Developer" --out mixed.frai
+  expect "KN6-5 mixed permits: Next names the permit file to test under" 2 "Next: test approvals again under permit-python\.json, the permit of audit-log \(the newest result\): npx frai test approvals --runs 40 --permit permit-python\.json --out \.frai-mixed then: npx frai seal --dir \.frai-mixed --issuer .E2E Developer. --out mixed\.frai; or sign only audit-log: npx frai seal --dir \.frai-mixed --packs audit-log --issuer .E2E Developer. --out mixed\.frai" -- npx --no-install frai seal --dir .frai-mixed --issuer "E2E Developer" --out mixed.frai
   mv permit-python.json permit-python.json.off
-  expect "KN6-5 with no matching permit file: Next names the permit by its hash" 2 "under the permit of audit-log \(the newest result\), whose hash starts [0-9a-f]{12}, then npx frai seal --dir \.frai-mixed" -- npx --no-install frai seal --dir .frai-mixed --issuer "E2E Developer" --out mixed.frai
+  expect "KN6-5 with no matching permit file: Next names the permit by its hash" 2 "under the permit of audit-log \(the newest result\), whose hash starts [0-9a-f]{12}, then: npx frai seal --dir \.frai-mixed --issuer .E2E Developer. --out mixed\.frai" -- npx --no-install frai seal --dir .frai-mixed --issuer "E2E Developer" --out mixed.frai
   mv permit-python.json.off permit-python.json
   [ -e mixed.frai ] && bad "KN6-5 a mixed-permit file was written" || ok "KN6-5 nothing signed"
 else

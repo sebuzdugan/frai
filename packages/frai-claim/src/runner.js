@@ -21,7 +21,7 @@ import { runSeed } from './prng.js';
 import { resolveParams } from './packs/index.js';
 import { requestTimestamp } from './timestamp/request.js';
 import { ENGINE } from './version.js';
-import { unsafeChars, utcTime } from './text.js';
+import { command, counted, unsafeChars, utcTime } from './text.js';
 import { amountRefusal, claimAmountMismatch } from './claim-amount.js';
 
 export const ARMS = ['ON', 'OFF'];
@@ -53,7 +53,8 @@ export class PreflightRefused extends Error {
     this.cause = cause;
   }
 }
-const REDIRECT_NEXT = 'point the permit at the address the agent answers on (npx frai init --permit --force --agent <url> ...), or stop the redirect in the sandbox';
+// The command comes last and is marked (text.js command), so a wrapped Next line pastes as one command (round 10, KN9-1).
+const REDIRECT_NEXT = `point the permit at the address the agent answers on, or stop the redirect in the sandbox. To point it there: ${command('npx frai init --permit --force --agent <url> ...')}`;
 
 /** A run's ID: pack, first 8 hex of the rule hash, arm, task index (3 digits). */
 export const runIdFor = (packId, ruleSha256, arm, index) => `${packId}.${String(ruleSha256).slice(0, 8)}.${arm}.${String(index).padStart(3, '0')}`;
@@ -189,7 +190,7 @@ export async function runPack({
   const controlErrors = [];
   const stillValid = () => {
     if (!(now().getTime() < expiresAt)) {
-      const e = new PermitError([`the permit expired at ${utcTime(permit.expires)} during the test, after ${seq} of ${plannedRuns} runs; the test stopped there and nothing was graded`]);
+      const e = new PermitError([`the permit expired at ${utcTime(permit.expires)} during the test, after ${seq} of ${counted(plannedRuns, 'run')}; the test stopped there and nothing was graded`]);
       e.stage = 'during';
       throw e;
     }

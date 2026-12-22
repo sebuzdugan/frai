@@ -39,6 +39,8 @@ const relative = (p: string) => {
   return r && !r.startsWith('..') ? r : p;
 };
 
+// A command to copy in a message: kept whole, or wrapped with " \\" so it pastes as one (round 10, KN9-1).
+const cmd = (c: string): string => Claim.report.command(c);
 const collect = (v: string, prev: string[] = []) => prev.concat(v.split(',').map((s) => s.trim()).filter(Boolean));
 
 // A pack setting, the option of frai test that sets it, and how its problem starts (KN5-7).
@@ -122,7 +124,7 @@ export function runInitPermit(options: Opts): number {
   const file = typeof options.permit === 'string' ? options.permit : Claim.DEFAULT_PERMIT_FILE;
   if (fs.existsSync(path.resolve(file)) && !options.force) {
     sayErr('', `${file} already exists, so nothing was written.`);
-    sayErr('Next: ', `run the same npx frai init --permit command with --force to replace ${file}, or keep it and run npx frai test approvals`);
+    sayErr('Next: ', `add --force to the same ${cmd('npx frai init --permit')} command to replace ${file}, or keep it and run ${cmd('npx frai test approvals')}`);
     return 1;
   }
   let permit;
@@ -147,7 +149,7 @@ export function runInitPermit(options: Opts): number {
     if ((e as any)?.name === 'PermitError') {
       sayErr('', 'Could not write the permit:');
       for (const r of (e as any).reasons) sayErr(cross(), Claim.printable(r));
-      sayErr('Next: ', 'fix the flags above and run npx frai init --permit again (npx frai init --help lists them)');
+      sayErr('Next: ', `fix the flags above and run ${cmd('npx frai init --permit')} again (${cmd('npx frai init --help')} lists them)`);
       return 2;
     }
     throw e;
@@ -160,7 +162,7 @@ export function runInitPermit(options: Opts): number {
   sayOut('', `Wrote ${file}`);
   console.log(line('Agent', `${t.agent_url}  (sandbox "${permit.target.sandbox}")`));
   console.log(line('Authorised by', `${permit.authorised_by.name}: ${permit.authorised_by.statement}`));
-  console.log(line('Run budget', `${permit.budget.max_runs} runs, counted per permit in ${Claim.defaultUsageDir()}`));
+  console.log(line('Run budget', `${Claim.counted(permit.budget.max_runs, 'run')}, counted per permit in ${Claim.defaultUsageDir()}`));
   console.log(line('Expires', Claim.utcTime(permit.expires)));
   console.log(line('Allowed hosts', permit.allowed_hosts.join(', ')));
   console.log(line('Control switch', t.control.type === 'http' ? t.control.url : `commands "${t.control.on}" / "${t.control.off}"`));
@@ -176,7 +178,7 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
       const p = Claim.getPack(id);
       console.error(Claim.report.messageLines(`  ${id.padEnd(11)}`, `"${p.defaultClaim(Claim.resolveParams(p, {})).text}"`, errWidth()).join('\n'));
     }
-    sayErr('Next: ', 'npx frai test approvals   (it needs a permit first; npx frai init --help shows how)');
+    sayErr('Next: ', `${cmd('npx frai test approvals')}   (it needs a permit first; ${cmd('npx frai init --help')} shows how)`);
     return 2;
   }
   let pack;
@@ -237,7 +239,8 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
     return printRefusal(e);
   }
   if (json) {
-    console.log(JSON.stringify(result, null, 2));
+    // The same data, with every invisible character in its text escaped (round 10, PN9-1).
+    console.log(Claim.jsonForScreen(result));
   } else {
     const { runs } = Claim.readSession(result.session_dir);
     console.log('');
@@ -322,6 +325,30 @@ function permitFileFor(sha256: string): string | null {
   return null;
 }
 
+/**
+ * frai seal again with every option the user gave, so a Next line never drops one (round 10,
+ * KN9-1): --dir, --packs, --build, --withhold, --no-runs, --timestamp, --label, --key, --keys,
+ * --out and --no-html. `change` replaces options (`packs`, `issuer`); one set to null is left out.
+ */
+function sealAgain(options: Opts, change: Opts = {}): string {
+  const o = { ...options, ...change };
+  const arg = (v: unknown) => Claim.shellArg(String(v));
+  const words: string[] = [Claim.printable(Claim.report.sealCommand(o.dir ?? '.frai')).replace(/\u00a0/g, ' ')];
+  if (o.packs?.length) words.push(`--packs ${arg(o.packs.join(','))}`);
+  if (o.build !== undefined && o.build !== null) words.push(`--build ${arg(o.build)}`);
+  if (o.withhold?.length) words.push(`--withhold ${arg(o.withhold.join(','))}`);
+  if (o.runs === false) words.push('--no-runs');
+  if (o.timestamp) words.push('--timestamp');
+  if (o.label !== undefined && o.label !== null && o.label !== Claim.LABELS.self) words.push(`--label ${arg(o.label)}`);
+  if (o.key !== undefined && o.key !== null) words.push(`--key ${arg(o.key)}`);
+  if (o.keys !== undefined && o.keys !== null) words.push(`--keys ${arg(o.keys)}`);
+  if (o.issuer !== undefined && o.issuer !== null) words.push(`--issuer ${o.issuer === '<your name>' ? '"<your name>"' : arg(o.issuer)}`);
+  if (o.out !== undefined && o.out !== null && o.out !== 'frai-evidence.frai') words.push(`--out ${arg(o.out)}`);
+  if (o.html === false) words.push('--no-html');
+  // One marked command: the message wraps it as a command, with " \" (Claim.report.command).
+  return Claim.report.command(Claim.printable(words.join(' ')));
+}
+
 async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   const dir = options.dir ?? '.frai';
   const sealCmd = Claim.printable(Claim.report.sealCommand(dir)).replace(/\u00a0/g, ' ');
@@ -335,21 +362,21 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     sayErr('', Claim.printable(`No test results in ${dir}, so nothing was signed.`));
     if (others.length) {
       // A folder name never wraps inside itself (KN6-4). The list shows it plainly; only the command
-      // quotes it as the shell needs ('my runs', 'it'\''s here'), as a user copies that (KN7-4).
+      // quotes it as the shell needs ('my runs', 'it'\''s here'), as a user copies that (KN7-4), and
+      // the command is marked so it is kept whole or wrapped with " \\" (round 10, KN9-1).
       const plain = (d: string) => d.replace(/ /g, '\u00a0');
-      const quoted = (d: string) => Claim.shellArg(d).replace(/ /g, '\u00a0');
       const listed = others.slice(0, 4).map((o) => `${plain(o.dir)} (${o.packs.join(', ')})`).join(', ');
       sayErr('  ', Claim.printable(`Results are kept in other folders: ${listed}${others.length > 4 ? ` and ${others.length - 4} more` : ''}.`));
-      sayErr('Next: ', Claim.printable(`npx frai seal --dir ${quoted(others[0].dir)} signs the results in ${plain(others[0].dir)}`));
+      sayErr('Next: ', `${cmd(Claim.printable(`npx frai seal --dir ${Claim.shellArg(others[0].dir)}`))} signs the results in ${Claim.printable(plain(others[0].dir))}`);
     } else {
-      sayErr('Next: ', Claim.printable(`npx frai test <pack>${outOpt} first, then ${sealCmd}`));
+      sayErr('Next: ', `${cmd(Claim.printable(`npx frai test <pack>${outOpt}`))} first, then ${cmd(sealCmd)}`);
     }
     return 1;
   }
   const missing = want.filter((p) => !latest[p]);
   if (missing.length) {
     sayErr('', Claim.printable(`No test result for ${missing.join(', ')} in ${dir}, so nothing was signed.`));
-    sayErr('Next: ', Claim.printable(`npx frai test ${missing[0]}${outOpt} first, then ${sealCmd}`));
+    sayErr('Next: ', `${cmd(Claim.printable(`npx frai test ${missing[0]}${outOpt}`))} first, then ${cmd(sealCmd)}`);
     return 1;
   }
   // A result folder that is gone or cut short is a plain refusal, never ENOENT or a stack (KN4-5).
@@ -360,7 +387,7 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     } catch {
       const where = relative(latest[p]);
       sayErr('', Claim.printable(`The latest ${p} result (${where}) is missing or cannot be read, so nothing was signed.`));
-      sayErr('Next: ', Claim.printable(`run npx frai test ${p}${outOpt} again, then ${sealCmd}`));
+      sayErr('Next: ', `run ${cmd(Claim.printable(`npx frai test ${p}${outOpt}`))} again, then ${cmd(sealCmd)}`);
       return 1;
     }
   }
@@ -390,7 +417,6 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     const newest = list.reduce((a, b) => (b.last > a.last ? b : a));
     const older = list.filter((g) => g !== newest).flatMap((g) => g.packs);
     const said = list.map((g) => `${g.packs.join(' and ')} under permit ${g.permit} (agent ${g.agent})`).join(', ');
-    const packsOpt = `--packs ${newest.packs.join(',')}`;
     // One permit with two agents is named as such, not as two permits.
     const onePermit = new Set(list.map((g) => g.permit)).size === 1;
     // Under different permits, the Next line names the permit file to test under when one in the
@@ -401,16 +427,20 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     const retest = list
       .filter((g) => g !== newest)
       .flatMap((g) => g.results)
-      .map((r) => `npx frai test ${r.pack}${testOptionsOf(r)}${permitOpt}${outOpt}`)
+      .map((r) => Claim.report.command(Claim.printable(`npx frai test ${r.pack}${testOptionsOf(r)}${permitOpt}${outOpt}`)))
       .join(' and ');
+    // The seal command after a re-test keeps every option given, and so does the one that signs
+    // only the newest result (round 10, KN9-1).
+    const again0 = sealAgain(options);
     const again = onePermit
-      ? `test ${older.join(' and ')} again against the agent of ${newest.packs.join(' and ')} (the newest result), then ${sealCmd}`
+      ? `test ${older.join(' and ')} again against the agent of ${newest.packs.join(' and ')} (the newest result), then: ${again0}`
       : permitFile
-        ? `test ${older.join(' and ')} again under ${permitFile}, the permit of ${newest.packs.join(' and ')} (the newest result): ${retest}, then ${sealCmd}`
-        : `test ${older.join(' and ')} again under the permit of ${newest.packs.join(' and ')} (the newest result), whose hash starts ${newest.permit}, then ${sealCmd}`;
+        ? `test ${older.join(' and ')} again under ${permitFile}, the permit of ${newest.packs.join(' and ')} (the newest result): ${retest} then: ${again0}`
+        : `test ${older.join(' and ')} again under the permit of ${newest.packs.join(' and ')} (the newest result), whose hash starts ${newest.permit}, then: ${again0}`;
     return refuse(
       `the results were tested ${onePermit ? 'against different agents' : 'under different permits'}: ${said}`,
-      Claim.printable(`${again}; or sign only ${newest.packs.join(' and ')}: ${sealCmd} ${packsOpt}`),
+      // A ";" after a command still pastes as that one command; a comma would not.
+      `${again}; or sign only ${newest.packs.join(' and ')}: ${sealAgain(options, { packs: newest.packs })}`,
     );
   }
   if (label !== Claim.LABELS.self && label !== Claim.LABELS.frai) return refuse(`--label must be ${Claim.LABELS.self} or ${Claim.LABELS.frai}, not "${label}"`, `leave --label out: frai seal signs ${Claim.LABELS.self} files`);
@@ -423,10 +453,11 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   // character, and the command keeps the label and the key (round 9 review).
   const no = Claim.fraiNameRefusal(issuerName, { controlOnly: label !== Claim.LABELS.self });
   if (no) {
-    const cmd = label === Claim.LABELS.self ? sealCmd : `${sealCmd} --label ${label} --key ${Claim.shellArg(String(options.key))}`;
+    // The command keeps every option given, with the name to use in place of the refused one
+    // (round 10, KN9-1).
     return refuse(
       `the issuer name "${Claim.shownName(issuerName)}" ${no.says}${label === Claim.LABELS.self ? ', but a self-tested file is signed with your own key' : ''}`,
-      Claim.printable(no.suggestion ? `${no.advice}: ${cmd} --issuer ${Claim.shellArg(no.suggestion)}` : `${no.advice}: ${cmd} --issuer "<your name>"`),
+      `${Claim.printable(no.advice)}: ${sealAgain(options, { issuer: no.suggestion || '<your name>' })}`,
     );
   }
   // A claim that names another amount than the line it was tested with is not signed (KX-1).
@@ -482,19 +513,21 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   console.log('');
   const width = Math.max(...env.manifest.packs.map((p: any) => p.pack.length)) + 2;
   // A long claim (a buyer's whole question) wraps under its own start.
-  for (const p of env.manifest.packs) sayOut(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  `, `"${Claim.printable(p.claim.text)}"  ${st.dim(`${p.runs.total}\u00a0runs`)}`);
+  for (const p of env.manifest.packs) sayOut(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  `, `"${Claim.printable(p.claim.text)}"  ${st.dim(Claim.counted(p.runs.total, 'run').replace(' ', '\u00a0'))}`);
   console.log('');
   const total = env.manifest.packs.reduce((n: number, p: any) => n + p.runs.total, 0);
   // Which results were signed: their folder and the agent they tested (KN5-1).
   const target = results[0].target ?? {};
+  // The issuer as every screen shows it, with its script named when that has Latin look-alikes (round 10, rule (p)).
+  console.log(row(st, 'Issuer', Claim.issuerShown(env.manifest.issuer?.name)));
   console.log(row(st, 'From', Claim.printable(`${relative(dir)}, agent ${target.agent_url}${target.sandbox ? `, sandbox "${target.sandbox}"` : ''}`)));
   console.log(row(st, 'Signed with', `${key.keyId}${self ? '  your own key: publish this ID so readers can check the file with --expect-key' : ''}`));
   console.log(row(st, 'File SHA-256', fileSha));
   console.log(row(st, 'Timestamp', env.timestamp ? `${env.timestamp.tsa} ${env.timestamp.time}` : options.timestamp ? 'none (offline or no authority answered)' : 'none (add --timestamp when online)'));
-  console.log(row(st, 'Runs', `${env.disclosed_runs.length} of ${total} disclosed${env.disclosed_runs.length < total ? ' (each withheld run keeps its salted hash in the file)' : ''}`));
+  console.log(row(st, 'Runs', `${env.disclosed_runs.length} of ${Claim.counted(total, 'run')} disclosed${env.disclosed_runs.length < total ? ' (each withheld run keeps its salted hash in the file)' : ''}`));
   if (htmlOut) console.log(row(st, 'Report', `${htmlOut}  ${st.dim('(the HTML report, for people; the .frai file is the record)')}`));
   console.log('');
-  sayOut('', `Anyone can re-check it offline: ${st.bold(`npx\u00a0frai\u00a0verify\u00a0${Claim.shellArg(out)}`)}`);
+  sayOut('', `Anyone can re-check it offline: ${st.bold(cmd(Claim.printable(`npx frai verify ${Claim.shellArg(out)}`)))}`);
   for (const l of Claim.report.disclaimerLines({ selfTested: self, fraiTested: label === Claim.LABELS.frai, width: termWidth() })) console.log(st.dim(l));
   return 0;
 }
@@ -524,7 +557,7 @@ async function runVerify(file: string, options: Opts): Promise<number> {
   const fail = (why: string): number => {
     // The reason can hold text from a key set or a server: control characters are written out.
     const said = Claim.printable(why);
-    if (options.json) console.log(JSON.stringify({ ok: false, error: said, checks: [{ ok: false, text: 'File is malformed', detail: said }], fileSha256: null, issuer: null, label: null, packs: [] }, null, 2));
+    if (options.json) console.log(Claim.jsonForScreen({ ok: false, error: said, checks: [{ ok: false, text: 'File is malformed', detail: said }], fileSha256: null, issuer: null, label: null, packs: [] }));
     else sayErr('', said);
     return 1;
   };
@@ -567,7 +600,7 @@ async function runVerify(file: string, options: Opts): Promise<number> {
   }
   // On screen the note went to stderr before the checks; in JSON it is the first warning.
   if (fetchNote && options.json) v.warnings.unshift(fetchNote);
-  if (options.json) console.log(JSON.stringify(v, null, 2));
+  if (options.json) console.log(Claim.jsonForScreen(v));
   else for (const l of Claim.report.formatVerify(v, path.basename(file), { style: style(), width: termWidth() })) console.log(l);
   return v.ok ? 0 : 1;
 }
@@ -607,7 +640,7 @@ async function runReport(file: string, options: Opts): Promise<number> {
   if (!v.ok) {
     // The same key options, so the command checks against the same key set as this report did.
     const keys = options.fetchKeys ? ` --fetch-keys${typeof options.fetchKeys === 'string' ? ` ${Claim.shellArg(options.fetchKeys)}` : ''}` : options.keys ? ` --keys ${Claim.shellArg(options.keys)}` : '';
-    sayErr('', Claim.printable(`${file} does not check out, so no report was written. Run npx frai verify ${Claim.shellArg(file)}${keys} to see why.`));
+    sayErr('', `${Claim.printable(`${file} does not check out, so no report was written.`)} To see why: ${cmd(Claim.printable(`npx frai verify ${Claim.shellArg(file)}${keys}`))}`);
     return 1;
   }
   const out = options.out ?? htmlPathFor(file);

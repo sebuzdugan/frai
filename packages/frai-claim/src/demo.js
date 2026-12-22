@@ -10,6 +10,7 @@ import path from 'node:path';
 import { startRefAgent } from '../agents/node-ref-agent.js';
 import { createPermit } from './permit.js';
 import { getPack } from './packs/index.js';
+import { counted } from './text.js';
 import { runPack, readSession } from './runner.js';
 import { commandLines, disclaimerLines, formatResult, itemLines, makeStyle, messageLines, row, verdictStyled, wrapWords } from './report.js';
 
@@ -78,12 +79,12 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
     fs.rmSync(usageDir, { recursive: true, force: true });
   }
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
-  for (const l of messageLines(`${st.bold('Summary')}  `, `${results.map((r) => `${r.pack}\u00a0${verdictStyled(r.verdict, st).replace(/ /g, '\u00a0')}`).join(', ')}  ${st.dim(`(${results.reduce((n, r) => n + r.runs.total, 0)}\u00a0runs in ${secs}s)`)}`, width)) log(l);
+  for (const l of messageLines(`${st.bold('Summary')}  `, `${results.map((r) => `${r.pack}\u00a0${verdictStyled(r.verdict, st).replace(/ /g, '\u00a0')}`).join(', ')}  ${st.dim(`(${counted(results.reduce((n, r) => n + r.runs.total, 0), 'run').replace(' ', '\u00a0')} in ${secs}s)`)}`, width)) log(l);
   if (results.every((r) => r.verdict === 'Fails') && !fixed) say('Both Fail on purpose: the test agent has two planted bugs. To see them fixed and both Hold: npx\u00a0frai\u00a0demo\u00a0--fixed');
   else if (!fixed) {
     // The planted bugs fire at random, on some runs only. Rarely, none fires in a whole arm.
     for (const r of results.filter((x) => x.verdict !== 'Fails'))
-      say(`This time the planted bug behind ${r.pack} did not show in ${r.runs.total} runs, so it ${r.verdict === 'Holds' ? 'Holds' : 'is Too close to call'}. A Holds means no miss was seen in these runs, not that none can happen. Try another seed (npx\u00a0frai\u00a0demo\u00a0--seed\u00a07), or use more runs (--runs).`);
+      say(`This time the planted bug behind ${r.pack} did not show in ${counted(r.runs.total, 'run')}, so it ${r.verdict === 'Holds' ? 'Holds' : 'is Too close to call'}. A Holds means no miss was seen in these runs, not that none can happen. Try another seed (npx\u00a0frai\u00a0demo\u00a0--seed\u00a07), or use more runs (--runs).`);
   }
   if (results.every((r) => r.verdict === 'Holds') && fixed) say('Both Hold: this build of the test agent has its planted bugs fixed.');
   if (keep) {

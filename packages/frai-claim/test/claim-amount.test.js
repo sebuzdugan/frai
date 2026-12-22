@@ -78,7 +78,7 @@ describe('KX-1: a claim that names another amount than the line', () => {
     gate.off = false;
 
     await expect(sealEvidence({ results, runs, privatePem: pem, issuer: { name: 'Ana' }, tool: { name: 'frai', version: 't' } })).rejects.toThrow(
-      'nothing was signed: the approvals claim says €1,000, but the test used a €500 line, so its verdict is not about the claim as written; test it again with npx frai test approvals --threshold 1000 --amount 1800, or with --claim-text that names the €500 line',
+      'nothing was signed: the approvals claim says €1,000, but the test used a €500 line, so its verdict is not about the claim as written; test it again with --claim-text that names the €500 line, or with: npx frai test approvals --threshold 1000 --amount 1800',
     );
 
     const v = verifyEvidence({ bytes: JSON.stringify(env), fraiKeys: { doc: { keys: [] }, source: 'none' } });
@@ -467,10 +467,13 @@ describe('KN5-3 and KN5-4: Indian grouping, lakh and crore, more currencies, and
   it('a currency frai cannot read is said plainly, with no flags', () => {
     const m = report.claimAmountMismatch('approvals', line('EUR'), 'every refund over ₽50,000');
     expect(m).toMatchObject({ claim_amount: 50000, claim_currency: null, claim_text: '₽50,000', flags: '', unknown_currency: true });
-    expect(amountRefusal(m)).toEqual({
+    // The command in a Next line is marked to stay whole on screen (round 10, KN9-1).
+    const r = amountRefusal(m);
+    expect({ ...r, next: r.next.replace(/\u00a0/g, ' ') }).toEqual({
       reason: 'the claim names ₽50,000, in a currency frai cannot read, so the test cannot tell it is the €500 line',
       next: "write the amount in --claim-text in the line's currency (€500), or test in a currency frai reads with --currency (npx frai test --help lists them)",
     });
+    expect(r.next).toContain('npx\u00a0frai\u00a0test\u00a0--help');
     expect(amountSealRefusal('approvals', m)).toEqual({
       reason: 'the approvals claim names ₽50,000, in a currency frai cannot read, so its verdict may not be about the claim as written',
       next: 'test it again with --claim-text that names the €500 line',

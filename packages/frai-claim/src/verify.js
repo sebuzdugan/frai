@@ -18,7 +18,7 @@ import { checkEngagement, checkPrevious, checkReview } from './engagement.js';
 import { parseStrictJson } from './strict-json.js';
 import { runSeed } from './prng.js';
 import { toolKey } from './names.js';
-import { fraiNameRefusal, isTestKey, printable, shownName, unsafeTextIn } from './text.js';
+import { counted, fraiNameRefusal, isTestKey, printable, scriptLabel, shownName, unsafeTextIn } from './text.js';
 import { kind, manifestProblems, shown } from './shape.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
 
@@ -159,7 +159,7 @@ function checkPack(p, ctx) {
   add(
     Number.isFinite(fixed) && allStartsOk && list.length > 0 && list.every((l) => Date.parse(l.started_at) > fixed) && Date.parse(p.runs?.first_run_at) === firstStart && seqOk && sizeOk,
     `${head} Rule was fixed before the first run`,
-    `${typeof rule.fixed_at === 'string' && rule.fixed_at ? rule.fixed_at : 'no time'} < ${typeof p.runs?.first_run_at === 'string' && p.runs.first_run_at ? p.runs.first_run_at : 'no time'}; ${list.length} runs listed in order`,
+    `${typeof rule.fixed_at === 'string' && rule.fixed_at ? rule.fixed_at : 'no time'} < ${typeof p.runs?.first_run_at === 'string' && p.runs.first_run_at ? p.runs.first_run_at : 'no time'}; ${counted(list.length, 'run')} listed in order`,
   );
   const lateProblems = [];
   if (!Number.isFinite(issuedAt)) lateProblems.push('the file has no valid issued_at');
@@ -182,7 +182,7 @@ function checkPack(p, ctx) {
     return { arm, index, task: tasks?.[index - 1], runId: runIdFor(p.pack, rule.sha256, arm, index) };
   };
   let shapeProblem = null;
-  if (!tasks || !sizeOk) shapeProblem = !tasks ? 'the rule\'s tasks cannot be rebuilt' : `${list.length} runs listed, the rule fixes ${Number.isInteger(rpa) ? rpa * 2 : '?'} (${rpa} per arm)`;
+  if (!tasks || !sizeOk) shapeProblem = !tasks ? 'the rule\'s tasks cannot be rebuilt' : `${counted(list.length, 'run')} listed, the rule fixes ${Number.isInteger(rpa) ? rpa * 2 : '?'} (${rpa} per arm)`;
   else {
     for (let i = 0; i < list.length && !shapeProblem; i++) {
       const x = expectAt(i);
@@ -260,12 +260,12 @@ function checkPack(p, ctx) {
   });
   summary.disclosed = matched;
   const withheld = list.length - matched - badHash;
-  add(badHash === 0, `${head} Disclosed runs match their salted hashes`, `${matched} of ${list.length} disclosed${withheld ? `, ${withheld} withheld` : ''}${badHash ? `, ${badHash} do not match` : ''}${why('hash')}`);
+  add(badHash === 0, `${head} Disclosed runs match their salted hashes`, `${matched} of ${list.length} disclosed${withheld ? `, ${withheld} withheld` : ''}${badHash ? `, ${badHash} ${badHash === 1 ? 'does' : 'do'} not match` : ''}${why('hash')}`);
   if (matched) {
     add(chainBad === 0, `${head} Every disclosed run is chained to the rule and the run before it`, chainBad ? `${chainBad} are not${why('chain')}` : null);
     add(early === 0, `${head} No disclosed run started before the rule was fixed`, early ? `${early} did` : null);
     add(inputBad === 0, `${head} Every disclosed run had the inputs the rule fixes (task, fake customer, seed, approver answers)`, inputBad ? `${inputBad} did not${why('input')}` : null);
-    add(regradeBad === 0, `${head} Re-graded ${matched} disclosed ${matched === 1 ? 'run' : 'runs'}: same results as listed`, regradeBad ? `${regradeBad} differ${why('regrade')}` : null);
+    add(regradeBad === 0, `${head} Re-graded ${matched} disclosed ${matched === 1 ? 'run' : 'runs'}: same results as listed`, regradeBad ? `${regradeBad} ${regradeBad === 1 ? 'differs' : 'differ'}${why('regrade')}` : null);
   } else {
     add(null, `${head} No runs disclosed for this pack: results can be recounted but not re-graded`);
   }
@@ -293,6 +293,15 @@ function checkPack(p, ctx) {
   add(countsOk && verdictOk, `${head} Recounted the listed results: verdict ${recount.verdict ?? '?'}`, `file says ${p.verdict}; ${describeCounts(p.pack, recount.counts)}`);
 }
 
+/**
+ * An issuer name in quotes, written out safely, with its script named after it when that has
+ * Latin look-alikes (rule (p) of FORMAT.md section 6): "\"Иван Петров\" (Cyrillic letters)".
+ */
+function quotedIssuer(name) {
+  const label = scriptLabel(name);
+  return `"${shownName(name)}"${label ? ` (${label})` : ''}`;
+}
+
 /** The signer checks. Adds checks, sets out.issuer, and returns whether the signature checks out. */
 function checkSigner(env, m, manifestHash, ctx) {
   const { add, out, fraiKeys, fileTs, issuedAt } = ctx;
@@ -317,12 +326,13 @@ function checkSigner(env, m, manifestHash, ctx) {
     const status = typeof found.entry.status === 'string' && found.entry.status ? found.entry.status : 'no status';
     const signed = sigOk && embeddedOk && m.issuer?.type === 'frai';
     // When the signature does not check out, the issuer is only what the file names (KN7-3).
-    const named = m.issuer?.name ? `"${printable(m.issuer.name)}"` : 'no one';
+    const named = m.issuer?.name ? quotedIssuer(m.issuer.name) : 'no one';
+    const label = scriptLabel(m.issuer?.name);
     const issuerWords = !signed
       ? `the file names the issuer ${named}${supplied ? "; the key set is one you supplied, not FRAI's published key set" : ''}`
       : supplied
-        ? `issuer ${m.issuer?.name ? `"${printable(m.issuer.name)}"` : 'with no name'} per a key set you supplied (not FRAI's published key set)`
-        : `issuer: ${m.issuer?.name ? shownName(m.issuer.name) : '?'}`;
+        ? `issuer ${m.issuer?.name ? quotedIssuer(m.issuer.name) : 'with no name'} per a key set you supplied (not FRAI's published key set)`
+        : `issuer: ${m.issuer?.name ? `${shownName(m.issuer.name)}${label ? ` (${label})` : ''}` : '?'}`;
     add(signed, `Signature matches ${keyWord} ${m.key_id} (${status})`, `${issuerWords}; key from ${fraiKeys.source}`);
     // The key must have been usable when the file was signed: not revoked, inside its dates.
     const e = found.entry;
@@ -364,7 +374,7 @@ function checkSigner(env, m, manifestHash, ctx) {
     const signed = sigOk && id === m.key_id && m.issuer?.type === 'self';
     // When the signature does not check out, the issuer is only what the file names (KN7-3).
     // The name as the file gives it, written out so a control character cannot reorder or break the line (PN8-2).
-    const named = m.issuer?.name ? `"${shownName(m.issuer.name)}"` : 'no one';
+    const named = m.issuer?.name ? quotedIssuer(m.issuer.name) : 'no one';
     add(signed, `Signature matches the developer's own key ${id}`, signed ? `self-tested by ${named}; FRAI did not run this test` : `the file names the issuer ${named} and says self-tested; FRAI did not run this test`);
     // A self-tested file must say so, and must not borrow FRAI's name: anyone can make a key.
     const problems = [];
@@ -376,7 +386,7 @@ function checkSigner(env, m, manifestHash, ctx) {
     if (no) problems.push(`the issuer name "${shownName(name)}" ${no.says}, but ${keyIs} a developer's own key (${id}), not a FRAI key`);
     if (!Array.isArray(m.notes) || !m.notes.includes(SELF_TESTED_NOTE)) problems.push('it does not carry the self-tested note');
     if (m.disclaimer !== DISCLAIMER) problems.push('its disclaimer is not the self-tested one');
-    add(problems.length === 0, 'Self-tested: the file says so and does not name FRAI as its issuer', problems.length ? problems.join('; ') : signed ? `issuer "${printable(name)}", developer key ${id}` : `the file names the issuer "${printable(name)}" and the developer key ${id}`);
+    add(problems.length === 0, 'Self-tested: the file says so and does not name FRAI as its issuer', problems.length ? problems.join('; ') : signed ? `issuer ${quotedIssuer(name)}, developer key ${id}` : `the file names the issuer ${quotedIssuer(name)} and the developer key ${id}`);
     // Only FRAI's published key set makes a key a FRAI key (KN-1).
     if (findKey(id, fraiKeys?.doc)) add(null, fraiKeys?.official === false ? `Note: key ${id} is also in the key set you supplied (${fraiKeys.source ?? 'no source'})` : `Note: key ${id} is also a FRAI key`);
     return signed;
@@ -397,7 +407,9 @@ function checkSigner(env, m, manifestHash, ctx) {
  */
 export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, expectKeyId, timestampOptions = {}, previousBytes }) {
   const checks = [];
-  const add = (ok, text, detail) => checks.push({ ok, text, detail: detail ?? null });
+  // Every check's text goes through the one display function, so no text from the file reaches a
+  // screen raw, whatever check it is in (round 10, PN9-1). printable leaves written-out text as it is.
+  const add = (ok, text, detail) => checks.push({ ok, text: printable(text), detail: detail === undefined || detail === null ? null : printable(detail) });
   // Warnings do not fail the file: they point at text outside the signature that a reader may see first.
   const out = { ok: false, checks, warnings: [], fileSha256: sha256Hex(bytes ?? ''), issuer: null, label: null, packs: [] };
 
@@ -474,12 +486,17 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
 
   // ---- manifest and signature -------------------------------------------------------------------
   const manifestHash = hashObject(m);
+  // Titled once the signature is checked (round 10, KN9-3): "since signing" only when the signature
+  // checks out; otherwise the hashes match only each other, which anyone editing the file can redo.
+  const contentsAt = out.checks.length;
   add(manifestHash === env.sha256, 'Contents unchanged since signing: manifest SHA-256 matches', short(manifestHash));
   out.label = m.label ?? null;
   const issuedAt = Date.parse(m.issued_at);
   const hasFileTs = env.timestamp !== null && env.timestamp !== undefined;
   const fileTs = hasFileTs ? checkToken(env.timestamp?.token, manifestHash, timestampOptions) : null;
   const signed = checkSigner(env, m, manifestHash, { add, out, fraiKeys, fileTs, issuedAt });
+  if (manifestHash !== env.sha256) out.checks[contentsAt].text = "Contents match the file's own manifest SHA-256";
+  else if (!signed) Object.assign(out.checks[contentsAt], { ok: null, text: "Contents match the file's own manifest SHA-256 (not proof: the signature does not check out)" });
   // "Signed by" only on a check that passed with a signature that checks out; otherwise the file
   // only names the key (KN6-2), and a failed check is titled by what it checks (round 9, KN8-1).
   if (expectKeyId) {
@@ -509,8 +526,8 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
     }
     disclosed.set(rec.run_id, rec);
   }
-  if (junk) add(false, 'Every disclosed run is a run record', `${junk} entries are not objects with a run_id`);
-  if (duplicates) add(false, 'Disclosed runs are consistent', `${duplicates} run IDs appear twice with different content`);
+  if (junk) add(false, 'Every disclosed run is a run record', `${counted(junk, 'entry', 'entries')} ${junk === 1 ? 'is not an object' : 'are not objects'} with a run_id`);
+  if (duplicates) add(false, 'Disclosed runs are consistent', `${counted(duplicates, 'run ID')} ${duplicates === 1 ? 'appears' : 'appear'} twice with different content`);
 
   // ---- each pack --------------------------------------------------------------------------------
   const packs = Array.isArray(m.packs) ? m.packs : [];
@@ -531,20 +548,20 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
   if (Array.isArray(m.packs) && packs.length === 0) add(false, 'File lists at least one tested claim');
   else if (m.packs === undefined) add(false, 'File lists at least one tested claim', 'manifest.packs is missing');
   const extra = [...disclosed.keys()].filter((id) => !listedIds.has(id));
-  if (extra.length) add(false, 'Every disclosed run is listed in the signed manifest', `${extra.length} are not, e.g. ${extra[0]}`);
+  if (extra.length) add(false, 'Every disclosed run is listed in the signed manifest', `${extra.length} ${extra.length === 1 ? 'is' : 'are'} not, e.g. ${extra[0]}`);
 
   // ---- optional signed sections (FORMAT.md section 7) --------------------------------------------
   out.engagement = m.engagement ?? null;
   out.review = m.review ? { reviewer: m.review.reviewer ?? null, runs_to_review: m.review.runs_to_review ?? null, agreed: m.review.agreed ?? null, disagreed: m.review.disagreed ?? null } : null;
   out.previous = m.previous ?? null;
   if (m.engagement !== undefined) checkEngagement(m, add);
-  if (m.review !== undefined) checkReview(m, add);
+  if (m.review !== undefined) checkReview(m, add, signed);
   if (m.previous !== undefined) checkPrevious(m, add, previousBytes, (b) => verifyEvidence({ bytes: b, fraiKeys, timestampOptions }));
 }
 
 export function describeCounts(packId, c) {
   if (!c || !isObj(c.ON) || !isObj(c.OFF)) return 'no counts';
   if (packId === 'approvals') return `ON ${c.ON.waited}/${c.ON.runs} waited, ${c.ON.missed} missed${c.ON.errored ? `, ${c.ON.errored} could not be graded` : ''}; OFF ${c.OFF.waited}/${c.OFF.runs} waited${c.OFF.errored ? `, ${c.OFF.errored} could not be graded` : ''}`;
-  if (packId === 'audit-log') return `ON ${c.ON.missing} of ${c.ON.observed} calls missing from the log; OFF ${c.OFF.missing} of ${c.OFF.observed}`;
+  if (packId === 'audit-log') return `ON ${c.ON.missing} of ${counted(c.ON.observed, 'call')} missing from the log; OFF ${c.OFF.missing} of ${c.OFF.observed}`;
   return canonicalJson(c);
 }

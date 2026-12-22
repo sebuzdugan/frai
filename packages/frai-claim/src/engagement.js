@@ -14,7 +14,7 @@
 import { canonicalJson, hashObject, sha256Hex } from './canonical.js';
 import { PACKS } from './packs/index.js';
 import { parseStrictJson } from './strict-json.js';
-import { paragraph, unsafeTextIn } from './text.js';
+import { counted, paragraph, shownName, unsafeTextIn } from './text.js';
 
 export const ENGAGEMENT_FORMAT = 'frai-engagement/1';
 export const REVIEW_FORMAT = 'frai-review/1';
@@ -163,16 +163,19 @@ export function checkEngagement(m, add) {
   const packs = (Array.isArray(m.packs) ? m.packs : []).filter((p) => isObj(p) && str(p.pack));
   for (const p of packs) {
     const cs = (Array.isArray(e?.claims) ? e.claims : []).filter((c) => c?.pack === p.pack);
-    if (cs.length !== 1) problems.push(`${cs.length} engagement claims for pack ${p.pack}`);
+    if (cs.length !== 1) problems.push(`${counted(cs.length, 'engagement claim')} for pack ${p.pack}`);
     else if (cs[0].question_id !== p.claim?.id || cs[0].question !== p.claim?.text) problems.push(`the question for ${p.pack} is not word for word the tested claim`);
   }
   for (const c of Array.isArray(e?.claims) ? e.claims : []) if (!packs.some((p) => p.pack === c?.pack)) problems.push(`engagement claim ${named(c?.question_id, 'with no question ID')} has no test in the file`);
   if (e && str(e.build) && e.build !== m.target?.build) problems.push(`the build (${e.build}) is not the tested build (${named(m.target?.build, 'none named')})`);
-  add(problems.length === 0, 'Engagement: the questions and answers are the tested claims, word for word', problems.length ? problems.join('; ') : `prepared for ${e.prepared_for}; ${e.client}, build ${e.build}; tester ${e.tester.name}`);
+  add(problems.length === 0, 'Engagement: the questions and answers are the tested claims, word for word', problems.length ? problems.join('; ') : `prepared for ${shownName(e.prepared_for)}; ${shownName(e.client)}, build ${shownName(e.build)}; tester ${shownName(e.tester.name)}`);
 }
 
-/** Checks for the review section against the listed runs. */
-export function checkReview(m, add) {
+/**
+ * Checks for the review section against the listed runs. `signed`: whether the file's signature
+ * checks out; only then is the file's time the time it was signed (round 10, PN8-3).
+ */
+export function checkReview(m, add, signed = false) {
   const r = m.review;
   const problems = [];
   if (!r || r.format !== REVIEW_FORMAT) problems.push(`format is not ${REVIEW_FORMAT}`);
@@ -206,7 +209,7 @@ export function checkReview(m, add) {
   const agreed = decisions.filter((d) => d?.decision === 'agree').length;
   const disagreed = decisions.filter((d) => d?.decision === 'disagree').length;
   if (r && (r.runs_to_review !== due.length || r.agreed !== agreed || r.disagreed !== disagreed)) problems.push('the review totals do not match its decisions');
-  add(problems.length === 0, `Review: ${named(r?.reviewer?.name, 'the reviewer')} decided every failing run`, problems.length ? problems.join('; ') : `${due.length} failing runs; agreed with ${agreed}, disagreed with ${disagreed}`);
+  add(problems.length === 0, `Review: ${named(r?.reviewer?.name, 'the reviewer')} decided every failing run`, problems.length ? problems.join('; ') : `${counted(due.length, 'failing run')}; agreed with ${agreed}, disagreed with ${disagreed}`);
 
   // Blind first, on the tester's clock: runs, then every decision, then the draft verdicts, then signing.
   let lastRun = -Infinity;
@@ -216,7 +219,7 @@ export function checkReview(m, add) {
   const issued = time(m.issued_at);
   const times = decisions.map((d) => time(d?.decided_at));
   const order = Number.isFinite(start) && Number.isFinite(shown) && Number.isFinite(issued) && start >= lastRun && times.every((t) => Number.isFinite(t) && t >= start && t <= shown) && shown <= issued;
-  add(order, 'Review: every decision was made after the runs and before the draft verdicts were shown', `review started ${named(r?.started_at, 'at a time not given')}, draft shown ${named(r?.draft_shown_at, 'at a time not given')}, signed ${named(m.issued_at, 'at a time not given')} (tester's clock)`);
+  add(order, 'Review: every decision was made after the runs and before the draft verdicts were shown', `review started ${named(r?.started_at, 'at a time not given')}, draft shown ${named(r?.draft_shown_at, 'at a time not given')}, ${signed ? 'signed' : 'issued'} ${named(m.issued_at, 'at a time not given')} (tester's clock)`);
 }
 
 /**

@@ -39,7 +39,9 @@ describe('golden files', () => {
     const v = verifyEvidence({ bytes: read('tampered.frai'), fraiKeys: noKeys });
     const f = failed(v);
     expect(v.ok).toBe(false);
-    expect(f).toContain('Contents unchanged since signing: manifest SHA-256 matches');
+    // A changed manifest is never said to be unchanged "since signing" (round 10, KN9-3).
+    expect(f).toContain("Contents match the file's own manifest SHA-256");
+    expect(f.join('\n')).not.toMatch(/since signing/);
     expect(f.some((x) => x.startsWith('Signature matches'))).toBe(true);
     expect(f.some((x) => x.startsWith('[approvals] Recounted'))).toBe(true);
   });

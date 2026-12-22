@@ -50,7 +50,8 @@ describe('KN8-2: seal refuses a control character in the issuer name as it refus
     ['Acme\u200bStudio', 'U+200B', 'Acme\\u200bStudio', 'AcmeStudio'],
     ['Fraisse \u202eConseil', 'U+202E', '\\u202eConseil', 'Fraisse Conseil'],
     ['Ana\u2066Labs', 'U+2066', 'Ana\\u2066Labs', 'AnaLabs'],
-    ['Acme\nStudio', 'U+000A', 'Acme\\nStudio', 'Acme Studio'],
+    // Since round 10 only what comes before a line break is kept, so a second line never reaches the name to use (PN9-5).
+    ['Acme\nStudio', 'U+000A', 'Acme\\nStudio', 'Acme'],
   ])('%j names %s, the word and the name to use', async (name, code, word, suggestion) => {
     const shown = name.replace('\u200b', '\\u200b').replace('\u202e', '\\u202e').replace('\u2066', '\\u2066').replace('\n', '\\n');
     await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), issuer: { name } })).rejects.toThrow(
@@ -61,7 +62,7 @@ describe('KN8-2: seal refuses a control character in the issuer name as it refus
     await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), label: LABELS.frai, issuer: { name: 'FRAI\u200b' } })).rejects.toThrow(
       'the issuer name "FRAI\\u200b" holds a control character (U+200B) in the word "FRAI\\u200b", which can hide or reorder what the name says; type it without the control character: FRAI',
     );
-    await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), label: LABELS.frai, issuer: { name: 'FRAI\nTEST KEY' } })).rejects.toThrow('; type it without the control character: FRAI TEST KEY');
+    await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), label: LABELS.frai, issuer: { name: 'FRAI\nTEST KEY' } })).rejects.toThrow('; type it without the control character: FRAI');
   });
   // The bidi marks reorder text too (round 9 review): refused like the other controls, on any label.
   it.each([

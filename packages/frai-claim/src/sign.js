@@ -67,7 +67,8 @@ export async function sealEvidence({ results, runs, privatePem, label = LABELS.s
     const m = claimAmountMismatch(r?.pack, r?.rule?.body?.params, r?.claim?.text);
     if (m) {
       const { reason, next } = amountSealRefusal(r.pack, m);
-      throw new Error(`nothing was signed: ${reason}; ${next}`);
+      // An error message may be shown anywhere: the command in it with plain spaces.
+      throw new Error(`nothing was signed: ${reason}; ${next.replace(/\u00a0/g, ' ')}`);
     }
   }
   const keyId = keyIdForPrivateKey(privatePem);

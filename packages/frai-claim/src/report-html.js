@@ -13,7 +13,7 @@
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS, shellArg } from './format.js';
 import { moneyText } from './packs/refund-tasks.js';
 import { SUPPLIED_KEY_SET_NOTE, TEST_KEY_SET_NOTE, describeMiss, missingActions, offSuffix, runNumbers, sentence } from './report.js';
-import { isTestKey, printable, utcTime } from './text.js';
+import { counted, isTestKey, printable, scriptLabel, utcTime } from './text.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
 
 // Escapes for HTML, and writes out control and bidi characters visibly so a crafted name cannot
@@ -274,7 +274,11 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   const fraiKeyWord = testKey ? 'FRAI TEST key' : supplied ? 'key' : 'FRAI key';
   const disclaimer = m.label === LABELS.frai && !supplied ? FRAI_TESTED_DISCLAIMER : DISCLAIMER;
   const suppliedWords = `a key set you supplied${text(keySet?.source) ? ` (${esc(keySet.source)})` : ''}, not FRAI's published key set`;
-  const issuerName = supplied ? `${text(m.issuer?.name) ? `"${m.issuer.name}"` : 'no name'}, per a key set you supplied` : m.issuer?.name;
+  // The name's script is named after it wherever it is shown, when it has Latin look-alikes
+  // (round 10, rule (p)): "Self-tested by Иван Петров (Cyrillic letters)".
+  const script = scriptLabel(m.issuer?.name);
+  const after = script ? ` (${script})` : '';
+  const issuerName = supplied ? `${text(m.issuer?.name) ? `"${m.issuer.name}"${after}` : 'no name'}, per a key set you supplied` : `${m.issuer?.name}${after}`;
   // The running header and footer: with a supplied key set, the warning comes first (round 5).
   const byWhom = supplied ? `Not shown to be signed by FRAI · labelled FRAI-tested by ${issuerName}` : `${labelWords} by ${issuerName}`;
 
@@ -313,7 +317,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
       </div>
       <p class="why">${esc(sentence(p.why).replace(/\.?$/, '.'))}</p>
       ${missHtml}
-      <p class="meta">${num(p.runs?.total)} runs (${num(p.runs?.per_arm)} with the control ON, then the same ${p.runs?.per_arm === 1 ? 'one' : num(p.runs?.per_arm)} with it OFF), ${disclosed} disclosed in the file.</p>
+      <p class="meta">${num(p.runs?.total)} ${p.runs?.total === 1 ? 'run' : 'runs'} (${num(p.runs?.per_arm)} with the control ON, then the same ${p.runs?.per_arm === 1 ? 'one' : num(p.runs?.per_arm)} with it OFF), ${disclosed} disclosed in the file.</p>
       <p class="meta">Rule fixed before the first run: ${esc(utc(p.rule?.fixed_at))}, SHA-256 ${hex(String(p.rule?.sha256 ?? ''))}${ts}</p>
     </section>`;
     })
@@ -334,7 +338,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     ? `A TEST key is never in FRAI's published key set: check it with ${cmd('--keys')} and the key set that lists it.`
     : `Check it against FRAI's published key set with ${cmd('--fetch-keys')}.`;
   const banner = self
-    ? `<div class="label self"><p class="label-big">Self-tested</p><p>Signed with the developer's own key <span class="mono">${esc(keyId)}</span>, not by FRAI. FRAI did not run or review this test. Check that key ID against the one ${esc(m.issuer?.name)} published.</p></div>`
+    ? `<div class="label self"><p class="label-big">Self-tested</p><p>Signed with the developer's own key <span class="mono">${esc(keyId)}</span>, not by FRAI. FRAI did not run or review this test. Check that key ID against the one ${esc(m.issuer?.name)}${esc(after)} published.</p></div>`
     : supplied
       ? `<div class="label supplied"><p class="label-big">Not shown to be signed by FRAI</p><p>The file is labelled FRAI-tested. Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span> from ${suppliedWords}, so this page does not show that FRAI signed the file. ${checkWith}</p></div>`
       : `<div class="label frai"><p class="label-big">FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span>. ${checkWith}</p></div>`;
@@ -503,7 +507,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   <h1>${esc(agentName)}</h1>
   <dl class="sub">
     ${build ? `<dt>Build</dt><dd class="mono">${esc(build)}</dd>` : ''}
-    <dt>Runs</dt><dd>${total} runs, ${esc(runSpan(firstRunAt, lastRunAt))}</dd>
+    <dt>Runs</dt><dd>${esc(counted(total, 'run'))}, ${esc(runSpan(firstRunAt, lastRunAt))}</dd>
     <dt>Signed</dt><dd>${esc(utc(m.issued_at))}</dd>
   </dl>
   ${banner}
