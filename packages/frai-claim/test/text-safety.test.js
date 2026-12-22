@@ -97,10 +97,23 @@ describe('the kit never writes control characters into a signed file', () => {
 describe('names that read as FRAI', () => {
   const SPOOFS = ['FRAI', 'FRAl', 'FRАI', 'F.R.A.I.', 'Fraì', 'FRAI\u200b', 'Frai Labs', 'Tested by FRAI', 'frai.cc Labs', 'F R A I', 'ＦＲＡＩ', 'FRΑΙ',
     // split across words, other scripts, symbols and prefixes (review)
-    'FRA I', 'FR AI', 'F RAI', 'FRΛI', '\ua4dd\ua4e3\ua4ee\ua4f2', '\u15b4\u1587\u15e9I', 'FRA\u01c0', '\u{1d405}\u{1d411}\u{1d400}\u{1d408}', 'FRAI-tested', 'FRAIcheck', 'FR4I'];
+    'FRA I', 'FR AI', 'F RAI', 'FRΛI', '\ua4dd\ua4e3\ua4ee\ua4f2', '\u15b4\u1587\u15e9I', 'FRA\u01c0', '\u{1d405}\u{1d411}\u{1d400}\u{1d408}', 'FRAI-tested', 'FRAIcheck', 'FR4I',
+    // camel case and words that start with "frai" (validator round 2, KX-3)
+    'TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck', 'FRAlcheck', 'MyFraiLabs', 'FRAILabs', 'Fraizer', 'Frailey & Co', 'Fraisier'];
   it.each(SPOOFS)('%j reads as FRAI', (n) => expect(looksLikeFrai(n)).toBe(true));
   // Ordinary names that only contain the letters are not refused.
-  it.each(['Ana Developer', 'Fralin Labs', 'Gulf Rail', 'Frank Raimond', 'Acme AI', 'Afraid Labs', 'Fraizer', 'Frailey & Co', 'Crème Fraîche Ltd', 'Fraisier', 'Francesca Rai', 'Ana Frail'])('%j does not', (n) => expect(looksLikeFrai(n)).toBe(false));
+  // The real words frail, frailty, frailties, frailer, frailest, fraise, fraises and fraiche pass.
+  it.each(['Ana Developer', 'Fralin Labs', 'Gulf Rail', 'Frank Raimond', 'Acme AI', 'Afraid Labs', 'AFRAID LABS', 'Crème Fraîche', 'Crème Fraîche Ltd', 'Frail Systems', 'FRAIL Systems', 'FrailSystems', 'Frailty Labs', 'Frailties', 'Frailer Co', 'Frailest', 'Fraise', 'Fraises Inc', 'Francesca Rai', 'Ana Frail', 'Fraser', 'Fairway Ltd', 'AFRA Inc', 'McLaren'])('%j does not', (n) => expect(looksLikeFrai(n)).toBe(false));
+  it.each(['TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck'])('verify rejects a self-tested file whose issuer is %j, and seal refuses the name', async (n) => {
+    const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });
+    expect(v.ok).toBe(false);
+    expect(v.checks.find((c) => c.text.startsWith('Self-tested:')).detail).toMatch(/says FRAI/);
+    await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), issuer: { name: n } })).rejects.toThrow(/reads as FRAI/);
+  });
+  it.each(['Afraid Labs', 'Crème Fraîche', 'Frail Systems'])('verify accepts a self-tested file whose issuer is %j', (n) => {
+    const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });
+    expect(v.checks.find((c) => c.text.startsWith('Self-tested:')).ok).toBe(true);
+  });
   it.each(['FRAl', 'FRАI (Cyrillic A)', 'F.R.A.I.', 'Fraì'])('verify rejects a self-tested file whose issuer is %j', (n) => {
     const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });
     expect(v.ok).toBe(false);

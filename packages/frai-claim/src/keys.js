@@ -142,31 +142,46 @@ export function loadPrivateKeyFile(file) {
   return { privatePem, keyId: keyIdForPrivateKey(privatePem), path: file, created: false };
 }
 
+/** The format of the cached key set file: the key set and the URL it was fetched from. */
+export const KEY_SET_CACHE_FORMAT = 'frai-key-set-cache/1';
+
 /**
- * The FRAI key set to check against, offline: an explicit file, else the cached copy from
- * frai.cc, else the bundled one.
+ * The FRAI key set to check against, offline: an explicit file, else the cached copy fetched from
+ * frai.cc, else the bundled one. `official` is true only for the bundled set and a cached copy of
+ * KEY_SET_URL. A cache file that does not say it came from KEY_SET_URL (an older cache, or one
+ * written by hand) is ignored.
  */
 export function loadFraiKeySet(explicitFile) {
-  if (explicitFile) return { doc: JSON.parse(fs.readFileSync(explicitFile, 'utf8')), source: explicitFile };
+  if (explicitFile) return { doc: JSON.parse(fs.readFileSync(explicitFile, 'utf8')), source: explicitFile, official: false };
   const cached = cachedKeySetPath();
   if (fs.existsSync(cached)) {
     try {
-      return { doc: JSON.parse(fs.readFileSync(cached, 'utf8')), source: `cached copy of ${KEY_SET_URL} (${cached})` };
+      const c = JSON.parse(fs.readFileSync(cached, 'utf8'));
+      if (c?.format === KEY_SET_CACHE_FORMAT && c.source_url === KEY_SET_URL && c.key_set) {
+        return { doc: c.key_set, source: `cached copy of ${c.source_url} (${cached})`, official: true };
+      }
     } catch {
       // fall through to the bundled set
     }
   }
-  return { doc: BUNDLED_FRAI_KEYS, source: 'key set bundled with frai-claim' };
+  return { doc: BUNDLED_FRAI_KEYS, source: 'key set bundled with frai-claim', official: true };
 }
 
-/** Fetches FRAI's key set from frai.cc and caches it (online). */
+/**
+ * Fetches a key set (online). Only FRAI's own KEY_SET_URL is cached, and only when the answer came
+ * from that URL; any other URL is used for this one check and never written to the cache, so one
+ * command with someone else's URL cannot make later checks trust their key.
+ */
 export async function fetchFraiKeySet(url = KEY_SET_URL) {
   const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`${url} answered ${res.status}`);
   const doc = await res.json();
   const problems = keySetProblems(doc);
   if (problems.length) throw new Error(`${url}: ${problems.join('; ')}`);
+  const from = res.url || url;
+  if (url !== KEY_SET_URL || from !== KEY_SET_URL) return { doc, source: from, official: false };
   fs.mkdirSync(configDir(), { recursive: true });
-  fs.writeFileSync(cachedKeySetPath(), JSON.stringify(doc, null, 2) + '\n');
-  return { doc, source: url };
+  const entry = { format: KEY_SET_CACHE_FORMAT, source_url: from, fetched_at: new Date().toISOString(), key_set: doc };
+  fs.writeFileSync(cachedKeySetPath(), JSON.stringify(entry, null, 2) + '\n');
+  return { doc, source: from, official: true };
 }

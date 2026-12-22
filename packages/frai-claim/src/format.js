@@ -12,6 +12,8 @@
  *     directly: each one must hash to the salted hash listed in the signed manifest)
  */
 
+import { isTestKey } from './text.js';
+
 export const EVIDENCE_FORMAT = 'frai-evidence/1';
 export const EVIDENCE_SCHEMA = 'https://frai.cc/schemas/frai-evidence/v1';
 export const LABELS = { self: 'self-tested', frai: 'frai-tested' };
@@ -118,13 +120,15 @@ export function readmeMatches(env, lines) {
 export function readmeLines(env, { fileName = 'frai-evidence.frai' } = {}) {
   const m = env.manifest ?? {};
   const self = m.label === LABELS.self;
-  const verdicts = (m.packs ?? []).map((p) => `${p.pack} ${p.verdict}`).join(', ');
+  // A malformed file (packs not a list, entries not objects) still gets a note, never a crash.
+  const packs = Array.isArray(m.packs) ? m.packs.filter((p) => p && typeof p === 'object') : [];
+  const verdicts = packs.map((p) => `${p.pack} ${p.verdict}`).join(', ');
   return [
     `FRAI signed file (${EVIDENCE_FORMAT}): tests of an AI agent's claims, each with the control ON and then OFF.`,
     ...(verdicts ? [`Verdicts: ${verdicts}. Only "manifest" is signed; read the claims and counts there.`] : []),
     self
       ? `Self-tested: signed with the developer's own key ${m.key_id}, not by FRAI. FRAI did not run or review it.`
-      : `Signed with FRAI key ${m.key_id}; check it against FRAI's published key set.`,
+      : `Signed with ${isTestKey(null, null, m.issuer?.name) ? 'FRAI TEST key' : 'FRAI key'} ${m.key_id}; check it against FRAI's published key set.`,
     `Re-check it offline (Node 18 or later): npx frai verify ${fileName === '\u0000' ? fileName : shellArg(fileName)}${self ? ` --expect-key ${m.key_id}` : ' --fetch-keys'}`,
     README_UNSIGNED,
     `Format: ${FORMAT_DOC}`,

@@ -76,32 +76,55 @@ const CONFUSABLE = {
 function readAs(name) {
   let t = String(name ?? '').replace(/\p{Cf}/gu, '').replace(UNSAFE, ' ').normalize('NFKD').replace(/\p{M}/gu, '');
   t = [...t].map((ch) => CONFUSABLE[ch] ?? ch).join('');
-  return t.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => {
-    // "FRAl": a lowercase l among capitals reads as I.
-    const word = (w.match(/\p{Lu}/gu) ?? []).length >= 2 ? w.replace(/l/g, 'I') : w;
-    return { word, low: word.toLowerCase() };
-  });
+  // "FRAl": in a word with two or more capitals, a lowercase l right after a capital reads as I.
+  return t.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => ((w.match(/\p{Lu}/gu) ?? []).length >= 2 ? w.replace(/(?<=\p{Lu})l/gu, 'I') : w));
 }
 
 /**
- * True when a name reads as FRAI: "FRAI", "Tested by FRAI", "frai.cc", "F.R.A.I.", "F R A I",
- * "FRA I", "FRAl", Cyrillic "FRАI", "Fraì", "FRAI-tested", "FRAIcheck". Words that only contain
- * the letters ("Afraid", "Fraîche", "Fraizer") do not. A self-tested file must not carry such a
- * name, since anyone can make a key.
+ * A word split where its letter case changes, both ways a reader may take a run of capitals:
+ * "TestedByFRAI" is Tested By FRAI; "FRAIcheck" is FRA Icheck (as in "HTMLParser") or FRAI check.
+ */
+function caseSplits(word) {
+  const lowUp = word.replace(/(\p{Ll})(?=\p{Lu})/gu, '$1 ');
+  return [lowUp.replace(/(\p{Lu})(?=\p{Lu}\p{Ll})/gu, '$1 '), lowUp.replace(/(\p{Lu}{2,})(?=\p{Ll})/gu, '$1 ')].map((x) => x.split(' ').filter(Boolean));
+}
+
+/** Real words that start with "frai" and are not FRAI. */
+const NOT_FRAI = new Set(['frail', 'frailty', 'frailties', 'frailer', 'frailest', 'fraise', 'fraises', 'fraiche']);
+
+/**
+ * True when a name reads as FRAI: "FRAI", "Tested by FRAI", "TestedByFRAI", "FraiCheck",
+ * "frai.cc", "F.R.A.I.", "F R A I", "FRA I", "FRAl", Cyrillic "FRАI", "Fraì", "FRAI-tested". The
+ * rule (FORMAT.md section 6): after folding, the name is split into words at every character
+ * that is not a letter or digit and again where the letter case changes; it reads as FRAI when a
+ * word is "frai" or starts with "frai" (any case), except the real words frail, frailty, frailties,
+ * frailer, frailest, fraise, fraises and fraiche, or when words next to each other spell "frai".
+ * "Afraid Labs", "Crème Fraîche" and "Frail Systems" pass. A self-tested file must not carry such
+ * a name, since anyone can make a key.
  */
 export function looksLikeFrai(name) {
   const words = readAs(name);
-  for (let i = 0; i < words.length; i++) {
-    // A word that is FRAI, or starts with FRAI in capitals ("FRAIcheck").
-    if (words[i].low === 'frai' || /^FRAI/.test(words[i].word)) return true;
-    // Letters split across words ("F.R.A.I.", "FRA I", "FR AI") read as one word.
-    let run = '';
-    for (let j = i; j < words.length && run.length < 4; j++) {
-      run += words[j].low;
-      if (j > i && run === 'frai') return true;
+  for (const split of [0, 1]) {
+    const tokens = words.flatMap((w) => caseSplits(w)[split]).map((w) => w.toLowerCase());
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i].startsWith('frai') && !NOT_FRAI.has(tokens[i])) return true;
+      // Letters split across words ("F.R.A.I.", "FRA I", "FR AI") read as one word.
+      let run = '';
+      for (let j = i; j < tokens.length && run.length < 4; j++) {
+        run += tokens[j];
+        if (j > i && run === 'frai') return true;
+      }
     }
   }
   return false;
+}
+
+/**
+ * A test key: its key set entry says so (`"test": true`), or the key set's or the file's issuer
+ * name has the word TEST in it ("FRAI TEST KEY SET (fixtures only)", "FRAI (TEST KEY, fixtures only)").
+ */
+export function isTestKey(entry, keySet, issuerName) {
+  return entry?.test === true || /\btest\b/i.test(String(keySet?.issuer ?? '')) || /\btest\b/i.test(String(issuerName ?? ''));
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

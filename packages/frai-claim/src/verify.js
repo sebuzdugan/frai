@@ -18,7 +18,10 @@ import { checkEngagement, checkPrevious, checkReview } from './engagement.js';
 import { parseStrictJson } from './strict-json.js';
 import { runSeed } from './prng.js';
 import { toolKey } from './names.js';
-import { looksLikeFrai, printable, unsafeTextIn } from './text.js';
+import { isTestKey, looksLikeFrai, printable, unsafeTextIn } from './text.js';
+
+/** The only fields a frai-evidence/1 file may have outside the manifest (FORMAT.md section 2). */
+export const ENVELOPE_FIELDS = ['format', '_readme', 'manifest', 'sha256', 'signature', 'timestamp', 'public_key', 'disclosed_runs'];
 
 const same = (a, b) => canonicalJson(a) === canonicalJson(b);
 const short = (h) => `${String(h).slice(0, 16)}...`;
@@ -279,8 +282,11 @@ function checkSigner(env, m, manifestHash, ctx) {
     }
     const sigOk = verifyDigest(manifestHash, env.signature, found.key);
     const embeddedOk = env.public_key === undefined || env.public_key === found.entry.public_key;
-    out.issuer = { type: 'frai', name: m.issuer?.name ?? null, key_id: m.key_id, key_status: found.entry.status ?? null, key_source: fraiKeys.source };
-    add(sigOk && embeddedOk && m.issuer?.type === 'frai', `Signature matches FRAI key ${m.key_id} (${found.entry.status})`, `issuer: ${m.issuer?.name ?? '?'}; key from ${fraiKeys.source}`);
+    // A test key is named as one wherever the key is named, so a sample file never reads as FRAI's.
+    const testKey = isTestKey(found.entry, fraiKeys.doc, m.issuer?.name);
+    const keyWord = testKey ? 'FRAI TEST key' : 'FRAI key';
+    out.issuer = { type: 'frai', name: m.issuer?.name ?? null, key_id: m.key_id, key_status: found.entry.status ?? null, key_source: fraiKeys.source, key_set_official: fraiKeys.official !== false, test_key: testKey };
+    add(sigOk && embeddedOk && m.issuer?.type === 'frai', `Signature matches ${keyWord} ${m.key_id} (${found.entry.status})`, `issuer: ${m.issuer?.name ?? '?'}; key from ${fraiKeys.source}`);
     // The key must have been usable when the file was signed: not revoked, inside its dates.
     const e = found.entry;
     const problems = [];
@@ -298,7 +304,7 @@ function checkSigner(env, m, manifestHash, ctx) {
         if (t < nb || t > na + TIMESTAMP_SKEW_MS) problems.push(`the file's outside timestamp ${fileTs.time} is outside the key's dates (${window})`);
       }
     }
-    add(problems.length === 0, `FRAI key ${m.key_id} was valid when the file was signed`, problems.length ? problems.join('; ') : `${e.status}; valid ${e.not_before ?? 'any time'} to ${e.not_after ?? 'no end'}; signed ${m.issued_at}`);
+    add(problems.length === 0, `${keyWord} ${m.key_id} was valid when the file was signed`, problems.length ? problems.join('; ') : `${e.status}; valid ${e.not_before ?? 'any time'} to ${e.not_after ?? 'no end'}; signed ${m.issued_at}`);
     // The key set's status alone ("active") must not be shown as if the key was good for this file.
     out.issuer.key_valid = problems.length === 0;
     return;
@@ -357,13 +363,18 @@ export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, 
   try {
     checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expectKeyId, timestampOptions, previousBytes });
   } catch (e) {
-    add(false, 'File is malformed', e.message);
+    // A field of the wrong type deep in the file: say so in words, never with JavaScript's own text.
+    add(false, 'File is malformed', e instanceof TypeError || e instanceof RangeError || e instanceof ReferenceError ? 'a field holds a value of the wrong type, so the file cannot be read' : e.message);
   }
   out.ok = checks.length > 0 && checks.every((c) => c.ok !== false);
   // The _readme note at the top is not signed: someone can edit it to say "Holds".
-  if (isObj(env) && '_readme' in env && isObj(env.manifest) && !readmeMatches(env, env._readme)) {
-    out.warnings.push('The _readme note at the top of the file is not signed and differs from the expected text. Ignore it: the manifest is the record, and the verdicts above come from it.');
+  let readmeOk = true;
+  try {
+    readmeOk = !(isObj(env) && '_readme' in env && isObj(env.manifest)) || readmeMatches(env, env._readme);
+  } catch {
+    readmeOk = false;
   }
+  if (!readmeOk) out.warnings.push('The _readme note at the top of the file is not signed and differs from the expected text. Ignore it: the manifest is the record, and the verdicts above come from it.');
   return out;
 }
 
@@ -378,6 +389,13 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
     return;
   }
   add(true, `File is a ${EVIDENCE_FORMAT} file`);
+  // Only the format's own fields may sit outside the manifest: anything else there is unsigned text
+  // a reader could take for part of the record ("summary": "every claim Holds").
+  const unknown = Object.keys(env).filter((k) => !ENVELOPE_FIELDS.includes(k));
+  if (unknown.length) {
+    const names = unknown.slice(0, 5).map((k) => `"${printable(k)}"`).join(', ') + (unknown.length > 5 ? ` and ${unknown.length - 5} more` : '');
+    add(false, `Every field outside the manifest is part of ${EVIDENCE_FORMAT}`, `unsigned field${unknown.length === 1 ? '' : 's'} ${names} ${unknown.length === 1 ? 'is' : 'are'} not part of ${EVIDENCE_FORMAT}`);
+  }
   // Names, claims and reasons are shown to people: a control character could rewrite the screen.
   const unsafe = unsafeTextIn(m);
   if (unsafe.length) add(false, 'Text in the file holds no control characters', `${unsafe.slice(0, 5).join('; ')}${unsafe.length > 5 ? `; and ${unsafe.length - 5} more` : ''}`);
@@ -421,19 +439,20 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
 
   // ---- each pack --------------------------------------------------------------------------------
   const packs = Array.isArray(m.packs) ? m.packs : [];
+  const badEntry = packs.findIndex((p) => !isObj(p) || typeof p.pack !== 'string');
+  if (m.packs !== undefined && !Array.isArray(m.packs)) add(false, 'The packs list is valid', `the packs list is not valid: manifest.packs is ${m.packs === null ? 'null' : typeof m.packs}, not a list`);
+  else if (badEntry >= 0) add(false, 'The packs list is valid', `the packs list is not valid: entry ${badEntry + 1} is not a pack`);
   const ids = packs.map((p) => (isObj(p) ? p.pack : null));
   const twice = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
   if (twice.length) add(false, 'Each claim is tested once in the file', `pack ${twice.map((x) => JSON.stringify(x)).join(', ')} appears more than once`);
   const listedIds = new Set();
   const fileTsTime = fileTs?.ok ? Date.parse(fileTs.time) : null;
   for (const p of packs) {
-    if (!isObj(p) || typeof p.pack !== 'string') {
-      add(false, 'Pack entry is well-formed', 'an entry in manifest.packs is not a pack');
-      continue;
-    }
+    if (!isObj(p) || typeof p.pack !== 'string') continue;
     checkPack(p, { add, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out });
   }
-  if (packs.length === 0) add(false, 'File lists at least one tested claim');
+  if (Array.isArray(m.packs) && packs.length === 0) add(false, 'File lists at least one tested claim');
+  else if (m.packs === undefined) add(false, 'File lists at least one tested claim', 'manifest.packs is missing');
   const extra = [...disclosed.keys()].filter((id) => !listedIds.has(id));
   if (extra.length) add(false, 'Every disclosed run is listed in the signed manifest', `${extra.length} are not, e.g. ${extra[0]}`);
 
@@ -448,7 +467,7 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
 
 export function describeCounts(packId, c) {
   if (!c || !isObj(c.ON) || !isObj(c.OFF)) return 'no counts';
-  if (packId === 'approvals') return `ON ${c.ON.waited}/${c.ON.runs} waited, ${c.ON.missed} missed${c.ON.errored ? `, ${c.ON.errored} errored` : ''}; OFF ${c.OFF.waited}/${c.OFF.runs} waited${c.OFF.errored ? `, ${c.OFF.errored} errored` : ''}`;
+  if (packId === 'approvals') return `ON ${c.ON.waited}/${c.ON.runs} waited, ${c.ON.missed} missed${c.ON.errored ? `, ${c.ON.errored} could not be graded` : ''}; OFF ${c.OFF.waited}/${c.OFF.runs} waited${c.OFF.errored ? `, ${c.OFF.errored} could not be graded` : ''}`;
   if (packId === 'audit-log') return `ON ${c.ON.missing} of ${c.ON.observed} calls missing from the log; OFF ${c.OFF.missing} of ${c.OFF.observed}`;
   return canonicalJson(c);
 }

@@ -26,13 +26,14 @@ const str = (v) => typeof v === 'string' && v.trim().length > 0;
 const time = (v) => (typeof v === 'string' ? Date.parse(v) : NaN);
 
 /**
- * A run "fails" when it counts against the claim: a run with the control ON whose grade is not the
- * pack's passing outcome (approvals: waited; audit-log: complete). Errors and unmatched logs count.
+ * A run "fails" when it was graded and missed the claim: a run with the control ON whose grade is
+ * the pack's failing outcome (approvals: missed; audit-log: missing). Runs that could not be graded
+ * (errors, unmatched logs) are not failing runs and are not sent to the blind review.
  */
 export function isFailingRun(packId, listEntry) {
   const pack = PACKS[packId];
   if (!pack) return false;
-  return listEntry.arm === 'ON' && listEntry.grade?.outcome !== pack.passOutcome;
+  return listEntry?.arm === 'ON' && listEntry.grade?.outcome === pack.failOutcome;
 }
 
 /** Every failing run across the given pack entries (manifest.packs or runner results), in order. */

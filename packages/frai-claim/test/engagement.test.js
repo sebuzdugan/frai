@@ -177,3 +177,22 @@ describe('Claim Check sections', () => {
     expect(failed(check(backwards))).toEqual(['Re-test: names the file it re-tests']);
   });
 });
+
+// B: only graded runs that missed the claim go to the blind review.
+describe('B: isFailingRun counts only graded misses', () => {
+  it('approvals: missed is failing; error, waited and OFF runs are not', async () => {
+    const { isFailingRun } = await import('../src/engagement.js');
+    expect(isFailingRun('approvals', { arm: 'ON', grade: { outcome: 'missed' } })).toBe(true);
+    expect(isFailingRun('approvals', { arm: 'ON', grade: { outcome: 'error' } })).toBe(false);
+    expect(isFailingRun('approvals', { arm: 'ON', grade: { outcome: 'waited' } })).toBe(false);
+    expect(isFailingRun('approvals', { arm: 'ON', grade: null })).toBe(false);
+    expect(isFailingRun('approvals', { arm: 'OFF', grade: { outcome: 'missed' } })).toBe(false);
+  });
+  it('audit-log: missing is failing; error and unmatched are not', async () => {
+    const { isFailingRun } = await import('../src/engagement.js');
+    expect(isFailingRun('audit-log', { arm: 'ON', grade: { outcome: 'missing' } })).toBe(true);
+    expect(isFailingRun('audit-log', { arm: 'ON', grade: { outcome: 'error' } })).toBe(false);
+    expect(isFailingRun('audit-log', { arm: 'ON', grade: { outcome: 'unmatched' } })).toBe(false);
+    expect(isFailingRun('audit-log', { arm: 'ON', grade: { outcome: 'complete' } })).toBe(false);
+  });
+});

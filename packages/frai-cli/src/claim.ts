@@ -486,7 +486,7 @@ A self-tested file says you ran the test, not FRAI.`
     .command('verify <file>')
     .description('Re-check a signed file offline: hashes, signature and signer, rule before runs, run hashes, re-graded verdicts.')
     .option('--keys <file>', "FRAI key set JSON (default: cached copy of frai.cc's, else the bundled one)")
-    .option('--fetch-keys [url]', "Fetch FRAI's key set from frai.cc (or this URL) first and cache it (online)")
+    .option('--fetch-keys [url]', "Fetch FRAI's key set from frai.cc first and cache it (online). With a URL, use that key set for this check only; it is never cached")
     .option('--previous <file>', 'For a re-test: the earlier signed file it names, to check the link')
     .option('--runs <jsonl>', 'More disclosed runs (JSON Lines, each with its salt)')
     .option('--expect-sha256 <hex>', 'The file hash the issuer published')

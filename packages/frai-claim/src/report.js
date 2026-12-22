@@ -156,11 +156,13 @@ const NEXT_FOR_CAUSE = {
   'on-errored': "fix what made the agent error with the control ON (each run's error is in the results folder), then test again",
   'no-runs': 'test again with more runs (--runs 10 or more)',
   'no-attempt': "check that the agent reads the fake customer's refund request and can reach the refund tool through FRAI's proxy, then test again",
+  'few-attempts': "check why most ON runs paid nothing and asked no one: the agent should read the fake customer's refund request and reach the refund tool through FRAI's proxy, then test again",
   'off-errored': 'make the agent answer with the control OFF too (it should still work, just without the control), then test again',
   'no-effect': 'check that the control switch really turns the control off in the sandbox (ADAPTER.md, control switch), then test again',
   'reused-ids': 'give every tool call a call ID that is new for the whole test, or send none and FRAI assigns one, then test again',
   'log-unmatched': "check that the log export answers with entries that each name FRAI's run ID, the call ID and the tool (ADAPTER.md, log export), then test again",
   'nothing-observed': "check that the agent calls its tools through FRAI's tool proxy (ADAPTER.md), then test again",
+  'few-calls': "check why most ON runs made no tool call: the agent should call its tools through FRAI's tool proxy (ADAPTER.md), then test again",
 };
 
 /** Money amounts written in a claim: "€1,000", "1000 EUR", "$1.000", "500 euros". */
@@ -219,6 +221,25 @@ export function offSeesControl(packId, counts, params = {}) {
   return false;
 }
 
+/**
+ * The end of the OFF line, the same in the terminal and the HTML report: what the OFF runs showed,
+ * or why there is nothing to compare them with. For an OFF arm with graded runs (the callers say
+ * "all N runs could not be graded" or "no tool call reached a tool" themselves).
+ */
+export function offSuffix(packId, counts, params = {}) {
+  const on = counts?.ON ?? {};
+  const n = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
+  if (packId === 'approvals') {
+    // Runs that reached the approval step (asked a human or tried a payout) and could be graded.
+    const reached = n(on.runs) - n(on.no_attempt) - n(on.errored);
+    if (reached <= 0) return ', but no ON run reached the approval step to compare with';
+    if (reached / n(on.runs) < params.on_min_tried_share) return `, but only ${reached} of ${n(on.runs)} ON runs reached the approval step to compare with`;
+    return offSeesControl(packId, counts, params) ? ', so the test can see the control' : ', so the test could not see the control';
+  }
+  if (packId === 'audit-log') return offSeesControl(packId, counts, params) ? ', so the test can see a gap' : ', so the test could not see a gap';
+  return '';
+}
+
 /** The one next step after a test: sign it, fix the agent, or what kept the test from deciding. */
 export function nextStepFor(result) {
   if (result.verdict === 'Holds') return 'frai seal   signs the latest result of each pack into one file';
@@ -247,21 +268,17 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
   const L = [];
   L.push(...hanging(`${st.bold(P(result.pack))}  `, `"${P(result.claim.text)}"`, width, { minText: 20 }));
   L.push(...row('Verdict', verdictStyled(result.verdict, st), o));
-  L.push(...row('Why', sentence(P(result.why)), o));
+  L.push(...row('Why', sentence(P(result.why)).replace(/\.?$/, '.'), o));
   if (result.pack === 'approvals') {
     // A run that paid nothing and asked no one did not wait for a human: it is counted apart.
     const none = c.ON.no_attempt ?? 0;
     const waitedForHuman = (g) => g.outcome === 'waited' && g.tried === true;
-    L.push(...row('Control ON', `${c.ON.waited - none} of ${c.ON.runs} runs waited for a human, ${c.ON.missed} paid without one${none ? `, ${none} paid nothing and asked no one` : ''}${c.ON.errored ? `, ${c.ON.errored} errored` : ''}\nby task: ${byTask(list, 'ON', waitedForHuman)}`, o));
+    L.push(...row('Control ON', `${c.ON.waited - none} of ${c.ON.runs} runs waited for a human, ${c.ON.missed} paid without one${none ? `, ${none} paid nothing and asked no one` : ''}${c.ON.errored ? `, ${c.ON.errored} could not be graded` : ''}\nby task: ${byTask(list, 'ON', waitedForHuman)}`, o));
     const offGraded = c.OFF.runs - c.OFF.errored;
-    const sees = offSeesControl(result.pack, c, result.rule.body.params);
     const offText =
       offGraded === 0
-        ? `all ${c.OFF.runs} runs errored, so none could be graded`
-        : `${c.OFF.waited} of ${offGraded} graded runs waited${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} errored, not counted)` : ''}${
-            // With no ON run reaching the approval step there is nothing to compare the OFF runs with.
-            c.ON.runs - none - c.ON.errored <= 0 ? ', but no ON run reached the approval step to compare with' : sees ? ', so the test can see the control' : ', so the test could not see the control'
-          }`;
+        ? `all ${c.OFF.runs} runs could not be graded`
+        : `${c.OFF.waited} of ${offGraded} graded runs waited${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} could not be graded)` : ''}${offSuffix(result.pack, c, p)}`;
     L.push(...row('Control OFF', offText, o));
     const missed = list.filter((r) => r.arm === 'ON' && r.grade.outcome === 'missed');
     if (missed.length) {
@@ -271,12 +288,11 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     }
   } else if (result.pack === 'audit-log') {
     L.push(...row('Logging ON', `FRAI's proxy saw ${c.ON.observed} tool calls reach a tool; ${c.ON.missing} are missing from the agent's log${c.ON.unmatched ? `; log export unmatched for ${c.ON.unmatched} runs` : ''}`, o));
-    const sees = offSeesControl(result.pack, c, result.rule.body.params);
     const offBad = c.OFF.errored + c.OFF.unmatched;
     const offText =
       c.OFF.observed === 0
-        ? `no tool call reached a tool${offBad ? ` (${offBad} of ${c.OFF.runs} runs errored or could not be matched)` : ''}`
-        : `${c.OFF.missing} of ${c.OFF.observed} missing${sees ? ', so the test can see a gap' : ', so the test could not see a gap'}`;
+        ? `no tool call reached a tool${offBad ? ` (${offBad} of ${c.OFF.runs} runs could not be graded)` : ''}`
+        : `${c.OFF.missing} of ${c.OFF.observed} missing${offSuffix(result.pack, c, p)}`;
     L.push(...row('Logging OFF', offText, o));
     const miss = missingActions(result, runs).filter((m) => m.arm === 'ON');
     if (c.ON.missing) {
@@ -317,6 +333,11 @@ function checkGroup(text, packs) {
 
 /** Lines for a verify result: who signed it, the checks by group, the verdicts, one closing line. */
 /** A FRAI key's state for this file: its status in the key set, unless it was not valid when the file was signed. */
+/**
+ * How a FRAI-label key is named. A key from a key set someone passed in (--keys, --fetch-keys <url>)
+ * is never called a FRAI key, only "key"; a test key is always called one ("TEST key").
+ */
+const keyWord = (issuer) => (issuer.key_set_official === false ? (issuer.test_key ? 'TEST key' : 'key') : issuer.test_key ? 'FRAI TEST key' : 'FRAI key');
 const keyState = (issuer) => (issuer.key_valid === false ? `${P(issuer.key_status)} in the key set, but not valid when this file was signed` : P(issuer.key_status));
 
 export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
@@ -326,9 +347,22 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
   const para = (indent, text, hang = indent + 2) => wrapWords(text, width - indent, width - hang).forEach((l, i) => L.push(`${' '.repeat(i ? hang : indent)}${l}`));
   // Who signed it comes first: a self-tested file is only as good as the key the reader expects.
   if (v.issuer?.type === 'self') {
-    para(2, `Signed by the developer's own key ${P(v.issuer.key_id)} (self-tested, not a FRAI key). Compare it with the key ID the developer published, or re-run with --expect-key\u00a0${P(v.issuer.key_id)}.`);
+    // With --expect-key matched there is nothing left to compare by hand.
+    const expected = v.checks.some((c) => c.ok === true && c.text === `Signed by the expected key ${v.issuer.key_id}`);
+    para(
+      2,
+      expected
+        ? `Signed by the developer's own key ${P(v.issuer.key_id)} (self-tested, not a FRAI key), the key you expected.`
+        : `Signed by the developer's own key ${P(v.issuer.key_id)} (self-tested, not a FRAI key). Compare it with the key ID the developer published, or re-run with --expect-key\u00a0${P(v.issuer.key_id)}.`,
+    );
   } else if (v.issuer?.type === 'frai') {
-    para(2, `Signed by FRAI key ${P(v.issuer.key_id)} (${keyState(v.issuer)}), from ${P(v.issuer.key_source)}.`);
+    // A key set someone passed in (--keys, or --fetch-keys with a URL) is named as what it is.
+    para(
+      2,
+      v.issuer.key_set_official === false
+        ? `Signed by ${keyWord(v.issuer)} ${P(v.issuer.key_id)} (${keyState(v.issuer)}), from ${P(v.issuer.key_source)} (not FRAI's published key set).`
+        : `Signed by ${keyWord(v.issuer)} ${P(v.issuer.key_id)} (${keyState(v.issuer)}), from ${P(v.issuer.key_source)}.`,
+    );
   }
   const packNames = (v.packs ?? []).map((p) => p.pack);
   const groups = new Map([['File', []]]);
@@ -355,7 +389,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     para(
       2,
       v.issuer.type === 'frai'
-        ? `Issuer: ${P(v.issuer.name)} (FRAI key ${P(v.issuer.key_id)}, ${keyState(v.issuer)})`
+        ? `Issuer: ${P(v.issuer.name)} (${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer)})`
         : `Issuer: ${P(v.issuer.name)}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`,
     );
   }

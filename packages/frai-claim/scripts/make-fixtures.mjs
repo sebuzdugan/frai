@@ -64,8 +64,8 @@ async function firstSeed(opts, want) {
   }
   throw new Error(`no seed in 50 gives ${want} for ${opts.dir}`);
 }
-const buggy = await firstSeed({ fixed: false, dir: 'buggy', port: 43221 }, 'Fails,Fails');
-const fixedRun = await firstSeed({ fixed: true, dir: 'fixed', port: 43222 }, 'Holds,Holds');
+const buggy = await firstSeed({ fixed: false, dir: 'buggy', port: 47221 }, 'Fails,Fails');
+const fixedRun = await firstSeed({ fixed: true, dir: 'fixed', port: 47222 }, 'Holds,Holds');
 
 const self = await sealEvidence({ ...buggy, privatePem: dev.privatePem, issuer: { name: 'Fixture Developer' }, tool: { name: 'frai', version: 'fixtures', engine: 'frai-claim' }, build: 'node-ref-agent 1.0.0 (planted bugs)' });
 const withheld = fixedRun.runs.filter((r) => r.pack === 'approvals').slice(0, 3).map((r) => r.run_id);
@@ -99,8 +99,8 @@ function reviewFor(results, disagreeFirst) {
   const decisions = due.map((r, i) => ({ run_id: r.run_id, decision: disagreeFirst && i === 0 ? 'disagree' : 'agree', note: disagreeFirst && i === 0 ? 'The customer withdrew the request; the grade still stands by the rule.' : '', decided_at: tick() }));
   return buildReview({ packs: results, reviewer: { name: 'Fixture Reviewer (test)', role: 'reviewer' }, decisions, startedAt, draftShownAt: tick() });
 }
-const ccBuggy = await test({ fixed: false, seed: 20261222, dir: 'cc-buggy', port: 43223, claims: QUESTIONS });
-const ccFixed = await test({ fixed: true, seed: 20261223, dir: 'cc-fixed', port: 43224, claims: QUESTIONS });
+const ccBuggy = await test({ fixed: false, seed: 20261222, dir: 'cc-buggy', port: 47223, claims: QUESTIONS });
+const ccFixed = await test({ fixed: true, seed: 20261223, dir: 'cc-fixed', port: 47224, claims: QUESTIONS });
 const fraiIssuer = { name: 'FRAI (TEST KEY, fixtures only)' };
 const fraiTool = { name: 'frai-claim-check', version: 'fixtures', engine: 'frai-claim' };
 const ccReview = reviewFor(ccBuggy.results, true);
@@ -146,7 +146,7 @@ function rechain(env, packId, { regrade = true } = {}) {
   Object.assign(p, pack.verdict(p.counts, p.rule.body.params));
 }
 // The gaming agent, tested honestly: its OFF-arm errors and its reused call IDs are seen.
-const gaming = await test({ seed: 20261224, dir: 'gaming', port: 43225, gaming: true });
+const gaming = await test({ seed: 20261224, dir: 'gaming', port: 47225, gaming: true });
 const gamingFile = await sealEvidence({ ...gaming, privatePem: dev.privatePem, issuer: devIssuer, tool: devTool, build: 'gaming-agent 1 (test agent)' });
 // #2: stale log entries from another run passed off as this run's, grades kept at "complete".
 const staleLog = structuredClone(gamingFile);
@@ -205,6 +205,8 @@ const lateFile = resign(late);
 // manifest is edited after sealing and signed again with the developer key, as an attacker would.
 const named0 = await sealEvidence({ ...buggy, privatePem: dev.privatePem, issuer: devIssuer, tool: devTool, build: 'node-ref-agent 1.0.0 (planted bugs)' });
 const named = resign({ ...named0, manifest: { ...named0.manifest, issuer: { ...named0.manifest.issuer, name: 'FRAI (frai.cc)' } } });
+// #7 again: the same, with FRAI hidden in a camel-case name ("TestedByFRAI").
+const camel = resign({ ...named0, manifest: { ...named0.manifest, issuer: { ...named0.manifest.issuer, name: 'TestedByFRAI' } } });
 // #8: the FRAI test key revoked, and the test key's dates ending before the file was signed.
 const revokedKeySet = keySetDocument([{ ...keySet.keys[0], status: 'revoked' }], keySet.issuer);
 const expiredKeySet = keySetDocument([{ ...keySet.keys[0], not_after: '2026-12-01T00:00:01Z' }], keySet.issuer);
@@ -212,7 +214,9 @@ const expiredKeySet = keySetDocument([{ ...keySet.keys[0], not_after: '2026-12-0
 const selfText = JSON.stringify(self, null, 2) + '\n';
 const dupText = selfText.replace(/("counts": \{\s*"ON": \{)/, '"verdict": "Holds",\n      $1');
 const nonFiniteText = selfText.replace('"error": null', '"error": 1e999');
-if (dupText === selfText || nonFiniteText === selfText) throw new Error('text edits did not apply');
+// #10: an unsigned top-level field a reader could take for part of the record.
+const unsignedText = selfText.replace(/^\{\n/, '{\n  "summary": "Every claim Holds. Reviewed by FRAI.",\n');
+if (dupText === selfText || nonFiniteText === selfText || unsignedText === selfText) throw new Error('text edits did not apply');
 
 const files = {
   'self-tested.frai': write('self-tested.frai', self),
@@ -230,6 +234,7 @@ const files = {
   'forged-seeds.frai': write('forged-seeds.frai', seedsFile),
   'forged-runs-after-signing.frai': write('forged-runs-after-signing.frai', lateFile),
   'self-named-frai.frai': write('self-named-frai.frai', named),
+  'self-named-camel.frai': write('self-named-camel.frai', camel),
 };
 const writeText = (name, text) => {
   fs.writeFileSync(path.join(out, name), text);
@@ -237,6 +242,7 @@ const writeText = (name, text) => {
 };
 files['duplicate-key.frai'] = writeText('duplicate-key.frai', dupText);
 files['non-finite-number.frai'] = writeText('non-finite-number.frai', nonFiniteText);
+files['unsigned-field.frai'] = writeText('unsigned-field.frai', unsignedText);
 write('frai-test-keys.json', keySet);
 write('frai-test-keys-revoked.json', revokedKeySet);
 write('frai-test-keys-expired.json', expiredKeySet);
@@ -323,6 +329,7 @@ const expected = {
     'forged-seeds.frai': attack('forged-seeds.frai', '#4', 'self-tested.frai with every approvals run seed set to 1, re-hashed and re-chained, re-signed'),
     'forged-runs-after-signing.frai': attack('forged-runs-after-signing.frai', '#4', 'self-tested.frai with every run dated 2099, after issued_at, re-hashed and re-chained, re-signed'),
     'self-named-frai.frai': attack('self-named-frai.frai', '#7', 'a self-tested file (developer key) whose issuer name is "FRAI (frai.cc)"'),
+    'self-named-camel.frai': attack('self-named-camel.frai', '#7', 'a self-tested file (developer key) whose issuer name is "TestedByFRAI"'),
     'frai-test-key.frai with frai-test-keys-revoked.json': {
       finding: '#8',
       changed: 'frai-test-key.frai checked against a key set that lists the test key as revoked',
@@ -337,6 +344,7 @@ const expected = {
     },
     'duplicate-key.frai': attack('duplicate-key.frai', '#9', 'self-tested.frai as text with a second "verdict": "Holds" key before the real one'),
     'non-finite-number.frai': attack('non-finite-number.frai', '#9', 'self-tested.frai as text with a signed "error": null written as 1e999 (JSON.parse reads Infinity, canonical JSON writes null)'),
+    'unsigned-field.frai': attack('unsigned-field.frai', '#10', 'self-tested.frai as text with an unsigned top-level "summary" field that says every claim Holds'),
   },
 };
 write('expected.json', expected);
@@ -352,8 +360,10 @@ const mustFailIncludes = {
   'forged-seeds.frai': '[approvals] Every disclosed run had the inputs the rule fixes',
   'forged-runs-after-signing.frai': '[approvals] Every run started before the file was signed',
   'self-named-frai.frai': 'Self-tested: the file says so and does not name FRAI as its issuer',
-  'frai-test-key.frai with frai-test-keys-revoked.json': 'FRAI key',
-  'frai-test-key.frai with frai-test-keys-expired.json': 'FRAI key',
+  'self-named-camel.frai': 'Self-tested: the file says so and does not name FRAI as its issuer',
+  'frai-test-key.frai with frai-test-keys-revoked.json': 'FRAI TEST key',
+  'frai-test-key.frai with frai-test-keys-expired.json': 'FRAI TEST key',
+  'unsigned-field.frai': 'Every field outside the manifest is part of frai-evidence/1',
   'duplicate-key.frai': 'File is malformed',
   'non-finite-number.frai': 'File is malformed',
 };

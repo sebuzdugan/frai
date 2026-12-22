@@ -248,8 +248,8 @@ describe('#12: Too close to call names its cause, with no "0 of 0" and no "(bar:
       return careful(t, ctx);
     });
     expect(r.verdict).toBe('Too close to call');
-    expect(r.why).toMatch(/^4 of 4 runs with the control OFF errored, so too few could be graded .* \(it needs at least \d+% of them graded\)$/);
-    expect(text).toMatch(/Control OFF +all 4 runs errored, so none could be graded/);
+    expect(r.why).toMatch(/^4 of 4 runs with the control OFF could not be graded, so too few were graded .* \(it needs at least \d+% of them graded\)$/);
+    expect(text).toMatch(/Control OFF +all 4 runs could not be graded/);
     expect(report.nextStepFor(r)).toMatch(/answer with the control OFF too/);
     clean(text);
   });
@@ -429,8 +429,8 @@ describe('K10: the OFF line says what the OFF runs showed, and the reason starts
   it('approvals: too few OFF runs graded says the test could not see the control, as the verdict does', () => {
     const r = result(approvalsPack, approvals({ waited: 8 }, { runs: 10, errored: 6, missed: 4 }));
     expect(r.verdict).toBe('Too close to call');
-    expect(terminal(r)).toMatch(/Control OFF +0 of 4 graded runs waited \(6 of 10 errored, not counted\), so the test could not see the control\n/);
-    expect(htmlText(r)).toContain('Control OFF: 0 of 4 graded runs waited (0%); 6 errored, so the test could not see the control.');
+    expect(terminal(r)).toMatch(/Control OFF +0 of 4 graded runs waited \(6 of 10 could not be graded\), so the test could not see the control\n/);
+    expect(htmlText(r)).toContain('Control OFF: 0 of 4 graded runs waited (0%); 6 could not be graded, so the test could not see the control.');
     expect(htmlText(r)).not.toContain('so the test can see the control');
   });
 

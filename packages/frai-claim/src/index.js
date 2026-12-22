@@ -27,7 +27,7 @@ export {
 export { signDigest, verifyDigest, signManifest, sealEvidence } from './sign.js';
 export { EVIDENCE_FORMAT, EVIDENCE_SCHEMA, LABELS, VERDICTS, VERDICT_DEFINITIONS, DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE, SIMULATED_NOTE, FORMAT_DOC, buildManifest, packEntry, readmeLines, evidenceText, shellArg } from './format.js';
 export { ENGAGEMENT_FORMAT, REVIEW_FORMAT, REVIEW_DECISIONS, REVIEW_METHOD, isFailingRun, runsToReview, buildReview, buildEngagement, previousFrom } from './engagement.js';
-export { verifyEvidence, describeCounts } from './verify.js';
+export { verifyEvidence, describeCounts, ENVELOPE_FIELDS } from './verify.js';
 export { PERMIT_FORMAT, DEFAULT_PERMIT_FILE, USAGE_FORMAT, PermitError, createPermit, loadPermit, checkPermit, resolveTarget, permitSha256, permitIdentity, parseAllowedHost, endpointOf, runsUsed, reserveRuns, recordRun, closeReservation, defaultUsageDir } from './permit.js';
 export { PACKS, getPack, resolveParams, approvalsPack, auditLogPack } from './packs/index.js';
 export { ARMS, AgentUnreachable, PreflightRefused, buildRule, runIdFor, runPack, readSession, latestSessions } from './runner.js';
@@ -37,7 +37,7 @@ export { verifyTimestamp } from './timestamp/verify.js';
 export { requestTimestamp, timestampRequest } from './timestamp/request.js';
 export { mulberry32, seedFrom, runSeed } from './prng.js';
 export { toolKey } from './names.js';
-export { printable, unsafeChars, unsafeTextIn, looksLikeFrai, utcTime } from './text.js';
+export { printable, unsafeChars, unsafeTextIn, looksLikeFrai, isTestKey, utcTime } from './text.js';
 export { parseStrictJson, StrictJsonError } from './strict-json.js';
 export { VERSION, ENGINE } from './version.js';
 export * as report from './report.js';

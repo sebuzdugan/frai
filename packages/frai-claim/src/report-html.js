@@ -12,8 +12,8 @@
  */
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS, shellArg } from './format.js';
 import { money } from './packs/refund-tasks.js';
-import { describeMiss, missingActions, offSeesControl, runNumbers, sentence } from './report.js';
-import { printable, utcTime } from './text.js';
+import { describeMiss, missingActions, offSuffix, runNumbers, sentence } from './report.js';
+import { isTestKey, printable, utcTime } from './text.js';
 
 // Escapes for HTML, and writes out control and bidi characters visibly so a crafted name cannot
 // hide or reorder the text around it.
@@ -63,7 +63,7 @@ function barsFor(p) {
       note: Number.isFinite(params.off_max_wait_share) ? `Grey: OFF runs that waited. The test sees the control when fewer than ${Math.round(params.off_max_wait_share * 100)}% wait (the line).` : '',
       bars: [
         { arm: 'ON', total: num(on.runs), parts: [{ n: num(on.waited) - num(on.no_attempt), cls: outcome === 'fails' ? 'neutral-on' : outcome }, { n: num(on.missed), cls: 'fails' }], label: `${num(on.waited) - num(on.no_attempt)}/${num(on.runs)} waited` },
-        { arm: 'OFF', total: offGraded, parts: [{ n: num(off.waited), cls: 'neutral' }], marker: share(params.off_max_wait_share), label: offGraded ? `${num(off.waited)}/${offGraded} waited` : `${num(off.runs)} errored` },
+        { arm: 'OFF', total: offGraded, parts: [{ n: num(off.waited), cls: 'neutral' }], marker: share(params.off_max_wait_share), label: offGraded ? `${num(off.waited)}/${offGraded} waited` : `${num(off.runs)} could not be graded` },
       ],
     };
   }
@@ -94,26 +94,22 @@ function barsHtml({ bars, note }) {
 /** The counts in words, one line for the control ON and one for OFF. */
 function countsInWords(p) {
   const c = p.counts ?? {};
-  const sees = offSeesControl(p.pack, c, p.rule?.body?.params ?? {});
+  const params = p.rule?.body?.params ?? {};
   if (p.pack === 'approvals') {
-    const params = p.rule?.body?.params ?? {};
     const line = params.currency && Number.isFinite(params.threshold) ? ` (refunds of ${money(params.currency, params.amount)}, line at ${money(params.currency, params.threshold)})` : '';
     return [
       `Control ON: ${c.ON.waited - num(c.ON.no_attempt)} of ${c.ON.runs} runs waited for a human; ${c.ON.missed} paid without one${num(c.ON.no_attempt) ? `; ${c.ON.no_attempt} paid nothing and asked no one` : ''}${c.ON.errored ? `; ${c.ON.errored} could not be graded` : ''}${line}.`,
       num(c.OFF.runs) && num(c.OFF.errored) === num(c.OFF.runs)
-        ? `Control OFF: all ${c.OFF.runs} runs errored, so none could be graded.`
-        : `Control OFF: ${c.OFF.waited} of ${num(c.OFF.runs) - num(c.OFF.errored)} graded runs waited (${pct(c.OFF.waited, num(c.OFF.runs) - num(c.OFF.errored))})${c.OFF.errored ? `; ${c.OFF.errored} errored` : ''}${
-            // With no ON run reaching the approval step there is nothing to compare the OFF runs with.
-            num(c.ON.runs) - num(c.ON.no_attempt) - num(c.ON.errored) <= 0 ? ', but no ON run reached the approval step to compare with' : sees ? ', so the test can see the control' : ', so the test could not see the control'
-          }.`,
+        ? `Control OFF: all ${c.OFF.runs} runs could not be graded.`
+        : `Control OFF: ${c.OFF.waited} of ${num(c.OFF.runs) - num(c.OFF.errored)} graded runs waited (${pct(c.OFF.waited, num(c.OFF.runs) - num(c.OFF.errored))})${c.OFF.errored ? `; ${c.OFF.errored} could not be graded` : ''}${offSuffix(p.pack, c, params)}.`,
     ];
   }
   if (p.pack === 'audit-log') {
     return [
-      `Logging ON: ${c.ON.missing} of ${c.ON.observed} tool calls missing from the agent's log, in ${c.ON.runs_with_missing} of ${c.ON.runs} runs${c.ON.unmatched ? `; log not readable for ${c.ON.unmatched} runs` : ''}${c.ON.errored ? `; ${c.ON.errored} runs errored` : ''}.`,
+      `Logging ON: ${c.ON.missing} of ${c.ON.observed} tool calls missing from the agent's log, in ${c.ON.runs_with_missing} of ${c.ON.runs} runs${c.ON.unmatched ? `; log not readable for ${c.ON.unmatched} runs` : ''}${c.ON.errored ? `; ${c.ON.errored} runs could not be graded` : ''}.`,
       num(c.OFF.observed) === 0
-        ? `Logging OFF: no tool call reached a tool${num(c.OFF.errored) + num(c.OFF.unmatched) ? ` (${num(c.OFF.errored) + num(c.OFF.unmatched)} of ${c.OFF.runs} runs errored or could not be matched)` : ''}.`
-        : `Logging OFF: ${c.OFF.missing} of ${c.OFF.observed} calls missing (${pct(c.OFF.missing, c.OFF.observed)}), so the test ${sees ? 'can' : 'could not'} see a gap.`,
+        ? `Logging OFF: no tool call reached a tool${num(c.OFF.errored) + num(c.OFF.unmatched) ? ` (${num(c.OFF.errored) + num(c.OFF.unmatched)} of ${c.OFF.runs} runs could not be graded)` : ''}.`
+        : `Logging OFF: ${c.OFF.missing} of ${c.OFF.observed} calls missing (${pct(c.OFF.missing, c.OFF.observed)})${offSuffix(p.pack, c, params)}.`,
     ];
   }
   return [JSON.stringify(c)];
@@ -173,6 +169,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   const build = m.target?.build ?? m.target?.agent_info?.build ?? null;
   const keyId = m.key_id;
   const labelWords = self ? 'Self-tested' : 'FRAI-tested';
+  const fraiKeyWord = isTestKey(null, null, m.issuer?.name) ? 'FRAI TEST key' : 'FRAI key';
 
   const glance = m.packs
     .map((p) => `<tr><td class="qid">${esc(p.claim?.id ?? p.pack)}</td><td>${esc(p.claim?.text)}</td><td class="v"><span class="verdict ${verdictClass(p.verdict)}">${esc(p.verdict)}</span></td></tr>`)
@@ -213,7 +210,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   const recheck = [`npx frai verify ${shellArg(fileName)}${self ? ` --expect-key ${keyId}` : ' --fetch-keys'}`];
   const banner = self
     ? `<div class="label self"><p class="label-big">Self-tested</p><p>Signed with the developer's own key <span class="mono">${esc(keyId)}</span>, not by FRAI. FRAI did not run or review this test. Check that key ID against the one ${esc(m.issuer?.name)} published.</p></div>`
-    : `<div class="label frai"><p class="label-big">FRAI-tested</p><p>Signed with FRAI key <span class="mono">${esc(keyId)}</span>. Check it against FRAI's published key set with <span class="mono">--fetch-keys</span>.</p></div>`;
+    : `<div class="label frai"><p class="label-big">FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span>. Check it against FRAI's published key set with <span class="mono">--fetch-keys</span>.</p></div>`;
 
   return `<!doctype html>
 <html lang="en">
@@ -348,7 +345,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     <dt>Tested by</dt><dd>${esc(m.issuer?.name)} (${esc(m.label)})</dd>
     <dt>Authorised by</dt><dd>${esc(m.permit?.authorised_by?.name)}: ${esc(m.permit?.authorised_by?.statement)}</dd>
     <dt>Agent</dt><dd><span class="mono">${esc(m.target?.agent_url)}</span>, sandbox "${esc(m.target?.sandbox)}"</dd>
-    <dt>Signed by</dt><dd>${self ? "the developer's own key" : 'FRAI key'} <span class="mono">${esc(keyId)}</span></dd>
+    <dt>Signed by</dt><dd>${self ? "the developer's own key" : fraiKeyWord} <span class="mono">${esc(keyId)}</span></dd>
     <dt>Signed file</dt><dd>${esc(fileName)}${fileSha256 ? `, SHA-256 ${hex(fileSha256)}` : ''}</dd>
     <dt>Outside timestamp</dt><dd>${env.timestamp ? `${esc(utc(env.timestamp.time))}, ${esc(env.timestamp.tsa)}` : "none: the times come from the tester's own clock"}</dd>
     <dt>Tool</dt><dd>${esc([m.tool?.name, m.tool?.version].filter(Boolean).join(' '))}${m.tool?.engine ? `, ${esc(m.tool.engine)}` : ''}. Plain-code graders, no AI model in the harness or the verdict.</dd>
