@@ -332,6 +332,7 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(sh('seal', '--dir', 'out/py runs', '--issuer', 'Fraisse Conseil', '--out', 'deeper.frai').status).toBe(0);
       // Two packs from two permits; a permit file in the working folder matches the newest result.
       const latest = JSON.parse(readFileSync(path.join(dir, 'out', 'py runs', 'latest.json'), 'utf8'));
+      const latestRuns = JSON.parse(readFileSync(path.join(dir, 'out', 'py runs', latest.approvals, 'result.json'), 'utf8')).rule.body.params.runs_per_arm;
       mkdirSync(path.join(dir, 'two'));
       const permits: Record<string, string> = {};
       for (const [i, pack] of ['approvals', 'audit-log'].entries()) {
@@ -340,6 +341,10 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
         writeFileSync(path.join(dir, `p${i + 1}.json`), `${JSON.stringify(permit, null, 2)}\n`);
         const res = JSON.parse(readFileSync(path.join(dir, 'two', pack, 'result.json'), 'utf8'));
         res.permit.sha256 = Claim.permitSha256(permit);
+        // Its own settings and question ID, which the re-test command must give again (round 7 review).
+        res.rule.body.params.threshold = 1000;
+        res.rule.body.params.amount = 1800;
+        res.claim = { ...res.claim, id: 'Q47', text: Claim.PACKS[pack].defaultClaim(res.rule.body.params).text };
         permits[pack] = `p${i + 1}.json`;
         writeFileSync(path.join(dir, 'two', pack, 'result.json'), JSON.stringify(res));
       }
@@ -347,9 +352,10 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       const mixed = sh('seal', '--dir', 'two', '--issuer', 'Ana Developer', '--out', 'two.frai');
       expect(mixed.status).toBe(2);
       const said = mixed.stderr.replace(/\n +/g, ' ');
-      const m = /Next: test (\S+) again under (\S+), the permit of (\S+) \(the newest result\): npx frai test (\S+) --permit (\S+) --out two, then npx frai seal --dir two; or sign only (\S+): npx frai seal --dir two --packs (\S+)/.exec(said);
+      const m = /Next: test (\S+) again under (\S+), the permit of (\S+) \(the newest result\): npx frai test (\S+) --runs (\d+) --threshold 1000 --amount 1800 --claim-id Q47 --permit (\S+) --out two, then npx frai seal --dir two; or sign only (\S+): npx frai seal --dir two --packs (\S+)/.exec(said);
       expect(m, said).not.toBeNull();
-      const [, older, file, newest, retest, permitOpt, only, packsOpt] = m!;
+      const [, older, file, newest, retest, runs, permitOpt, only, packsOpt] = m!;
+      expect(Number(runs)).toBe(latestRuns);
       expect(new Set([older, newest])).toEqual(new Set(['approvals', 'audit-log']));
       expect([file, permitOpt]).toEqual([permits[newest], permits[newest]]);
       expect([retest, only, packsOpt]).toEqual([older, newest, newest]);

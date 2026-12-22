@@ -48,6 +48,31 @@ const SETTING_FLAGS: [string, string, string][] = [
   ['runs_per_arm', '--runs', 'runs per arm '],
   ['currency', '--currency', 'currency '],
 ];
+// Runs per arm when frai test is given no --runs.
+const DEFAULT_RUNS = 50;
+
+/**
+ * The options of frai test that give a result's own settings and claim again (` --threshold 1000
+ * --claim-id Q47`), so a re-test the Next line suggests tests the same line as before (round 7
+ * review). A setting or claim left at frai test's default is left out.
+ */
+function testOptionsOf(r: any): string {
+  const pack = Claim.PACKS[r?.pack];
+  const params = r?.rule?.body?.params;
+  if (!pack || !params || typeof params !== 'object') return '';
+  const defaults: any = Claim.resolveParams(pack, {});
+  const opts: string[] = [];
+  // --runs first, as in frai test's own examples.
+  for (const [key, flag] of [...SETTING_FLAGS].sort(([a], [b]) => Number(b === 'runs_per_arm') - Number(a === 'runs_per_arm'))) {
+    if (params[key] === undefined || params[key] === (key === 'runs_per_arm' ? DEFAULT_RUNS : defaults[key])) continue;
+    opts.push(`${flag} ${Claim.shellArg(String(params[key]))}`);
+  }
+  const claim = r.claim ?? {};
+  if (typeof claim.text === 'string' && claim.text !== pack.defaultClaim(params).text) opts.push(`--claim-text ${Claim.shellArg(claim.text)}`);
+  if (typeof claim.id === 'string' && claim.id) opts.push(`--claim-id ${Claim.shellArg(claim.id)}`);
+  if (typeof claim.source === 'string' && claim.source) opts.push(`--claim-source ${Claim.shellArg(claim.source)}`);
+  return opts.map((o) => ` ${o}`).join('');
+}
 
 /**
  * A pack setting frai test was given that the pack refuses (--amount 901): one line per problem
@@ -346,11 +371,12 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     return 2;
   };
   // Results tested under different permits (or agents) are one refusal that names them (KN5-6).
-  const groups = new Map<string, { permit: string; sha256: string; agent: string; packs: string[]; last: string }>();
+  const groups = new Map<string, { permit: string; sha256: string; agent: string; packs: string[]; results: any[]; last: string }>();
   for (const r of results) {
     const key = `${r.permit?.sha256}\u0000${r.target?.agent_url}`;
-    const g = groups.get(key) ?? { permit: String(r.permit?.sha256 ?? 'unknown').slice(0, 12), sha256: String(r.permit?.sha256 ?? ''), agent: String(r.target?.agent_url ?? 'unknown'), packs: [], last: '' };
+    const g = groups.get(key) ?? { permit: String(r.permit?.sha256 ?? 'unknown').slice(0, 12), sha256: String(r.permit?.sha256 ?? ''), agent: String(r.target?.agent_url ?? 'unknown'), packs: [], results: [], last: '' };
     g.packs.push(r.pack);
+    g.results.push(r);
     const at = String(r.runs?.last_run_at ?? '');
     if (at > g.last) g.last = at;
     groups.set(key, g);
@@ -367,7 +393,12 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     // working folder matches, or the permit's hash when none does (KN6-5).
     const permitFile = onePermit ? null : permitFileFor(newest.sha256);
     const permitOpt = permitFile && permitFile !== Claim.DEFAULT_PERMIT_FILE ? ` --permit ${Claim.shellArg(permitFile)}` : '';
-    const retest = older.map((p) => `npx frai test ${p}${permitOpt}${outOpt}`).join(' and ');
+    // Each with its own settings and claim, so it tests the same line again (round 7 review).
+    const retest = list
+      .filter((g) => g !== newest)
+      .flatMap((g) => g.results)
+      .map((r) => `npx frai test ${r.pack}${testOptionsOf(r)}${permitOpt}${outOpt}`)
+      .join(' and ');
     const again = onePermit
       ? `test ${older.join(' and ')} again against the agent of ${newest.packs.join(' and ')} (the newest result), then ${sealCmd}`
       : permitFile
@@ -626,7 +657,7 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
     .command('test [pack]')
     .description(`Test one claim against the agent named in the permit, control ON then OFF. Packs: ${Object.keys(Claim.PACKS).join(', ')}`)
     .option('--permit <file>', 'Permit file', Claim.DEFAULT_PERMIT_FILE)
-    .option('--runs <n>', 'Runs per arm (control ON, then the same with it OFF)', whole('--runs', 1, 10000), 50)
+    .option('--runs <n>', 'Runs per arm (control ON, then the same with it OFF)', whole('--runs', 1, 10000), DEFAULT_RUNS)
     .option('--seed <n>', 'Seed for the fake customers (default: random, recorded in the rule); with the same permit and agent it gives the same tasks', whole('--seed', 0, 4294967295))
     .option('--claim-text <text>', "The claim word for word, as in the buyer's questionnaire")
     .option('--claim-id <id>', 'The question ID in the questionnaire, e.g. Q47')
