@@ -152,7 +152,8 @@ export async function runPack({
     ruleTimestamp = await requestTimestamp(rule.sha256).catch(() => null);
     onEvent({ type: 'rule-timestamp', ok: Boolean(ruleTimestamp), tsa: ruleTimestamp?.tsa ?? null });
   }
-  const sessionId = `${pack.id}-${fixedAt.replace(/[-:]/g, '').replace(/\..*/, '')}-${rule.sha256.slice(0, 8)}`;
+  // The random end keeps two tests of one rule in the same second (same --seed) in two folders.
+  const sessionId = `${pack.id}-${fixedAt.replace(/[-:]/g, '').replace(/\..*/, '')}-${rule.sha256.slice(0, 8)}-${newSalt().slice(0, 8)}`;
   const dir = path.join(outDir, 'sessions', sessionId);
   fs.mkdirSync(dir, { recursive: true });
   const ignore = path.join(outDir, '.gitignore');

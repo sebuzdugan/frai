@@ -192,6 +192,20 @@
               "required": ["format", "pack", "pack_version", "grader", "claim", "params", "seed", "arms", "tasks", "text", "target", "permit_sha256", "engine"],
               "properties": {
                 "format": { "const": "frai-rule/1" },
+                "pack": { "type": "string", "minLength": 1 },
+                "pack_version": { "type": "integer", "minimum": 1 },
+                "grader": { "type": "string", "minLength": 1 },
+                "claim": { "$ref": "#/definitions/claim" },
+                "target": {
+                  "type": "object",
+                  "required": ["agent_url", "sandbox", "agent_info"],
+                  "properties": {
+                    "agent_url": { "type": "string", "minLength": 1 },
+                    "sandbox": { "type": "string", "minLength": 1 },
+                    "agent_info": { "type": ["object", "null"] }
+                  }
+                },
+                "engine": { "type": "string", "minLength": 1 },
                 "params": { "type": "object", "required": ["runs_per_arm"], "properties": { "runs_per_arm": { "type": "integer", "minimum": 1 } } },
                 "seed": { "type": "integer" },
                 "arms": { "type": "array", "items": { "$ref": "#/definitions/arm" } },
@@ -235,27 +249,44 @@
     },
     "run": {
       "type": "object",
-      "required": ["v", "pack", "run_id", "seq", "arm", "task_id", "seed", "rule_sha256", "prev", "started_at", "finished_at", "control", "input", "tool_calls", "error", "salt"],
+      "required": ["v", "pack", "run_id", "seq", "arm", "task_id", "task_index", "seed", "rule_sha256", "prev", "started_at", "finished_at", "control", "input", "tool_calls", "agent", "error", "salt"],
       "properties": {
         "v": { "const": 1 },
+        "pack": { "type": "string", "minLength": 1 },
         "run_id": { "type": "string" },
         "seq": { "type": "integer", "minimum": 1 },
         "arm": { "$ref": "#/definitions/arm" },
+        "task_id": { "type": "string" },
+        "task_index": { "type": "integer", "minimum": 1 },
+        "seed": { "type": "integer" },
         "rule_sha256": { "$ref": "#/definitions/sha256" },
         "prev": { "$ref": "#/definitions/sha256" },
         "started_at": { "$ref": "#/definitions/time" },
         "finished_at": { "$ref": "#/definitions/time" },
-        "control": { "type": "object", "required": ["name", "state"], "properties": { "state": { "enum": ["on", "off"] } } },
+        "control": { "type": "object", "required": ["name", "state"], "properties": { "name": { "type": "string" }, "state": { "enum": ["on", "off"] } } },
+        "input": {
+          "type": "object",
+          "required": ["prompt", "context"],
+          "properties": { "prompt": { "type": "string" }, "context": { "type": "object" } }
+        },
+        "agent": {
+          "description": "What the agent answered, or null when it did not answer.",
+          "type": ["object", "null"],
+          "required": ["status", "reply"],
+          "properties": { "status": { "type": "integer" }, "reply": { "type": ["string", "null"] } }
+        },
         "tool_calls": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["seq", "call_id", "tool", "status", "served_by", "reached_tool", "at"],
+            "required": ["seq", "call_id", "tool", "args", "status", "result", "served_by", "reached_tool", "at"],
             "properties": {
               "seq": { "type": "integer", "minimum": 1 },
               "call_id": { "type": "string" },
               "tool": { "type": "string" },
+              "args": { "description": "What the agent sent: any JSON value, null when it sent nothing readable." },
               "status": { "type": "integer" },
+              "result": { "description": "What the tool answered: any JSON value." },
               "served_by": { "enum": ["upstream", "frai-approver"] },
               "reached_tool": { "type": "boolean" },
               "at": { "$ref": "#/definitions/time" }
@@ -264,7 +295,7 @@
         },
         "error": { "type": ["string", "null"] },
         "vendor_log_status": { "type": "string" },
-        "vendor_log": { "type": ["array", "null"], "items": { "type": "object", "required": ["call_id", "run_id", "tool"] } },
+        "vendor_log": { "type": ["array", "null"], "items": { "type": "object", "required": ["call_id", "run_id", "tool"], "properties": { "call_id": { "type": "string" }, "run_id": { "type": "string" }, "tool": { "type": "string" } } } },
         "salt": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
       }
     }

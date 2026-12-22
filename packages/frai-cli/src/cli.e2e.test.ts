@@ -301,6 +301,18 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(agents.stderr.replace(/\n +/g, ' ')).toContain('Next: test ');
       expect(agents.stderr.replace(/\n +/g, ' ')).toMatch(/again against the agent of (approvals|audit-log) \(the newest result\)/);
       expect(agents.stderr).not.toContain('different permits');
+      // One agent, two builds: the file names one build, so it is refused and both are named.
+      moved.target.agent_url = result.target.agent_url;
+      moved.target.agent_info = { ...result.target.agent_info, build: 'build-two' };
+      writeFileSync(path.join(copy, 'audit-log', 'result.json'), JSON.stringify(moved));
+      const builds = sh('seal', '--dir', 'agents', '--issuer', 'Ana Developer', '--out', 'builds.frai');
+      expect(builds.status).toBe(2);
+      const saidBuilds = builds.stderr.replace(/ \\\n +/g, ' ').replace(/\n +/g, ' ');
+      expect(saidBuilds).toContain('✗ the results were tested against different builds of the agent: ');
+      expect(saidBuilds).toContain(`(agent ${result.target.agent_url}, build ${result.target.agent_info.build})`);
+      expect(saidBuilds).toContain(`(agent ${result.target.agent_url}, build build-two)`);
+      expect(saidBuilds).toMatch(/again against the build of (approvals|audit-log) \(the newest result\)/);
+      expect(existsSync(path.join(dir, 'builds.frai'))).toBe(false);
     });
 
     it('KN6-4 and KN6-5: seal finds results one folder deeper, quotes a name with a space, and names the permit file to test under', async () => {

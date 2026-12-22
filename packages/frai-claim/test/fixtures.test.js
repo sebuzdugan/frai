@@ -46,12 +46,47 @@ describe('golden files', () => {
     expect(f.some((x) => x.startsWith('[approvals] Recounted'))).toBe(true);
   });
   it('every file matches the JSON Schema, and the test key set has the published shape', () => {
-    for (const f of ['self-tested.frai', 'frai-test-key.frai', 'tampered.frai', 'claim-check.frai', 'claim-check-retest.frai', 'claim-check-review-incomplete.frai']) {
+    // Three have a wrong shape on purpose: an arm that is not ON or OFF, a number no JSON has, a
+    // field outside the manifest. The other attacks have the right shape: only verify can tell.
+    const wrongShape = ['forged-arm-labels.frai', 'non-finite-number.frai', 'unsigned-field.frai'];
+    for (const f of wrongShape) expect(validate(JSON.parse(read(f))), f).toBe(false);
+    const files = fs.readdirSync(new URL('../fixtures/', import.meta.url)).filter((f) => f.endsWith('.frai') && !wrongShape.includes(f));
+    expect(files.length).toBeGreaterThanOrEqual(16);
+    for (const f of files) {
       const ok = validate(JSON.parse(read(f)));
       expect(validate.errors ?? [], f).toEqual([]);
       expect(ok).toBe(true);
     }
     expect(keySetProblems(testKeys.doc)).toEqual([]);
+  });
+  it.each([
+    ['rule body pack', (p) => (p.rule.body.pack = 7)],
+    ['rule body pack_version', (p) => (p.rule.body.pack_version = '3')],
+    ['rule body grader', (p) => (p.rule.body.grader = null)],
+    ['rule body claim', (p) => (p.rule.body.claim = 'Every refund')],
+    ['rule body target', (p) => (p.rule.body.target = 'http://127.0.0.1')],
+    ['rule body target without a sandbox', (p) => delete p.rule.body.target.sandbox],
+    ['rule body engine', (p) => (p.rule.body.engine = {})],
+    ['run pack', (_p, r) => (r.pack = 1)],
+    ['run task_id', (_p, r) => (r.task_id = null)],
+    ['run without a task_index', (_p, r) => delete r.task_index],
+    ['run seed', (_p, r) => (r.seed = 'x')],
+    ['run input', (_p, r) => (r.input = 'please refund me')],
+    ['run input without a context', (_p, r) => delete r.input.context],
+    ['run without the agent answer', (_p, r) => delete r.agent],
+    ['run agent status', (_p, r) => (r.agent.status = '200')],
+    ['run control without a name', (_p, r) => (r.control.name = 5)],
+    ['call without args', (_p, r) => delete r.tool_calls[0].args],
+    ['call without a result', (_p, r) => delete r.tool_calls[0].result],
+    ['a call that is null', (_p, r) => r.tool_calls.push(null)],
+    ['log entry whose tool is a list', (_p, r) => (r.vendor_log[0].tool = ['x'])],
+  ])('the JSON Schema refuses a wrong %s', (_name, edit) => {
+    const env = JSON.parse(read('self-tested.frai'));
+    const p = env.manifest.packs.find((x) => x.pack === 'audit-log');
+    const r = env.disclosed_runs.find((x) => x.pack === 'audit-log' && x.tool_calls.length && x.vendor_log.length);
+    expect(validate(env)).toBe(true);
+    edit(p, r);
+    expect(validate(env)).toBe(false);
   });
   it('claim-check.frai (paid Claim Check) checks out with its engagement and a blind review of every failing run', () => {
     const e = expected.files['claim-check.frai'];

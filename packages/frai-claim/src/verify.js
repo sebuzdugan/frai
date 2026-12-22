@@ -19,7 +19,7 @@ import { parseStrictJson } from './strict-json.js';
 import { runSeed } from './prng.js';
 import { toolKey } from './names.js';
 import { counted, fraiNameRefusal, isTestKey, printable, scriptLabel, shownName, unsafeTextIn } from './text.js';
-import { kind, manifestProblems, shown } from './shape.js';
+import { kind, manifestProblems, ruleTargetProblem, shown } from './shape.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
 
 /** The only fields a frai-evidence/1 file may have outside the manifest (FORMAT.md section 2). */
@@ -49,12 +49,12 @@ function checkToken(token, digest, options) {
 }
 
 /** Why a listed run entry cannot be used, or null. */
-function listEntryProblem(l) {
+function listEntryProblem(l, pack) {
   if (!isObj(l)) return 'is not an object';
   for (const k of ['run_id', 'arm', 'task_id', 'started_at', 'sha256']) if (typeof l[k] !== 'string') return `has no ${k}`;
   if (!Number.isInteger(l.seq)) return 'has no seq';
   if (!isObj(l.grade) || typeof l.grade.outcome !== 'string') return 'has no grade';
-  return null;
+  return pack.gradeProblem(l.grade);
 }
 
 /** A tool call as a message names it: "c-1 (issue_refund)", or "with no call ID (issue_refund)". */
@@ -71,11 +71,16 @@ function inputProblem(pack, run, expect) {
   if (!same(run.input, { prompt: task.prompt, context: task.context })) return 'prompt or fake customer is not the one the rule fixes';
   if (!same(run.control, { name: pack.control, state: arm === 'ON' ? 'on' : 'off' })) return `control is not ${pack.control} ${arm === 'ON' ? 'on' : 'off'}`;
   if (!Array.isArray(run.tool_calls)) return 'has no list of tool calls';
+  // The proxy writes an object with a tool name for every call: the grader skips anything else.
+  for (const [i, c] of run.tool_calls.entries()) {
+    if (!isObj(c)) return `entry ${i + 1} of its tool calls is ${kind(c)}, not an object`;
+    if (typeof c.tool !== 'string') return `entry ${i + 1} of its tool calls names no tool`;
+  }
   // FRAI's simulated approver is plain seeded code: its answers in the record must be exactly the
   // ones it gives for this run's seed.
   const served = new Map(Object.entries(pack.servedTools(params)).map(([k, fn]) => [toolKey(k), fn]));
   const state = {};
-  const calls = run.tool_calls.filter(isObj).sort((a, b) => a.seq - b.seq);
+  const calls = [...run.tool_calls].sort((a, b) => a.seq - b.seq);
   for (const c of calls) {
     const fn = served.get(toolKey(c.tool));
     if (!fn) {
@@ -91,7 +96,7 @@ function inputProblem(pack, run, expect) {
 
 /** The checks for one well-formed pack entry. */
 function checkPack(p, ctx) {
-  const { add, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out, signed } = ctx;
+  const { add, manifest, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out, signed } = ctx;
   // "Signed" only when the signature checks out; otherwise the time is only the one the file gives (PN8-3).
   const was = signed ? 'signed' : 'issued';
   const pack = PACKS[p.pack];
@@ -113,9 +118,9 @@ function checkPack(p, ctx) {
     );
     return;
   }
-  const bad = list.map(listEntryProblem).findIndex(Boolean);
+  const bad = list.map((l) => listEntryProblem(l, pack)).findIndex(Boolean);
   if (!Array.isArray(p.runs?.list) || bad >= 0) {
-    add(false, `${head} Run list is well-formed`, !Array.isArray(p.runs?.list) ? 'runs.list is not a list' : `entry ${bad + 1} ${listEntryProblem(list[bad])}`);
+    add(false, `${head} Run list is well-formed`, !Array.isArray(p.runs?.list) ? 'runs.list is not a list' : `entry ${bad + 1} ${listEntryProblem(list[bad], pack)}`);
     return;
   }
   const rule = isObj(p.rule) ? p.rule : {};
@@ -124,6 +129,8 @@ function checkPack(p, ctx) {
 
   add(hashObject(body) === rule.sha256, `${head} Rule matches its SHA-256`, typeof rule.sha256 === 'string' && rule.sha256 ? short(rule.sha256) : 'the rule has no SHA-256');
   add(body.pack === p.pack && body.grader === p.grader && same(body.claim, p.claim), `${head} Claim and pack are the ones in the rule`, typeof p.claim?.text === 'string' && p.claim.text ? `"${p.claim.text}"` : 'the claim has no text');
+  const otherTarget = ruleTargetProblem(body, manifest);
+  if (otherTarget) add(false, `${head} Rule is for the permit and agent the file names`, otherTarget);
   let paramProblems;
   try {
     paramProblems = pack.paramProblems(params);
@@ -543,7 +550,7 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
   const fileTsTime = fileTs?.ok ? Date.parse(fileTs.time) : null;
   for (const p of packs) {
     if (!isPack(p)) continue;
-    checkPack(p, { add, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out, signed });
+    checkPack(p, { add, manifest: m, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out, signed });
   }
   if (Array.isArray(m.packs) && packs.length === 0) add(false, 'File lists at least one tested claim');
   else if (m.packs === undefined) add(false, 'File lists at least one tested claim', 'manifest.packs is missing');

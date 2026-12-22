@@ -10,13 +10,18 @@ import { EVIDENCE_FORMAT, LABELS, buildManifest } from './format.js';
 import { requestTimestamp } from './timestamp/request.js';
 import { fraiNameRefusal, shownName, unsafeChars, unsafeTextIn } from './text.js';
 import { amountSealRefusal, claimAmountMismatch } from './claim-amount.js';
-import { manifestProblems } from './shape.js';
+import { manifestProblems, ruleTargetProblem } from './shape.js';
+
+/** Node's hex decoder drops what it cannot read, so "zz" would sign, and verify as, nothing at all. */
+const isSha256 = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
 
 export function signDigest(sha256, privatePem) {
+  if (!isSha256(sha256)) throw new Error('only a SHA-256 can be signed: 64 lowercase hex characters');
   return sign(null, Buffer.from(sha256, 'hex'), createPrivateKey(privatePem)).toString('base64');
 }
 
 export function verifyDigest(sha256, signatureB64, publicKey) {
+  if (!isSha256(sha256)) return false;
   try {
     const key = typeof publicKey === 'string' ? createPublicKey(publicKey) : publicKey;
     return verify(null, Buffer.from(sha256, 'hex'), key, Buffer.from(signatureB64, 'base64'));
@@ -79,6 +84,11 @@ export async function sealEvidence({ results, runs, privatePem, label = LABELS.s
   // frai verify refuses a file whose text holds control characters, so it is never signed.
   const unsafe = unsafeTextIn(manifest);
   if (unsafe.length) throw new Error(`nothing was signed: text in the file would hold control characters, which frai verify refuses (${unsafe.slice(0, 3).join('; ')}${unsafe.length > 3 ? `; and ${unsafe.length - 3} more` : ''}); use plain text`);
+  // Nor one whose rule was made for another permit or agent than the file names.
+  for (const p of manifest.packs) {
+    const other = ruleTargetProblem(p.rule.body, manifest);
+    if (other) throw new Error(`nothing was signed: in the ${p.pack} result, ${other}`);
+  }
   const env = signManifest(manifest, privatePem, { embedPublicKey: true });
   if (timestamp) env.timestamp = await requestTimestamp(env.sha256);
   const listed = new Set(results.flatMap((r) => r.runs.list.map((l) => l.run_id)));

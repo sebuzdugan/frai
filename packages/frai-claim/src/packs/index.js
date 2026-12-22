@@ -1,7 +1,8 @@
 import { approvalsPack } from './approvals.js';
 import { auditLogPack } from './audit-log.js';
 
-export const PACKS = { [approvalsPack.id]: approvalsPack, [auditLogPack.id]: auditLogPack };
+// No prototype: a pack ID comes from the command line or from a file, and "constructor" is not a pack.
+export const PACKS = Object.assign(Object.create(null), { [approvalsPack.id]: approvalsPack, [auditLogPack.id]: auditLogPack });
 
 export function getPack(id) {
   const pack = PACKS[id];

@@ -3,6 +3,7 @@
  * it needs and of what type. frai verify fails a file that lacks one, and frai seal never signs
  * such a manifest. Reasons name a field as a reader finds it and never print "undefined" or "null".
  */
+import { canonicalJson } from './canonical.js';
 import { printable } from './text.js';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -42,6 +43,20 @@ const PACK_FIELDS = [
   ['runs', 'object'], ['runs.total', 'number'], ['runs.per_arm', 'number'], ['runs.first_run_at', 'text or empty'], ['runs.last_run_at', 'text or empty'], ['runs.list', 'list'],
   ['counts', 'object'], ['verdict', 'text'], ['why', 'text'],
 ];
+/**
+ * How a pack's rule and the manifest disagree on the permit and the agent, or null. A reader sees
+ * the manifest's; the runs were made under the rule's. The build a person names when signing
+ * (target.build) is not in the rule.
+ */
+export function ruleTargetProblem(body, m) {
+  const out = [];
+  if (body.permit_sha256 !== m.permit.sha256) out.push('the rule names another permit');
+  const want = body.target;
+  const differ = ['agent_url', 'sandbox', 'agent_info'].filter((k) => !isObj(want) || canonicalJson(want[k] ?? null) !== canonicalJson(m.target[k] ?? null));
+  if (differ.length) out.push(`the rule names another target (${differ.map((k) => `target.${k}`).join(', ')})`);
+  return out.length ? out.join('; ') : null;
+}
+
 const at = (obj, path) => path.split('.').reduce((o, k) => (isObj(o) ? o[k] : undefined), obj);
 
 /**

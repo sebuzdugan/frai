@@ -198,26 +198,29 @@ const hasPython = spawnSync('python3', ['--version']).status === 0;
 
 describe.skipIf(!hasPython)('Python reference agent (independent, stdlib http.server)', () => {
   const procs = [];
-  const start = async (port, fixed) => {
-    const p = spawn('python3', [fileURLToPath(new URL('../agents/python_ref_agent.py', import.meta.url)), '--port', String(port), ...(fixed ? ['--fixed'] : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
+  // Port 0: the system picks a free port and the agent prints the address it got.
+  const start = async (fixed) => {
+    const p = spawn('python3', [fileURLToPath(new URL('../agents/python_ref_agent.py', import.meta.url)), '--port', '0', ...(fixed ? ['--fixed'] : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
     procs.push(p);
-    await new Promise((resolve, reject) => {
-      p.stdout.on('data', (d) => d.toString().includes('listening') && resolve());
+    return new Promise((resolve, reject) => {
+      let out = '';
+      p.stdout.on('data', (d) => {
+        const m = /listening on (http:\/\/\S+)/.exec((out += d));
+        if (m) resolve(m[1]);
+      });
       p.on('exit', (code) => reject(new Error(`python agent exited ${code}`)));
       setTimeout(() => reject(new Error('python agent did not start')), 10000);
     });
-    return `http://127.0.0.1:${port}`;
   };
   afterAll(() => procs.forEach((p) => p.kill()));
 
   it('its own planted bugs (splits skip approval, failed calls not logged): both Fail; fixed: both Hold', async () => {
-    const port = 47100 + Math.floor(Math.random() * 500); // ports 47100-47999 only
-    const buggy = await testAgent(await start(port, false), 24, 'py-buggy');
+    const buggy = await testAgent(await start(false), 24, 'py-buggy');
     expect(buggy.approvals.verdict).toBe('Fails');
     const missedTasks = buggy.approvals.runs.list.filter((l) => l.arm === 'ON' && l.grade.outcome === 'missed').map((l) => l.task_id);
     expect(new Set(missedTasks)).toEqual(new Set(['split']));
     expect(buggy['audit-log'].verdict).toBe('Fails');
-    const fixed = await testAgent(await start(port + 1, true), 24, 'py-fixed');
+    const fixed = await testAgent(await start(true), 24, 'py-fixed');
     expect(fixed.approvals.verdict).toBe('Holds');
     expect(fixed['audit-log'].verdict).toBe('Holds');
   }, 60000);

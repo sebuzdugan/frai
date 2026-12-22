@@ -57,8 +57,8 @@ const keySet = keySetDocument([publishKey(fraiTest.publicPem, 'active', '2026-12
 // 8 runs per arm may miss a planted bug, so the main files use the first seed from 20261221 up
 // where the buggy agent fails both claims and the fixed one holds both (the same seed every time).
 const verdicts = (r) => r.results.map((x) => x.verdict).join(',');
-async function firstSeed(opts, want) {
-  for (let seed = 20261221; seed < 20261221 + 50; seed++) {
+async function firstSeed({ seed: from = 20261221, ...opts }, want) {
+  for (let seed = from; seed < from + 50; seed++) {
     const r = await test({ ...opts, seed, dir: `${opts.dir}-${seed}` });
     if (verdicts(r) === want) return r;
   }
@@ -99,8 +99,8 @@ function reviewFor(results, disagreeFirst) {
   const decisions = due.map((r, i) => ({ run_id: r.run_id, decision: disagreeFirst && i === 0 ? 'disagree' : 'agree', note: disagreeFirst && i === 0 ? 'The customer withdrew the request; the grade still stands by the rule.' : '', decided_at: tick() }));
   return buildReview({ packs: results, reviewer: { name: 'Fixture Reviewer (test)', role: 'reviewer' }, decisions, startedAt, draftShownAt: tick() });
 }
-const ccBuggy = await test({ fixed: false, seed: 20261222, dir: 'cc-buggy', port: 47223, claims: QUESTIONS });
-const ccFixed = await test({ fixed: true, seed: 20261223, dir: 'cc-fixed', port: 47224, claims: QUESTIONS });
+const ccBuggy = await firstSeed({ fixed: false, seed: 20261222, dir: 'cc-buggy', port: 47223, claims: QUESTIONS }, 'Fails,Fails');
+const ccFixed = await firstSeed({ fixed: true, seed: 20261223, dir: 'cc-fixed', port: 47224, claims: QUESTIONS }, 'Holds,Holds');
 const fraiIssuer = { name: 'FRAI (TEST KEY, fixtures only)' };
 const fraiTool = { name: 'frai-claim-check', version: 'fixtures', engine: 'frai-claim' };
 const ccReview = reviewFor(ccBuggy.results, true);

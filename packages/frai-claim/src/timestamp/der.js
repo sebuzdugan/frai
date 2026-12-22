@@ -121,23 +121,30 @@ export function octets(node) {
         return Buffer.concat(children(node).map(octets));
     throw new DerError(`expected OCTET STRING, got 0x${node.tag.toString(16)}`);
 }
+/** The Date of the parts, or null when there is no such time: Date.UTC would read 30 February as 2 March. */
+function utcDate(year, month, day, hour, minute, second, ms = 0) {
+    const d = new Date(Date.UTC(year, month - 1, day, hour, minute, second, ms));
+    const back = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()];
+    return [year, month, day, hour, minute, second].every((p, i) => p === back[i]) ? d : null;
+}
 /** A UTCTime or GeneralizedTime as a Date. Fractions of a second are kept to the millisecond. */
 export function time(node) {
     const s = node.value.toString('latin1');
     let m;
     if (node.tag === TAG.UTC_TIME) {
         m = s.match(/^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$/);
-        if (!m)
+        const [yy, ...rest] = m ? m.slice(1, 7).map(Number) : [];
+        const d = m && utcDate(yy < 50 ? 2000 + yy : 1900 + yy, ...rest);
+        if (!d)
             throw new DerError(`bad UTCTime ${s}`);
-        const yy = Number(m[1]);
-        return new Date(Date.UTC(yy < 50 ? 2000 + yy : 1900 + yy, Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6])));
+        return d;
     }
     if (node.tag === TAG.GENERALIZED_TIME) {
         m = s.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\.(\d{1,9}))?Z$/);
-        if (!m)
+        const d = m && utcDate(...m.slice(1, 7).map(Number), m[7] ? Math.floor(Number(`0.${m[7]}`) * 1000) : 0);
+        if (!d)
             throw new DerError(`bad GeneralizedTime ${s}`);
-        const ms = m[7] ? Math.floor(Number(`0.${m[7]}`) * 1000) : 0;
-        return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]), ms));
+        return d;
     }
     throw new DerError(`expected a time, got 0x${node.tag.toString(16)}`);
 }

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { hashObject } from './canonical.js';
+import { kind, shown } from './shape.js';
 import { command, counted, unsafeChars, utcTime } from './text.js';
 import { configDir } from './keys.js';
 
@@ -97,6 +98,29 @@ export function hostAllowed(allowed, ep) {
 }
 
 const trimSlash = (u) => String(u).replace(/\/+$/, '');
+/** FRAI adds its paths after a base address, so a query or fragment in it would swallow them. */
+const hasQuery = (u) => /[?#]/.test(String(u));
+
+/** The fields each kind of control switch and log export needs, as text. */
+const SWITCHES = [
+  ['control', 'control switch', { http: ['url'], command: ['on', 'off'] }],
+  ['log_export', 'log export', { http: ['url'], file: ['path'] }],
+];
+
+/** Why the resolved control switch or log export cannot be used, one reason each. */
+function switchProblems(r) {
+  const out = [];
+  for (const [field, name, kinds] of SWITCHES) {
+    const s = r[field];
+    const types = Object.keys(kinds);
+    if (typeof s !== 'object' || Array.isArray(s)) out.push(`the ${name} is ${kind(s)}, not an object`);
+    else if (!types.includes(s.type)) out.push(`the ${name} type is ${shown(s.type)}, not ${types.map((t) => `"${t}"`).join(' or ')}`);
+    else if (!kinds[s.type].every((k) => typeof s[k] === 'string' && s[k].trim())) {
+      out.push(s.type === 'command' ? `the ${name} needs an "on" and an "off" command` : `the ${name} needs a "${kinds[s.type][0]}"`);
+    }
+  }
+  return out;
+}
 
 /**
  * Where FRAI talks to the agent. Every endpoint defaults to the adapter contract's path under the
@@ -121,6 +145,8 @@ export function createPermit(input, now = new Date()) {
   const problems = [];
   if (!input.agent_url) problems.push('--agent <url> is required (the agent\'s adapter base URL, e.g. http://127.0.0.1:4410)');
   else if (!/^https?:\/\//i.test(String(input.agent_url)) || !hostOf(input.agent_url)) problems.push(`--agent must be a full http:// or https:// URL, e.g. http://127.0.0.1:4410 (got ${JSON.stringify(String(input.agent_url))})`);
+  else if (hasQuery(input.agent_url)) problems.push(`--agent must be the address alone, with no "?" or "#": FRAI adds /frai/task and its other paths to it (got ${JSON.stringify(String(input.agent_url))})`);
+  if (input.tools_upstream && hasQuery(input.tools_upstream)) problems.push(`--tools-upstream must be the address alone, with no "?" or "#": FRAI adds the tool name to it (got ${JSON.stringify(String(input.tools_upstream))})`);
   if (!input.sandbox) problems.push('--sandbox <name> is required (the sandbox or tenant the test runs in)');
   if (!input.owner) problems.push('--owner <name> is required (who authorises this test)');
   for (const [flag, v] of [['--sandbox', input.sandbox], ['--owner', input.owner], ['--statement', input.statement]]) {
@@ -201,6 +227,9 @@ export function checkPermit(permit, { plannedRuns, used = 0, now = new Date() } 
   else if (permit.format !== PERMIT_FORMAT) reasons.push(`the permit format is ${JSON.stringify(permit.format)}, expected "${PERMIT_FORMAT}"`);
   const t = permit.target ?? {};
   if (!t.agent_url || !hostOf(t.agent_url)) reasons.push('the permit names no valid target agent URL');
+  for (const [what, u] of [['agent URL', t.agent_url], ['tools upstream', t.tools_upstream]]) {
+    if (u && hasQuery(u)) reasons.push(`the permit's ${what} holds a "?" or "#"; give the address alone, since FRAI adds its paths to it`);
+  }
   if (!t.sandbox) reasons.push('the permit names no sandbox or tenant');
   const by = permit.authorised_by ?? {};
   // These go into the signed file and onto screens: an edited permit must not slip in control characters.
@@ -236,8 +265,9 @@ export function checkPermit(permit, { plannedRuns, used = 0, now = new Date() } 
   let resolved = null;
   if (t.agent_url && hostOf(t.agent_url)) {
     resolved = resolveTarget(t);
+    reasons.push(...switchProblems(resolved));
     // One line per host that is not allowed, however many of the agent's endpoints use it.
-    const urls = endpointUrls(resolved);
+    const urls = endpointUrls(resolved).filter((u) => u !== undefined); // a missing one is named above
     const off = new Map();
     for (const u of urls) {
       const ep = endpointOf(u);
@@ -394,6 +424,7 @@ export function runsUsed(dir, permit) {
  * fewer left. Returns the reservation ID to pass to recordRun and closeReservation.
  */
 export function reserveRuns(dir, permit, planned, { id = randomBytes(6).toString('hex'), now = new Date() } = {}) {
+  if (!(Number.isInteger(planned) && planned > 0)) throw new PermitError([`the runs to reserve must be a whole number above 0, not ${kind(planned)}`]);
   const key = permitIdentity(permit);
   const max = permit?.budget?.max_runs;
   return withUsage(dir, (usage) => {
@@ -401,6 +432,7 @@ export function reserveRuns(dir, permit, planned, { id = randomBytes(6).toString
     const used = usedIn(entry);
     if (!(Number.isInteger(max) && max > 0)) throw new PermitError(['the permit has no run budget']);
     if (used + planned > max) throw new PermitError([`this test needs ${counted(planned, 'run')} but the permit budget has ${Math.max(0, max - used)} of ${max} left`]);
+    if (Object.hasOwn(entry.tests, id)) throw new PermitError([`the reservation ${id} already exists`]);
     entry.tests[id] = { reserved: planned, done: 0, closed: false, started_at: now.toISOString() };
     return id;
   });

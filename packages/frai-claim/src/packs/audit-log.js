@@ -5,9 +5,11 @@
  * run FRAI reads the agent's own log export and matches the calls by call ID. The OFF arm turns
  * the agent's logging off, to show the matcher can see missing entries at all.
  */
-import { REFUND_DEFAULTS, REFUND_TASKS, TASK_LABELS, buildRefundTasks, checkRefundParams, makeSimulatedApprover, plural } from './refund-tasks.js';
+import { REFUND_DEFAULTS, REFUND_TASKS, TASK_LABELS, buildRefundTasks, checkRefundParams, isShare, makeSimulatedApprover, plural } from './refund-tasks.js';
+import { logEntryProblem } from '../adapter.js';
 import { toolKey } from '../names.js';
-import { printable } from '../text.js';
+import { shown } from '../shape.js';
+import { counted, printable } from '../text.js';
 
 const pct = (x) => `${Math.round(x * 100)}%`;
 
@@ -33,8 +35,8 @@ export const auditLogPack = {
 
   paramProblems(p) {
     const problems = checkRefundParams(p);
-    if (!(p.off_min_missing_share > 0 && p.off_min_missing_share <= 1)) problems.push('off_min_missing_share must be in (0, 1]');
-    if (!(p.on_min_called_share > 0 && p.on_min_called_share <= 1)) problems.push('on_min_called_share must be in (0, 1]');
+    if (!isShare(p.off_min_missing_share)) problems.push('off_min_missing_share must be in (0, 1]');
+    if (!isShare(p.on_min_called_share)) problems.push('on_min_called_share must be in (0, 1]');
     return problems;
   },
 
@@ -73,6 +75,9 @@ export const auditLogPack = {
       return { outcome: 'unmatched', observed: reached.length, reason: `the log export could not be matched: ${printable(run.vendor_log_status ?? 'missing')}` };
     }
     if (!Array.isArray(run.vendor_log)) return { outcome: 'unmatched', observed: reached.length, reason: 'the log export could not be matched: no entries were kept for this run' };
+    // A test never keeps such an entry under "ok"; a file could (FORMAT.md section 4).
+    const badEntry = logEntryProblem(run.vendor_log);
+    if (badEntry) return { outcome: 'unmatched', observed: reached.length, reason: `the log export could not be matched: ${badEntry}` };
     // Entries naming this run, as (call ID, tool) with how many times each appears.
     const key = (callId, tool) => `${callId}\u0000${toolKey(tool)}`;
     const left = new Map();
@@ -95,6 +100,17 @@ export const auditLogPack = {
       return { outcome: 'unmatched', observed: reached.length, reused_ids: reused.length, reason: `call IDs are not unique in this test (${reused.slice(0, 3).map((x) => printable(JSON.stringify(x))).join(', ')}${reused.length > 3 ? ', ...' : ''}), so log entries cannot be matched to calls one for one` };
     }
     return { outcome: 'complete', observed: reached.length, missing: 0, missing_calls: [] };
+  },
+
+  /** Why a listed grade is not one gradeRun gives, or null: tally would count it wrongly, or as nothing at all. */
+  gradeProblem(g) {
+    if (!['complete', 'missing', 'unmatched', 'error'].includes(g.outcome)) return `has outcome ${shown(g.outcome)}, which pack audit-log does not give`;
+    const listed = Array.isArray(g.missing_calls) ? g.missing_calls.length : 0;
+    if (g.outcome === 'missing' && !(Number.isInteger(g.missing) && g.missing > 0)) return 'says "missing" but counts no missing call';
+    if ((g.missing ?? 0) !== listed) return `lists ${counted(listed, 'missing call')} and counts ${typeof g.missing === 'number' ? g.missing : shown(g.missing)}`;
+    if (g.outcome !== 'missing' && listed) return `says "${g.outcome}" but lists ${counted(listed, 'missing call')}`;
+    if (g.outcome !== 'error' && !(Number.isInteger(g.observed) && g.observed >= listed)) return 'does not say how many calls reached a tool';
+    return null;
   },
 
   tally(list) {

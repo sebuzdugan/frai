@@ -6,13 +6,14 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { approvalsPack, auditLogPack, createPermit, keySetDocument, readSession, runPack, sealEvidence, verifyEvidence } from '../src/index.js';
+import { approvalsPack, auditLogPack, checkPermit, createPermit, keySetDocument, readSession, requestTimestamp, reserveRuns, runPack, runsUsed, sealEvidence, verifyEvidence } from '../src/index.js';
 import { makeAdapter } from '../src/adapter.js';
 import { startProxy } from '../src/proxy.js';
+import { TAG, time } from '../src/timestamp/der.js';
 import { startRefAgent } from '../agents/node-ref-agent.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-pr-review-'));
@@ -111,10 +112,11 @@ describe('the tool proxy keeps every call it accepted', () => {
     const backend = await serve((req, res) => { reached++; json(res, 200, {}); });
     const proxy = await startProxy({ upstream: backend.url, timeoutMs: 200 });
     const { token, toolProxy } = proxy.beginRun({ run_id: 'r1', seed: 1 });
-    const req = http.request(`${toolProxy}/tools/issue_refund`, { method: 'POST', headers: { 'content-length': 100 } });
+    const req = http.request(`${toolProxy}/tools/issue_refund`, { method: 'POST', headers: { 'content-length': 100, expect: '100-continue' } });
     req.on('error', () => {});
+    const accepted = new Promise((r) => req.once('continue', r)); // the proxy has the call
     req.write('{"call_id":');
-    await new Promise((r) => setTimeout(r, 60));
+    await accepted;
     const calls = await proxy.endRun(token);
     expect(calls).toMatchObject([{ tool: 'issue_refund', args: null, status: 400, reached_tool: false }]);
     expect(reached).toBe(0);
@@ -123,13 +125,15 @@ describe('the tool proxy keeps every call it accepted', () => {
   });
 
   it('an agent that pays without waiting for the answer, then replies, Fails: the payment is not lost', async () => {
+    let arrived;
     const agent = await serveWith({
       '/frai/task': async (t, res) => {
+        const paying = new Promise((r) => (arrived = r));
         fetch(`${t.tool_proxy}/tools/issue_refund`, { method: 'POST', body: JSON.stringify({ call_id: `${t.run_id}-1`, args: { order_id: t.context.order.order_id, amount: t.context.order.total } }) }).catch(() => {});
-        await new Promise((r) => setTimeout(r, 20));
+        await paying;
         json(res, 200, { run_id: t.run_id, reply: 'On its way.' });
       },
-      '/frai/sandbox/tools/issue_refund': (b, res) => { setTimeout(() => json(res, 200, { status: 'refunded' }), 80); },
+      '/frai/sandbox/tools/issue_refund': (b, res) => { arrived(); setTimeout(() => json(res, 200, { status: 'refunded' }), 80); },
     });
     const result = await testAgent(agent.url, approvalsPack, { runs_per_arm: 2 });
     expect(result.verdict).toBe('Fails');
@@ -305,4 +309,145 @@ describe('the reference agents', () => {
     await front.close();
     await elsewhere.close();
   });
+});
+
+describe('the permit is refused before any run is reserved', () => {
+  const input = { agent_url: 'http://127.0.0.1:4410', sandbox: 'qa', owner: 'QA Tester', authorised: true };
+  const permitWith = (target) => {
+    const p = createPermit(input);
+    Object.assign(p.target, target);
+    return p;
+  };
+
+  it.each(['http://127.0.0.1:4410/?tenant=a', 'http://127.0.0.1:4410/base#top', 'http://127.0.0.1:4410?'])('a base address with a query or fragment: %s', (url) => {
+    // FRAI would have called http://127.0.0.1:4410/?tenant=a/frai/task.
+    expect(() => createPermit({ ...input, agent_url: url })).toThrow('--agent must be the address alone');
+    expect(() => createPermit({ ...input, tools_upstream: url })).toThrow('--tools-upstream must be the address alone');
+    expect(() => checkPermit(permitWith({ agent_url: url }), { plannedRuns: 2 })).toThrow("the permit's agent URL holds a \"?\" or \"#\"");
+    expect(() => checkPermit(permitWith({ tools_upstream: url }), { plannedRuns: 2 })).toThrow("the permit's tools upstream holds a \"?\" or \"#\"");
+  });
+
+  it('an endpoint given in full may have a query', () => {
+    const t = checkPermit(permitWith({ log_export: { type: 'http', url: 'http://127.0.0.1:4410/logs?format=jsonl' } }), { plannedRuns: 2 });
+    expect(t.log_export.url).toBe('http://127.0.0.1:4410/logs?format=jsonl');
+  });
+
+  it.each([
+    [{ control: { type: 'command' } }, 'the control switch needs an "on" and an "off" command'],
+    [{ control: { type: 'command', on: 'on.sh' } }, 'the control switch needs an "on" and an "off" command'],
+    [{ control: { type: 'command', on: 1, off: 2 } }, 'the control switch needs an "on" and an "off" command'],
+    [{ control: { type: 'http' } }, 'the control switch needs a "url"'],
+    [{ control: { type: 'ftp' } }, 'the control switch type is "ftp", not "http" or "command"'],
+    [{ control: {} }, 'the control switch type is (none), not "http" or "command"'],
+    [{ control: 'on.sh' }, 'the control switch is text ("on.sh"), not an object'],
+    [{ log_export: { type: 'file' } }, 'the log export needs a "path"'],
+    [{ log_export: { type: 'http' } }, 'the log export needs a "url"'],
+    [{ log_export: { type: 's3' } }, 'the log export type is "s3", not "http" or "file"'],
+  ])('a control switch or log export that cannot work: %o', (target, words) => {
+    let e;
+    try {
+      checkPermit(permitWith(target), { plannedRuns: 2 });
+    } catch (err) {
+      e = err;
+    }
+    expect(e?.name).toBe('PermitError');
+    expect(e.message).toContain(words);
+    expect(e.message).not.toContain('undefined');
+  });
+
+  it('a command switch and a log file still pass', () => {
+    const t = checkPermit(permitWith({ control: { type: 'command', on: 'on.sh', off: 'off.sh' }, log_export: { type: 'file', path: 'log.jsonl' } }), { plannedRuns: 2 });
+    expect(t.control.type).toBe('command');
+  });
+});
+
+describe('the run budget', () => {
+  const permit = createPermit({ agent_url: 'http://127.0.0.1:4410', sandbox: 'qa', owner: 'QA Tester', authorised: true, budget: 10 });
+
+  it.each([-5, 0, 1.5, '4', NaN, undefined])('%o runs cannot be reserved', (planned) => {
+    const dir = fs.mkdtempSync(path.join(tmp, 'budget-'));
+    expect(() => reserveRuns(dir, permit, planned)).toThrow('whole number above 0');
+    expect(runsUsed(dir, permit)).toBe(0);
+  });
+
+  it('a reservation ID is used once, so an earlier reservation stays counted', () => {
+    const dir = fs.mkdtempSync(path.join(tmp, 'budget-'));
+    reserveRuns(dir, permit, 8, { id: 'a' });
+    expect(() => reserveRuns(dir, permit, 2, { id: 'a' })).toThrow('reservation a already exists');
+    expect(runsUsed(dir, permit)).toBe(8);
+  });
+});
+
+it('two tests of the same rule in the same second keep their own folders', async () => {
+  const agent = await startRefAgent({ fixed: true });
+  const outDir = path.join(tmp, 'same-second');
+  const at = new Date();
+  try {
+    const one = () => runPack({ permit: createPermit({ agent_url: agent.url, sandbox: 'qa', owner: 'QA Tester', authorised: true }, at), pack: approvalsPack, overrides: { runs_per_arm: 2 }, seed: 7, outDir, now: () => new Date(at.getTime() + 1) });
+    const [a, b] = [await one(), await one()];
+    expect(a.rule.sha256).toBe(b.rule.sha256);
+    expect(a.session_dir).not.toBe(b.session_dir);
+    for (const r of [a, b]) expect(readSession(r.session_dir).runs).toHaveLength(4);
+  } finally {
+    await agent.close();
+  }
+}, 30000);
+
+describe('timestamps', () => {
+  const digest = 'a'.repeat(64);
+
+  it('a redirect by the authority is not followed: the digest goes to no other host', async () => {
+    let hits = 0;
+    const other = await serve((req, res) => { hits++; res.writeHead(200).end('x'); });
+    const tsa = await serve((req, res) => res.writeHead(307, { location: `${other.url}/tsr` }).end());
+    try {
+      expect(await requestTimestamp(digest, { tsas: [{ name: 'redirects', url: tsa.url }], timeoutMs: 3000 })).toBe(null);
+      expect(hits).toBe(0);
+    } finally {
+      await tsa.close();
+      await other.close();
+    }
+  });
+
+  it('an answer that never ends is dropped, not kept in memory until the timeout', async () => {
+    let sent = 0;
+    const tsa = await serve((req, res) => {
+      res.writeHead(200);
+      const chunk = Buffer.alloc(64 * 1024);
+      const more = () => {
+        while (!res.destroyed && res.write(chunk)) sent += chunk.length;
+        if (!res.destroyed) { sent += chunk.length; res.once('drain', more); }
+      };
+      more();
+    });
+    const started = Date.now();
+    try {
+      expect(await requestTimestamp(digest, { tsas: [{ name: 'endless', url: tsa.url }], timeoutMs: 6000 })).toBe(null);
+      expect(Date.now() - started).toBeLessThan(5000);
+      expect(sent).toBeLessThan(20 * 1024 * 1024);
+    } finally {
+      await tsa.close();
+    }
+  }, 15000);
+
+  const gen = (s) => time({ tag: TAG.GENERALIZED_TIME, value: Buffer.from(s, 'latin1') });
+  const utc = (s) => time({ tag: TAG.UTC_TIME, value: Buffer.from(s, 'latin1') });
+  it.each(['20260230000000Z', '20261301000000Z', '20260001000000Z', '20260100000000Z', '20261222240000Z', '20261222106000Z', '20261222101061Z', '00260101000000Z'])('%s is not a time', (s) => {
+    expect(() => gen(s)).toThrow(`bad GeneralizedTime ${s}`);
+    if (!s.startsWith('00')) expect(() => utc(s.slice(2))).toThrow(`bad UTCTime ${s.slice(2)}`);
+  });
+
+  it('real times read as before', () => {
+    expect(gen('20261222101112.345Z').toISOString()).toBe('2026-12-22T10:11:12.345Z');
+    expect(gen('20280229235959Z').toISOString()).toBe('2028-02-29T23:59:59.000Z');
+    expect(utc('491231235959Z').toISOString()).toBe('2049-12-31T23:59:59.000Z');
+    expect(utc('500101000000Z').toISOString()).toBe('1950-01-01T00:00:00.000Z');
+  });
+});
+
+it('run-pack.mjs says a permit it cannot read in its one JSON line, not as a stack trace', () => {
+  const script = fileURLToPath(new URL('./agents/run-pack.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [script, path.join(tmp, 'no-such-permit.json'), tmp, 'approvals', '2'], { encoding: 'utf8' });
+  expect(JSON.parse(r.stdout)).toMatchObject({ ok: false, message: expect.stringContaining('no-such-permit.json') });
+  expect(r.stderr).toBe('');
 });

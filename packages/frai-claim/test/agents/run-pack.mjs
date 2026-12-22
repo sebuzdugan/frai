@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import { getPack, runPack } from '../../src/index.js';
 
 const [permitFile, outDir, packId, runs] = process.argv.slice(2);
-const permit = JSON.parse(fs.readFileSync(permitFile, 'utf8'));
 try {
+  const permit = JSON.parse(fs.readFileSync(permitFile, 'utf8'));
   const r = await runPack({ permit, pack: getPack(packId), overrides: { runs_per_arm: Number(runs) }, seed: 7, outDir, onEvent: (e) => e.type === 'run' && process.stdout.write(`run ${e.run?.run_id ?? ''}\n`) });
   console.log(JSON.stringify({ ok: true, verdict: r.verdict }));
 } catch (e) {

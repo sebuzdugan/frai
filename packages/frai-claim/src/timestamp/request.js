@@ -22,6 +22,21 @@ export const TSAS = [
   { name: 'DigiCert', url: 'http://timestamp.digicert.com' },
 ];
 
+/** A token with its certificates is under 10 KB: anything much larger is not one. */
+const MAX_TOKEN_BYTES = 256 * 1024;
+
+/** The body of an answer, given up on once it is larger than a token can be. */
+async function readToken(res) {
+  const parts = [];
+  let size = 0;
+  for await (const chunk of res.body) {
+    size += chunk.length;
+    if (size > MAX_TOKEN_BYTES) throw new Error('the answer is too large to be a timestamp token');
+    parts.push(chunk);
+  }
+  return Buffer.concat(parts);
+}
+
 /**
  * Stamp a digest, FreeTSA first, then DigiCert. A reply is kept only when it passes full RFC 3161
  * verification against the pinned roots, including the nonce sent.
@@ -36,10 +51,11 @@ export async function requestTimestamp(sha256, opts = {}) {
         method: 'POST',
         headers: { 'Content-Type': 'application/timestamp-query' },
         body: new Uint8Array(timestampRequest(sha256, nonce)),
+        redirect: 'error', // the digest goes to the named authority and to no other host
         signal: AbortSignal.timeout(opts.timeoutMs ?? 8000),
       });
       if (!res.ok) continue;
-      const token = Buffer.from(await res.arrayBuffer());
+      const token = await readToken(res);
       const checked = verifyTimestamp(token, sha256, { trustedRoots: opts.trustedRoots, nonce });
       if (!checked.ok) continue;
       return { tsa: tsa.name, token: token.toString('base64'), time: checked.time };
