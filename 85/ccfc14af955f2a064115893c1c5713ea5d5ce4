@@ -1,0 +1,24 @@
+packages/frai-claim/src/text.js
+  s_ba30fff77c85e6::t_ef4ac6854f1d59 327-329
+  s_ba30fff77c85e6::t_bfb4aacbf6be2b 360,363,387
+  s_ba30fff77c85e6::t_65f1c7e3680b53 353-354
+  s_ba30fff77c85e6::t_244f6a6b0123e9 290
+  s_ba30fff77c85e6::t_5da83719570d67 355
+  s_ba30fff77c85e6::t_2145d040b09b14 403-406,411,415
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "85ccfc14af955f2a064115893c1c5713ea5d5ce4",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
