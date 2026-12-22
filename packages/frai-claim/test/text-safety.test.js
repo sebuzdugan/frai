@@ -764,13 +764,17 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
   });
   // Round 9 review: a root inside common English words is a longer stem, so these words pass
   // while the EU words above are still refused ("Habilité", "Sigillato", "Credenciado", "Minősített").
-  it.each(['Coachability', 'Rehabilitation', 'Sigil', 'Credence', 'Luminosity', 'Motorized', 'Entomology', 'Contraceptives'])('"Fraisse %s" and "Frain %s" pass', (w) => {
+  it.each(['Coachability', 'Rehabilitation', 'Rehabilitación', 'Sigil', 'Credence', 'Luminosity', 'Motorized', 'Motorización', 'Entomology', 'Contraceptives'])('"Fraisse %s" and "Frain %s" pass', (w) => {
     expect(fraiNameReason(`Fraisse ${w}`)).toBe(null);
     expect(fraiNameReason(`Frain ${w}`)).toBe(null);
   });
   it.each([
     ['Fraisse Habilité', 'habilite'], ['Fraisse Habilitado', 'habilitad'], ['Fraisse Sigillato', 'sigill'], ['Frain Credenciado', 'credenci'], ['Fraisse Minősített', 'minosite'],
     ['Fraisse Minősítő', 'minosito'], ['Fraisse Otoriziran', 'otorizir'], ['Fraisse Omologato', 'omologat'], ['Fraisse Omologazione', 'omologaz'], ['Fraisse Aceptado', 'aceptad'],
+    // and the forms the longer stems missed (second round 9 review)
+    ['Fraisse Aceptación', 'aceptac'], ['Fraiaceptación', 'aceptac'], ['Fraisse Aceptable', 'aceptab'], ['Fraisse Omologare', 'omologar'], ['Fraiomologare', 'omologar'],
+    ['Fraisse Otorizatsiya', 'otorizats'], ['Fraisse Sigilare', 'sigilar'], ['Fraisse Credenziali', 'credenzial'],
+    ['Fraisse Habilitación', 'habilitacion'], ['Fraisse Habilitação', 'habilitacao'], ['Fraisse Habilitar', 'habilitar'], ['Fraisse Habilitation', 'habilitation'], ['Fraihabilitación', 'habilitacion'],
   ])('%j is refused by the stem %j', (name, stem) => {
     expect(fraiNameReason(name)).toMatchObject({ kind: 'vouching', stem });
   });
@@ -823,6 +827,14 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
     // The word as it is read: a part of a joined word, or letters that only fold into another alphabet.
     ['Fraisse-Ελλάς', 'write the whole name in one alphabet', 'Fraisse'],
     ['Fraisse \u{1d6e2}\u{1d6e3}', 'write the whole name in one alphabet', 'Fraisse'],
+    // Initials only from letters drawn and said as the same Latin letter: В.Р. is V.R., not B.P. (second review).
+    ['Fraisse В.Р.', 'write the whole name in one alphabet', 'Fraisse'],
+    ['Fraisse Η.Β.', 'write the whole name in one alphabet', 'Fraisse'],
+    ['Fraisse ВВС', 'write the whole name in one alphabet', 'Fraisse'],
+    ['Fraisse Н.е.с.т.о.р.', 'write the whole name in one alphabet', 'Fraisse'],
+    ['Fraisse К.М.', 'write the whole name in one alphabet', 'Fraisse K.M.'],
+    // A mixed word is written only in the alphabet most of its letters are in, never in Latin look-alikes.
+    ['Fraisse Нестоn', 'use a name without "Нестоn"', 'Fraisse'],
   ])('%j: %s, %j (round 9)', (name, advice, suggestion) => {
     expect(fraiNameRefusal(name)).toMatchObject({ advice, suggestion });
   });

@@ -77,6 +77,8 @@ describe('KN8-2: seal refuses a control character in the issuer name as it refus
   it('controlOnly (a frai-tested seal): only a control character is refused, and the name may read as FRAI', () => {
     expect(fraiNameRefusal('FRAI\u200b', { controlOnly: true })).toMatchObject({ advice: 'type it without the control character', suggestion: 'FRAI' });
     expect(fraiNameRefusal('FRAI', { controlOnly: true })).toBe(null);
+    // Too long to show: still only to be typed without the character, never "use your own name".
+    expect(fraiNameRefusal(`FRAI ${'x'.repeat(90)}\u200b`, { controlOnly: true })).toMatchObject({ advice: 'type it without the control character', suggestion: null });
     expect(fraiNameRefusal('Fraisse \u0418\u0432\u0430\u043d', { controlOnly: true })).toBe(null);
     expect(fraiNameRefusal('Fraisse \u0418\u0432\u0430\u043d')).toMatchObject({ advice: 'write the whole name in one alphabet', suggestion: 'Fraisse' });
   });

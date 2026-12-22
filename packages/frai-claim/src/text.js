@@ -491,25 +491,26 @@ const VOUCHING = [
   // Hungarian
   'teszt', 'ellenorz', 'jovahagy', 'tanusit', 'hitelesit', 'ajanlo', 'pecset', 'megbizhat', 'engedely', 'biztonsag', 'hivatalos', 'minosite', 'minosito', 'minositv', 'bevizsgal', 'igazol',
   // French, Spanish, Italian, Portuguese and Romanian
-  'approuv', 'aprob', 'aprov', 'garant', 'homolog', 'omologat', 'omologaz', 'agree', 'autoris', 'autoriz', 'officiel', 'oficial', 'ufficial', 'confian', 'fiduc',
+  'approuv', 'aprob', 'aprov', 'garant', 'homolog', 'omologat', 'omologaz', 'omologar', 'agree', 'autoris', 'autoriz', 'officiel', 'oficial', 'ufficial', 'confian', 'fiduc',
   'sceau', 'sicur', 'collaud', 'ispezion', 'acredit', 'avalad', 'controle', 'controllat', 'reconn', 'riconosc', 'fiable', 'comprob', 'revisad', 'seguro',
-  'confiab', 'confiav', 'affidab', 'siguran', 'recommand', 'eprouv', 'habilitad', 'habilite', 'labellis', 'scelle', 'probad', 'recomend', 'evaluad', 'inspecc', 'aceptad',
-  'asegur', 'sellad', 'raccomand', 'consigliat', 'sigill', 'sigilat', 'fidat', 'provat', 'vagliat', 'accettat', 'comprov', 'inspecion', 'fiavel', 'credenci', 'selad',
+  'confiab', 'confiav', 'affidab', 'siguran', 'recommand', 'eprouv', 'habilitad', 'habilite', 'labellis', 'scelle', 'probad', 'recomend', 'evaluad', 'inspecc', 'aceptad', 'aceptac', 'aceptab',
+  'asegur', 'sellad', 'raccomand', 'consigliat', 'sigill', 'sigilat', 'sigilar', 'fidat', 'provat', 'vagliat', 'accettat', 'comprov', 'inspecion', 'fiavel', 'credenci', 'credenzial', 'selad',
   'reconhec', 'avaliad', 'recomand', 'incredere',
   // Irish and Maltese
   'tastail', 'seiceail', 'ceadait', 'deimhnit', 'fiorait', 'bailiocht', 'sealait', 'iontaof', 'rathait', 'udarait', 'creidiun', 'formhuin', 'sabhail',
   'oifigiu', 'comhlion', 'rakkomand', 'awtoriz', 'ufficjal', 'sikur', 'kontrollat',
   // Bulgarian and Greek, in Latin letters
-  'preporach', 'zapechat', 'otorizir', 'bezopas', 'ofitsial', 'elegmen', 'pistopoi', 'egekrim', 'epikyr', 'episim', 'engyim', 'axiopist', 'sfragism',
+  'preporach', 'zapechat', 'otorizir', 'otorizats', 'bezopas', 'ofitsial', 'elegmen', 'pistopoi', 'egekrim', 'epikyr', 'episim', 'engyim', 'axiopist', 'sfragism',
   'synistom', 'asfales',
 ];
 
 /**
  * Words that vouch for something only as a whole word, as they are common inside other words
  * ("Integrated", "Upgraded", "Compasses", "Provence", "Sigurd"): "Fraisse Rated" is refused,
- * "Fraisse Integrated" is not. Data for the name check, not wording.
+ * "Fraisse Integrated" is not. The habilitation words are whole words so "Rehabilitation" and
+ * "Rehabilitación" pass (round 9 review). Data for the name check, not wording.
  */
-const WHOLE_WORDS = ['proven', 'rated', 'graded', 'passes', 'sigur'];
+const WHOLE_WORDS = ['proven', 'rated', 'graded', 'passes', 'sigur', 'habilitacion', 'habilitacao', 'habilitar', 'habilitation'];
 const LONGEST_WHOLE = Math.max(...WHOLE_WORDS.map((w) => w.length));
 
 // i and l are drawn alike in many fonts ("SEAI", "VAlID"), so either stands for the other.
@@ -1079,8 +1080,10 @@ function lookAlikeIn(script, latin) {
 /**
  * A word that mixes scripts, written in one script with a look-alike for each letter of another
  * ("Mосква" as "Москва", "Aθήνα" as "Αθήνα", "FRAІSSE" as "FRAISSE"; round 8 review): the script
- * most of its letters are in, or the next that works, or Latin beside Chinese, Japanese or Korean
- * letters, which may be written with it ("東京ΑΙ" as "東京AI"); null when none does.
+ * most of its letters are in (on a tie, each), or Latin beside Chinese, Japanese or Korean letters,
+ * which may be written with it ("東京ΑΙ" as "東京AI"); null when none does. Never a script with
+ * fewer of its letters, which would spell the word in look-alikes ("Нестоn" is not "Hecton";
+ * round 9 review).
  */
 function inOneScript(word) {
   const chars = [...word];
@@ -1090,9 +1093,10 @@ function inOneScript(word) {
     const s = scriptOf(c)?.[0];
     if (s) count.set(s, (count.get(s) ?? 0) + 1);
   }
-  // Most letters first; on a tie, the script that comes first in the word.
-  const order = [...count].sort((a, b) => b[1] - a[1]).map(([s]) => s);
-  if (!order.includes('Latin')) order.push('Latin');
+  // The script most letters are in; on a tie, each, the one that comes first in the word first.
+  const most = Math.max(0, ...count.values());
+  const order = [...count].filter(([, n]) => n === most).map(([s]) => s);
+  if (!order.includes('Latin') && chars.some((c) => WITH_LATIN.some((x) => scriptOf(c)?.includes(x)))) order.push('Latin');
   for (const main of order) {
     const out = [];
     for (const c of chars) {
@@ -1113,11 +1117,15 @@ function inOneScript(word) {
 }
 
 /**
- * Initials in another alphabet in Latin letters, each letter as its look-alike ("Α.Ε." as "A.E.",
- * "ООО" as "OOO"): only letters on their own or up to 3 capitals, since a longer word would become
- * a look-alike spelling, not the word in Latin ("Нестор" is not "Hectop"; round 9 review). Null
+ * Initials in another alphabet in Latin letters ("Α.Ε." as "A.E.", "ООО" as "OOO"): only letters on
+ * their own or up to 3 capitals, and only letters drawn and said as the same Latin letter (not В,
+ * Р, С or Η, read B, P, C and H but said V, R, S and I), since otherwise they would become a
+ * look-alike spelling, not the name in Latin ("Нестор" is not "Hectop", "В.Р." is not "B.P."; round 9 review). Null
  * when it is not initials or a letter has no look-alike.
  */
+const SAID_AS_DRAWN = Object.fromEntries(
+  [...'АЕКМОТІЈаекмотіјΑΕΖΙΚΜΝΟΤαεζικμνοτ'].map((c, i) => [c, 'AEKMOTIJaekmotijAEZIKMNOTaezikmnot'[i]]),
+);
 function initialsInLatin(word) {
   const runs = word.match(/\p{L}+/gu) ?? [];
   const initials = runs.length > 0 && (runs.every((r) => [...r].length === 1) || (runs.length === 1 && [...runs[0]].length <= 3 && !/\p{Ll}/u.test(runs[0])));
@@ -1125,7 +1133,7 @@ function initialsInLatin(word) {
   let out = '';
   for (const c of word) {
     if (!lookAlikeScriptOf(c)) out += c;
-    else if (CONFUSABLE[c]?.length === 1 && /^[A-Za-z]$/.test(CONFUSABLE[c])) out += CONFUSABLE[c];
+    else if (SAID_AS_DRAWN[c]) out += SAID_AS_DRAWN[c];
     else return null;
   }
   return out;
@@ -1251,7 +1259,8 @@ export function fraiNameRefusal(name, { controlOnly = false } = {}) {
   // name typed without the control character, as it is (round 9 review).
   const plain = controlOnly ? changesFor(text, why)[0] : null;
   const found = plain ? (plain.name && [...plain.name].length <= SHOWN ? { suggestion: plain.name, advice: plain.advice } : null) : suggestionFor(text, why);
-  const otherwise = why.kind === 'alphabet' ? 'write the whole name in one alphabet' : "use your own name or your company's";
+  // On a frai-tested seal a name too long to show is still only to be typed without the character.
+  const otherwise = why.kind === 'alphabet' ? 'write the whole name in one alphabet' : plain ? 'type it without the control character' : "use your own name or your company's";
   return { reason: why, says, advice: found ? found.advice : otherwise, suggestion: found ? found.suggestion : null };
 }
 
