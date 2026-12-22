@@ -393,8 +393,10 @@ async function runReport(file, options) {
     }
     const bytes = fs.readFileSync(file);
     let v;
+    let fraiKeys;
     try {
-        v = Claim.verifyEvidence({ bytes, fraiKeys: Claim.loadFraiKeySet(options.keys) });
+        fraiKeys = Claim.loadFraiKeySet(options.keys);
+        v = Claim.verifyEvidence({ bytes, fraiKeys });
     }
     catch (e) {
         sayErr('', `Could not re-check ${file}: ${e.message}`);
@@ -405,7 +407,7 @@ async function runReport(file, options) {
         return 1;
     }
     const out = options.out ?? htmlPathFor(file);
-    fs.writeFileSync(path.resolve(out), Claim.renderReportHtml(JSON.parse(bytes.toString('utf8')), { fileName: path.basename(file), fileSha256: v.fileSha256 }));
+    fs.writeFileSync(path.resolve(out), Claim.renderReportHtml(JSON.parse(bytes.toString('utf8')), { fileName: path.basename(file), fileSha256: v.fileSha256, keySet: { official: fraiKeys.official, source: fraiKeys.source } }));
     const st = style();
     sayOut('', `${st.bold('frai\u00a0report')}  wrote ${out}  ${st.dim(`(from ${file}, which checks out)`)}`);
     return 0;

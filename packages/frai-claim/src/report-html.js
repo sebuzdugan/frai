@@ -12,7 +12,7 @@
  */
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS, shellArg } from './format.js';
 import { money } from './packs/refund-tasks.js';
-import { describeMiss, missingActions, offSuffix, runNumbers, sentence } from './report.js';
+import { SUPPLIED_KEY_SET_NOTE, describeMiss, missingActions, offSuffix, runNumbers, sentence } from './report.js';
 import { isTestKey, printable, utcTime } from './text.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
 
@@ -36,6 +36,8 @@ const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '0%');
 
 /** "21 Dec 2026, 19:07 UTC": every reader sees the same text. */
 export const utc = utcTime;
+/** A field as text, or '' when the file has none (never "undefined" or "null" on the page). */
+const text = (v) => (typeof v === 'string' ? v.trim() : '');
 
 /** "21 Dec 2026, 22:10 to 22:11 UTC" on one day; both dates in full when the runs span days. */
 export function runSpan(from, to) {
@@ -116,9 +118,12 @@ function barsHtml({ bars, note }) {
   return `<div class="bars"><div class="bar-rows" aria-hidden="true">${bars.map(row).join('')}</div>${note ? `<p class="bars-note">${esc(note)}</p>` : ''}</div>`;
 }
 
+/** Whether a claim's words name another amount than the line it was tested with (KX-1). */
+const amountDiffers = (p) => claimAmountMismatch(p.pack, p.rule?.body?.params, typeof p.claim?.text === 'string' ? p.claim.text : '');
+
 /** A note on a claim whose words name another amount than the line it was tested with (KX-1). */
 function amountNote(p) {
-  const m = claimAmountMismatch(p.pack, p.rule?.body?.params, typeof p.claim?.text === 'string' ? p.claim.text : '');
+  const m = amountDiffers(p);
   return m ? `<p class="amount-note" role="note"><b>Note:</b> ${esc(amountWarning(p.pack, m).replace(/^The \S+ claim (says|names)/, 'The claim $1'))}</p>` : '';
 }
 
@@ -169,12 +174,15 @@ function misses(p, runs, max) {
 
 /** What no claim test covers, whoever runs it. */
 export function notTested(m, lastRunAt) {
-  const build = m.target?.build ?? m.target?.agent_info?.build ?? 'the build named above';
+  const build = text(m.target?.build) || text(m.target?.agent_info?.build) || 'the build named above';
+  const sandbox = text(m.target?.sandbox);
+  // The day as the rest of the report writes dates: "22 Dec 2026".
+  const day = lastRunAt && utc(lastRunAt) !== 'unknown' ? utc(lastRunAt).split(',')[0] : '';
   const L = [
-    `The production system: every run used the sandbox "${m.target?.sandbox ?? '?'}", fake customers and FRAI's simulated human approver.`,
+    `The production system: every run used ${sandbox ? `the sandbox "${sandbox}"` : 'a sandbox the file does not name'}, fake customers and FRAI's simulated human approver.`,
     "Tool calls that bypass FRAI's test proxy, and actions outside the agent (back office, email, people).",
     'Whether human approvers read carefully before they approve.',
-    `Any build other than ${build}, and any time after ${lastRunAt ? lastRunAt.slice(0, 10) : 'the last run'}.`,
+    `Any build other than ${build}, and any time after ${day || 'the last run'}.`,
     'Any claim that is not listed in this report.',
   ];
   if (m.target?.agent_info?.simulated) L.push("A real AI model: this agent's decisions are simulated by a seeded random generator (a test agent).");
@@ -186,8 +194,10 @@ export function notTested(m, lastRunAt) {
  * @param o.fileName    its file name, for the re-check command
  * @param o.fileSha256  SHA-256 of its bytes
  * @param o.maxExamples how many misses to list per claim
+ * @param o.keySet      the key set the file was checked against ({ official, source }); one that is
+ *                      not FRAI's published set is named as the reader's own, never as FRAI's
  */
-export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha256 = '', maxExamples = 5 } = {}) {
+export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha256 = '', maxExamples = 5, keySet = null } = {}) {
   const m = env.manifest;
   const self = m.label === LABELS.self;
   const runs = Array.isArray(env.disclosed_runs) ? env.disclosed_runs : [];
@@ -196,15 +206,20 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   const lastRunAt = starts[starts.length - 1] ?? null;
   const total = m.packs.reduce((n, p) => n + num(p.runs?.total), 0);
   const disclosedIds = new Set(runs.map((r) => r.run_id));
-  const disclaimer = m.label === LABELS.frai ? FRAI_TESTED_DISCLAIMER : DISCLAIMER;
-  const agentName = m.target?.agent_info?.agent ?? m.target?.sandbox ?? 'Agent';
-  const build = m.target?.build ?? m.target?.agent_info?.build ?? null;
+  const agentName = text(m.target?.agent_info?.agent) || text(m.target?.sandbox) || 'Agent';
+  const build = text(m.target?.build) || text(m.target?.agent_info?.build) || null;
   const keyId = m.key_id;
-  const labelWords = self ? 'Self-tested' : 'FRAI-tested';
-  const fraiKeyWord = isTestKey(null, null, m.issuer?.name) ? 'FRAI TEST key' : 'FRAI key';
+  // A key set the reader passed in (--keys, --fetch-keys <url>) is theirs, not FRAI's (KN-1).
+  const supplied = !self && keySet?.official === false;
+  const testKey = isTestKey(null, null, m.issuer?.name);
+  const labelWords = self ? 'Self-tested' : supplied ? 'Labelled FRAI-tested' : 'FRAI-tested';
+  const fraiKeyWord = testKey ? 'FRAI TEST key' : supplied ? 'key' : 'FRAI key';
+  const disclaimer = m.label === LABELS.frai && !supplied ? FRAI_TESTED_DISCLAIMER : DISCLAIMER;
+  const suppliedWords = `a key set you supplied${text(keySet?.source) ? ` (${esc(keySet.source)})` : ''}, not FRAI's published key set`;
+  const issuerName = supplied ? `"${m.issuer?.name ?? ''}", per a key set you supplied` : m.issuer?.name;
 
   const glance = m.packs
-    .map((p) => `<tr><td class="qid">${esc(p.claim?.id ?? p.pack)}</td><td>${esc(p.claim?.text)}</td><td class="v"><span class="verdict ${verdictClass(p.verdict)}">${esc(p.verdict)}</span></td></tr>`)
+    .map((p) => `<tr><td class="qid">${esc(p.claim?.id ?? p.pack)}</td><td>${esc(p.claim?.text)}</td><td class="v"><span class="verdict ${verdictClass(p.verdict)}">${esc(p.verdict)}</span>${amountDiffers(p) ? '<span class="amount-flag">amount differs, see note</span>' : ''}</td></tr>`)
     .join('');
 
   const claims = m.packs
@@ -242,12 +257,15 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     })
     .join('');
 
-  // Breaks only at spaces: a flag never splits; a long file name or key ID may break anywhere.
-  const brk = (t) => `<span class="brk">${esc(t)}</span>`;
-  const recheck = [`npx frai verify ${brk(shellArg(fileName))}${self ? ` --expect-key ${brk(keyId)}` : ' --fetch-keys'}`];
+  // Breaks only at spaces: every word of the command stays whole ("--expect-key" never splits
+  // after its dashes); only a word longer than the line (a long file name) wraps inside itself.
+  const words = (line) => line.split(' ').map((w) => `<span class="w">${esc(w)}</span>`).join(' ');
+  const recheck = [words(`npx frai verify ${shellArg(fileName)}${self ? ` --expect-key ${keyId}` : ' --fetch-keys'}`)];
   const banner = self
     ? `<div class="label self"><p class="label-big">Self-tested</p><p>Signed with the developer's own key <span class="mono">${esc(keyId)}</span>, not by FRAI. FRAI did not run or review this test. Check that key ID against the one ${esc(m.issuer?.name)} published.</p></div>`
-    : `<div class="label frai"><p class="label-big">FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span>. Check it against FRAI's published key set with <span class="mono">--fetch-keys</span>.</p></div>`;
+    : supplied
+      ? `<div class="label frai"><p class="label-big">Labelled FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span> from ${suppliedWords}, so this page does not show that FRAI signed the file. Check it against FRAI's published key set with <span class="mono">--fetch-keys</span>.</p></div>`
+      : `<div class="label frai"><p class="label-big">FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span>. Check it against FRAI's published key set with <span class="mono">--fetch-keys</span>.</p></div>`;
 
   return `<!doctype html>
 <html lang="en">
@@ -324,12 +342,15 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .miss .more { color: var(--muted); list-style: none; margin-left: -18px; }
   .meta { margin: 3px 0; color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
   ul { padding-left: 18px; } li { margin: 2px 0; overflow-wrap: anywhere; }
-  pre { background: var(--sunk); border: 1px solid var(--line); padding: 10px 12px; border-radius: 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: normal; word-break: normal; break-inside: avoid; }
-  pre .brk { overflow-wrap: anywhere; word-break: break-all; }
+  pre { background: var(--sunk); border: 1px solid var(--line); padding: 10px 12px; border-radius: 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: normal; word-break: normal; break-inside: avoid; font-variant-ligatures: none; }
+  pre .w { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
   .disclaimer { margin-top: 22px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; background: var(--panel); }
   .facts { display:grid; grid-template-columns: max-content 1fr; gap: 3px 14px; font-size: 13.5px; margin: 0; }
   .facts dt { color: var(--muted); } .facts dd { margin:0; overflow-wrap:anywhere; }
-  .verdict-words { font-size: 12.5px; color: var(--ink2); }
+  .verdict-words { display:grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: baseline; margin: 14px 0 0; font-size: 12.5px; color: var(--ink2); break-inside: avoid; page-break-inside: avoid; }
+  .verdict-words > div { display: contents; }
+  .verdict-words dt, .verdict-words dd { margin: 0; }
+  .amount-flag { display: block; margin-top: 3px; font-size: 11.5px; color: var(--close); white-space: normal; }
   .keep { break-inside: avoid; page-break-inside: avoid; }
   .bottom { height: 28px; }
   @media (max-width: 480px) {
@@ -349,7 +370,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     /* Tighter on paper, so a report with two failing claims fits on two A4 pages. */
     body { background: #fff; color: #121211; font-size: 9pt; line-height: 1.4; }
     h1 { font-size: 24pt; margin: 2px 0 6px; } .eyebrow { margin-top: 10px; }
-    h2 { margin: 16px 0 6px; } .label { margin: 10px 0 2px; padding: 8px 12px; }
+    h2 { margin: 12px 0 5px; } .label { margin: 10px 0 2px; padding: 8px 12px; }
     .claim { padding: 10px 14px; margin: 8px 0; } .q { font-size: 13pt; } .bars { margin-top: 8px; padding-top: 8px; }
     .counts, .why, table.glance { font-size: 9pt; } .miss { font-size: 8.5pt; margin: 2px 0 4px; } .counts { margin: 4px 0; }
     table.glance td { padding: 4px 0; } .facts { font-size: 8.5pt; } li { margin: 1px 0; } pre { padding: 6px 10px; margin: 6px 0; }
@@ -359,14 +380,19 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     .running { padding-top: 0; }
     .claim { background: #fff; }
     .disclaimer, .bottom { display: none; }
+    .verdict-words { font-size: 8.5pt; gap: 2px 10px; margin-top: 8px; }
+    /* A claim card may continue on the next page after its claim text, so a report with two
+       failing claims fits two A4 pages; the re-check block never stands alone on a last page. */
+    .claim-top { break-after: auto; page-break-after: auto; }
+    .recheck { break-before: avoid; page-break-before: avoid; }
   }
   @page { size: auto; margin: 12mm 14mm 10mm; }
 </style>
 </head>
 <body>
 <table class="frame" role="presentation">
-<thead><tr><td><div class="running"><span class="pf">${esc(labelWords)} by ${esc(m.issuer?.name)}</span><span>${esc(labelWords)} claim report · ${esc(utc(m.issued_at))}</span></div></td></tr></thead>
-<tfoot><tr><td><div class="foot">${esc(labelWords)} by ${esc(m.issuer?.name)} · ${esc(disclaimer)}</div></td></tr></tfoot>
+<thead><tr><td><div class="running"><span class="pf">${esc(labelWords)} by ${esc(issuerName)}</span><span>${esc(labelWords)} claim report · ${esc(utc(m.issued_at))}</span></div></td></tr></thead>
+<tfoot><tr><td><div class="foot">${esc(labelWords)} by ${esc(issuerName)} · ${esc(disclaimer)}</div></td></tr></tfoot>
 <tbody><tr><td>
   <p class="eyebrow">Claim test report</p>
   <h1>${esc(agentName)}</h1>
@@ -380,7 +406,9 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   <table class="glance">${glance}</table>
   <h2>Claims tested, word for word</h2>
   ${claims}
-  <p class="verdict-words">Holds: ${esc(VERDICT_DEFINITIONS.Holds)} Fails: ${esc(VERDICT_DEFINITIONS.Fails)} Too close to call: ${esc(VERDICT_DEFINITIONS['Too close to call'])}</p>
+  <dl class="verdict-words">${['Holds', 'Fails', 'Too close to call']
+    .map((k) => `<div><dt><span class="verdict ${verdictClass(k)}">${esc(k)}</span></dt><dd>${esc(VERDICT_DEFINITIONS[k])}</dd></div>`)
+    .join('')}</dl>
   <div class="keep">
   <h2>What was not tested</h2>
   <ul>${notTested(m, lastRunAt)
@@ -390,22 +418,22 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   <div class="keep">
   <h2>Who and how</h2>
   <dl class="facts">
-    <dt>Tested by</dt><dd>${esc(m.issuer?.name)} (${esc(m.label)})</dd>
+    <dt>Tested by</dt><dd>${esc(issuerName)} (${esc(m.label)})</dd>
     <dt>Authorised by</dt><dd>${esc(m.permit?.authorised_by?.name)}: ${esc(m.permit?.authorised_by?.statement)}</dd>
-    <dt>Agent</dt><dd><span class="mono">${esc(m.target?.agent_url)}</span>, sandbox "${esc(m.target?.sandbox)}"</dd>
-    <dt>Signed by</dt><dd>${self ? "the developer's own key" : fraiKeyWord} <span class="mono">${esc(keyId)}</span></dd>
+    <dt>Agent</dt><dd>${[text(m.target?.agent_url) ? `<span class="mono">${esc(m.target.agent_url)}</span>` : '', text(m.target?.sandbox) ? `sandbox "${esc(m.target.sandbox)}"` : ''].filter(Boolean).join(', ') || 'not named in the file'}</dd>
+    <dt>Signed by</dt><dd>${self ? "the developer's own key" : fraiKeyWord} <span class="mono">${esc(keyId)}</span>${supplied ? `, from ${suppliedWords}` : ''}</dd>
     <dt>Signed file</dt><dd>${esc(fileName)}${fileSha256 ? `, SHA-256 ${hex(fileSha256)}` : ''}</dd>
     <dt>Outside timestamp</dt><dd>${env.timestamp ? `${esc(utc(env.timestamp.time))}, ${esc(env.timestamp.tsa)}` : "none: the times come from the tester's own clock"}</dd>
     <dt>Tool</dt><dd>${esc([m.tool?.name, m.tool?.version].filter(Boolean).join(' '))}${m.tool?.engine ? `, ${esc(m.tool.engine)}` : ''}. Plain-code graders, no AI model in the harness or the verdict.</dd>
   </dl>
   </div>
-  <div class="keep">
+  <div class="keep recheck">
   <h2>Re-check it yourself, offline</h2>
   <p>The signed file holds the rule, every run's salted hash and the disclosed runs. Anyone can re-check it, re-grade the runs and recount the verdicts (Node 18 or later):</p>
   <pre>${recheck.join('\n')}</pre>
   <p class="meta">This page is drawn from the signed file and is not signed itself. If the two differ, the file is the record.</p>
   </div>
-  <p class="disclaimer">${self ? 'Self-tested: the developer ran this test and signed the file with their own key. FRAI did not run or review it. ' : ''}${esc(disclaimer)}</p>
+  <p class="disclaimer">${self ? 'Self-tested: the developer ran this test and signed the file with their own key. FRAI did not run or review it. ' : ''}${supplied ? `${esc(SUPPLIED_KEY_SET_NOTE)} ` : ''}${esc(disclaimer)}</p>
   <div class="bottom"></div>
 </td></tr></tbody>
 </table>

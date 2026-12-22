@@ -90,6 +90,8 @@ describe('KX-1: a claim that names another amount than the line', () => {
 
     const html = renderReportHtml(env, { fileName: 'old.frai' });
     expect(html).toContain('<p class="amount-note" role="note"><b>Note:</b> The claim says €1,000, but the test used a €500 line: the verdict is about refunds over €500, not the claim as written.</p>');
+    // At a glance, the claim's row says so next to its verdict (round 3).
+    expect(html).toMatch(/<td class="v"><span class="verdict [a-z]+">[^<]+<\/span><span class="amount-flag">amount differs, see note<\/span><\/td>/);
   });
 
   it('a claim that names the line, or no amount, gets no warning', () => {

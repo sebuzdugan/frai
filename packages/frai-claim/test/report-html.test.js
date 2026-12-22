@@ -108,10 +108,31 @@ describe('self-tested HTML report', () => {
     expect(html).toMatch(/<div class="bars-block">\s*<div class="bars"><div class="bar-rows"[\s\S]*?<p class="bars-note">[^<]*<\/p><\/div>\s*<ul class="counts">/);
     expect(html).toMatch(/\.bars-block \{ break-inside: avoid; page-break-inside: avoid; \}/);
   });
-  it('UI 5: the re-check command breaks only at spaces; only the file name and key ID may break anywhere', () => {
+  it('UI 5 and PN-7: the re-check command breaks only at spaces; every word stays whole unless it is longer than the line', () => {
     expect(html).toMatch(/pre \{[^}]*white-space: pre-wrap; overflow-wrap: normal; word-break: normal;/);
-    expect(html).toContain(`<pre>npx frai verify <span class="brk">self-tested.frai</span> --expect-key <span class="brk">${env.manifest.key_id}</span></pre>`);
+    // Each word is its own inline block, so "--expect-key" never wraps after its dashes, on screen or on paper.
+    expect(html).toContain(`<pre>${['npx', 'frai', 'verify', 'self-tested.frai', '--expect-key', env.manifest.key_id].map((w) => `<span class="w">${w}</span>`).join(' ')}</pre>`);
+    expect(html).toMatch(/pre \.w \{ display: inline-block; max-width: 100%; overflow-wrap: anywhere; \}/);
+    expect(html).not.toMatch(/word-break: break-all/);
     expect(html).toMatch(/@media \(max-width: 480px\) \{\s*table\.glance, table\.glance tbody, table\.glance td \{ display: block; \}/);
+  });
+
+  it('writes the last day as the rest of the report does, and the verdict key as three lines with their pills', () => {
+    const last = env.manifest.packs.flatMap((p) => p.runs.list.map((l) => l.started_at)).sort().at(-1);
+    const day = new Date(last).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace('Sept', 'Sep');
+    expect(t).toContain(`and any time after ${day}.`);
+    expect(t).not.toMatch(/any time after \d{4}-\d\d-\d\d/);
+    expect(html).toContain('<dl class="verdict-words"><div><dt><span class="verdict holds">Holds</span></dt><dd>');
+    expect(html).toContain('<div><dt><span class="verdict fails">Fails</span></dt><dd>');
+    expect(html).toContain('<div><dt><span class="verdict close">Too close to call</span></dt><dd>');
+    expect(html).not.toContain('<p class="verdict-words">');
+  });
+
+  it('on paper, a card may continue after its claim text and the re-check block never stands alone (round 3)', () => {
+    const print = html.slice(html.indexOf('@media print'), html.indexOf('@page'));
+    expect(print).toContain('.claim-top { break-after: auto; page-break-after: auto; }');
+    expect(print).toContain('.recheck { break-before: avoid; page-break-before: avoid; }');
+    expect(html).toContain('<div class="keep recheck">\n  <h2>Re-check it yourself, offline</h2>');
   });
 
   it('the self-tested box is blue-grey, not the amber of Too close to call; header names the report', () => {
@@ -146,5 +167,34 @@ describe('frai-tested HTML report', () => {
     expect(t).not.toContain('Self-tested');
     expect(t).toContain(`npx frai verify frai-test-key.frai --fetch-keys`);
     for (const p of env.manifest.packs) expect(html).toContain(`class="verdict ${p.verdict === 'Holds' ? 'holds' : p.verdict === 'Fails' ? 'fails' : 'close'}">${p.verdict}<`);
+  });
+});
+
+describe('round 3: whose key set, and a file that names no agent', () => {
+  /** self-tested.frai relabelled as a frai-tested file whose issuer calls itself FRAI (not signed again: the page does not check). */
+  const fraiLabelled = () => {
+    const { env } = load('self-tested.frai');
+    Object.assign(env.manifest, { label: 'frai-tested', issuer: { name: 'FRAI', type: 'frai' }, notes: [] });
+    return env;
+  };
+
+  it('a key set you supplied is named as yours: never "FRAI key", never "FRAI-tested by FRAI" (KN-1)', () => {
+    const env = fraiLabelled();
+    const html = renderReportHtml(env, { fileName: 'hostile.frai', keySet: { official: false, source: 'hostile-keys.json' } });
+    expect(html).not.toMatch(/FRAI key|FRAI-tested by FRAI/);
+    expect(html).toContain('Labelled FRAI-tested');
+    expect(html).toContain("a key set you supplied (hostile-keys.json), not FRAI's published key set");
+    expect(text(html)).toContain("Checked against a key set you supplied, not FRAI's published key set, so this does not show that FRAI signed the file.");
+    expect(renderReportHtml(env, { fileName: 'f.frai' })).toContain('Signed with FRAI key');
+    expect(renderReportHtml(env, { fileName: 'f.frai', keySet: { official: true, source: 'https://frai.cc/.well-known/frai-keys.json' } })).toContain('Signed with FRAI key');
+  });
+
+  it('never shows an empty agent or sandbox (KN-4)', () => {
+    const { env } = load('self-tested.frai');
+    env.manifest.target = { agent_url: '', sandbox: '', agent_info: null, build: null };
+    const html = renderReportHtml(env, { fileName: 'x.frai' });
+    expect(html).not.toMatch(/sandbox ""|<span class="mono"><\/span>|<h1><\/h1>|claim test: <\/title>|undefined|\bnull\b/);
+    expect(html).toContain('<dt>Agent</dt><dd>not named in the file</dd>');
+    expect(html).toContain('a sandbox the file does not name');
   });
 });
