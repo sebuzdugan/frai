@@ -94,6 +94,12 @@ expect "seal --issuer FRAITESTEDAGENT -> refused, naming the whole word" 2 'the 
 expect "seal --issuer 'FRAISSE CONSEIL' -> refused, with the name in normal case" 2 'in capitals inside more than 4 capitals \("FRAISSE"\).*Next: write it in normal case: npx frai seal --issuer .Fraisse Conseil.' -- npx --no-install frai seal --issuer "FRAISSE CONSEIL" --out caps.frai
 expect "seal --issuer with Cyrillic look-alikes in a word -> refused" 2 'mixes letters of different alphabets \(Latin and Cyrillic\) in the word "FRAIТЕЅТЕD"' -- npx --no-install frai seal --issuer "FRAIТЕЅТЕD" --out mixed-script.frai
 expect "seal --issuer with a Hangul filler in a word -> refused" 2 'holds a blank character \(U\+3164\)' -- npx --no-install frai seal --issuer "FRAITESㅤTED" --out filler.frai
+# Round 9: a zero-width character is refused the same way, with the name to use (KN8-2); FRAI's
+# letters in Lisu look-alikes (KN7-1, rule e) and a word in a look-alike alphabet beside them (rule f).
+expect "seal --issuer with a zero-width space -> refused, with the name to use" 2 'holds a control character \(U\+200B\).*Next: type it without the control character: npx frai seal --issuer AcmeStudio' -- npx --no-install frai seal --issuer "$(printf 'Acme\342\200\213Studio')" --out zero-width.frai
+expect "seal --issuer in Lisu look-alikes -> refused" 2 'letters of another alphabet \(Lisu\) that read as FRAI' -- npx --no-install frai seal --issuer "ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ" --out lisu.frai
+expect "seal --issuer 'Fraisse' with a Cherokee word -> refused, one alphabet" 2 'in another alphabet \(Cherokee\).*Next: write the whole name in one alphabet: npx frai seal --issuer Fraisse' -- npx --no-install frai seal --issuer "Fraisse ᎢᎬᏚᎢᎬᎠ" --out cherokee.frai
+if [ -f zero-width.frai ] || [ -f lisu.frai ] || [ -f cherokee.frai ]; then bad "a refused round 9 name was signed"; else ok "no file written for the round 9 names"; fi
 [ -f vouching.frai ] && bad "a FRAI-vouching file was written" || ok "no FRAI-vouching file written"
 [ -f "$FRAI_CONFIG_DIR/keys/self-tested-ed25519.pem" ] && bad "a key was made before the refusal" || ok "no key made for a refused seal"
 openssl genpkey -algorithm ed25519 -out "$WORK/own.pem" 2>/dev/null

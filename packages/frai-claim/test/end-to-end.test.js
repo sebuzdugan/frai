@@ -127,7 +127,9 @@ describe('Node reference agent (in-process)', () => {
       const resigned = { ...signManifest(t.manifest, other), disclosed_runs: t.disclosed_runs };
       const v = check(resigned, { expectKeyId: keyIdForPrivateKey(selfKey) });
       expect(failed(v).some((x) => x.includes('Recounted'))).toBe(true);
-      expect(failed(v).some((x) => x.startsWith('Signed by the expected key'))).toBe(true);
+      // A failed check is titled by what it checks, never "Signed by" (round 9, KN8-1).
+      expect(failed(v).some((x) => x.startsWith('Key is the expected key'))).toBe(true);
+      expect(failed(v).some((x) => x.startsWith('Signed by'))).toBe(false);
     });
     it('an edited disclosed run fails its salted hash', () => {
       const t = structuredClone(env);

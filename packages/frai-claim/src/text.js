@@ -75,6 +75,8 @@ const CONFUSABLE = {
   Β: 'B', Η: 'H', Κ: 'K', κ: 'k', Μ: 'M', Ν: 'N', ν: 'v', Τ: 'T', τ: 't', Υ: 'Y', υ: 'u', Χ: 'X', χ: 'x', Ζ: 'Z', Ϲ: 'C', ϲ: 'c', Ϳ: 'J', ϳ: 'j',
   // Lisu, Cherokee and Canadian syllabics letters drawn like F, R, A, I
   '\ua4dd': 'F', '\ua4e3': 'R', '\ua4ee': 'A', '\ua4f2': 'I', '\u13aa': 'A', '\u13a1': 'R', '\u13c6': 'I', '\u15b4': 'F', '\u1587': 'R', '\u15e9': 'A', '\u1491': 'I',
+  // and the small Cherokee letters, drawn as the capitals are, smaller (round 9: "Ᏼꭱꭺꮖ")
+  '\uab7a': 'a', '\uab71': 'r', '\uab96': 'i',
   // Latin Extended-B, IPA, Latin Extended-D, phonetic, letterlike and math look-alikes
   Ƒ: 'F', ƒ: 'f', Ⅎ: 'F', ⅎ: 'f', Ꞙ: 'F', ꞙ: 'f', ᵮ: 'f', ᶂ: 'f', ꟻ: 'F', ꜰ: 'F', ſ: 'f',
   Ɍ: 'R', ɍ: 'r', Ʀ: 'R', ʀ: 'R', ʁ: 'R', ɼ: 'r', ɽ: 'r', ɾ: 'r', ɿ: 'r', ᵲ: 'r', ᵳ: 'r', ᶉ: 'r', Ꞧ: 'R', ꞧ: 'r', Ꝛ: 'R', ꝛ: 'r',
@@ -114,12 +116,13 @@ function boxedLetter(cp) {
 }
 
 // After folding, a character that is not plain Latin can still stand for a letter of FRAI: any
-// other Latin letter, a symbol, or a Greek, Cyrillic, Armenian, Coptic, Cherokee, Lisu or Canadian
-// syllabics letter in a word that also has plain Latin letters. Letters of other scripts (Chinese,
-// Arabic, Korean, ...) and emoji only separate words, so a name written in them is never refused.
+// other Latin letter, a symbol, or a letter of a script with Latin look-alikes (Greek, Cyrillic,
+// Armenian, Cherokee, Lisu, Canadian syllabics and the rest; see lookAlikeScriptOf) in a word that
+// also has plain Latin letters, and in a word of its own script where three of FRAI's four letters
+// are there (round 9). Letters of scripts with no Latin look-alikes (Chinese, Arabic, Korean, ...)
+// and emoji only separate words, so a name written in them alone is never refused.
 const OTHER_LATIN = /^\p{Script=Latin}$/u;
 const SYMBOL = /^\p{S}$/u;
-const MIXED_SCRIPT = /^[\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Armenian}\p{Script=Coptic}\p{Script=Cherokee}\p{Script=Lisu}\p{Script=Canadian_Aboriginal}]$/u;
 const LETTER = /^\p{L}$/u;
 const CASED = /^[\p{Lu}\p{Ll}\p{Lt}]$/u;
 const PICTOGRAPH = /^\p{Extended_Pictographic}$/u;
@@ -199,11 +202,13 @@ function readAs(name, { symbolsSplit = false, digits = false, cjkSplit = false }
     const cp = ch.codePointAt(0);
     // Whether it is a letter with a case; a digit, symbol or uncased letter takes its neighbours' (see caseOf).
     const cased = CASED.test(ch);
-    if (mapped && !(symbolsSplit && !/[\p{L}\p{N}]/u.test(ch))) for (const c of mapped) word.push({ c, wild: false, digit: /\p{N}/u.test(ch), cased, ...from });
+    // The script of a letter or digit that is not Latin ("Lisu" for ꓝ), for the rules by class of round 9.
+    const other = otherScriptOf(ch);
+    if (mapped && !(symbolsSplit && !/[\p{L}\p{N}]/u.test(ch))) for (const c of mapped) word.push({ c, wild: false, digit: /\p{N}/u.test(ch), cased, other, ...from });
     else if (/^[A-Za-z]$/.test(ch)) word.push({ c: ch, wild: false, latin: true, cased, ...from });
     else if (cp > 0x7f && LETTER.test(ch) && OTHER_LATIN.test(ch)) word.push({ c: ch, wild: true, cased, ...from });
     else if (!symbolsSplit && cp > 0x7f && SYMBOL.test(ch) && !PICTOGRAPH.test(ch)) word.push({ c: ch, wild: true, ...from });
-    else if (cp > 0x7f && LETTER.test(ch) && MIXED_SCRIPT.test(ch)) word.push({ c: ch, wild: 'mixed', cased, ...from });
+    else if (cp > 0x7f && LETTER.test(ch) && lookAlikeScriptOf(ch)) word.push({ c: ch, wild: 'mixed', cased, other, ...from });
     else end(/[\p{L}\p{N}]/u.test(ch));
   });
   end();
@@ -226,9 +231,13 @@ function readAs(name, { symbolsSplit = false, digits = false, cjkSplit = false }
         c: asI ? 'I' : x.c,
         // Typed as l (see partReadsFrai).
         l: asI,
-        wild: x.wild === 'mixed' ? latin : x.wild,
-      digit: x.digit === true,
+        // A letter of a look-alike script is any letter in a word with plain Latin letters; in a word
+        // of its own script it is a letter the table does not know, which stands for any letter only
+        // where three of the four are FRAI's (see readsFrai; round 9, KN7-1: "ᖴᖇᗩᓰ").
+        wild: x.wild === 'mixed' ? (latin ? true : 'other') : x.wild,
+        digit: x.digit === true,
         cased: x.cased === true,
+        other: x.other ?? null,
         at: x.at,
         end: x.end,
       };
@@ -275,15 +284,21 @@ const splitAt = (word, breaks) => {
   return out;
 };
 
-/** Whether 4 characters read as FRAI: each is the letter (any case) or a wildcard, and 2 or more are the letter. */
+/**
+ * Whether 4 characters read as FRAI: each is the letter (any case) or a wildcard, and 2 or more are
+ * the letter; 3 or more when a wildcard is a letter of a word in another script, so a Greek or
+ * Cyrillic word ("Σφαίρα") is not read as FRAI from two letters.
+ */
 function readsFrai(chars) {
   if (chars.length !== 4) return false;
   let real = 0;
+  let other = false;
   for (let k = 0; k < 4; k++) {
     if (chars[k].c.toLowerCase() === 'frai'[k]) real++;
     else if (!chars[k].wild) return false;
+    else if (chars[k].wild === 'other') other = true;
   }
-  return real >= 2;
+  return real >= (other ? 3 : 2);
 }
 
 /**
@@ -419,33 +434,69 @@ function readingSaysFrai(words) {
 }
 
 /**
- * Word stems that say someone vouches for a thing, in English and common EU forms (round 7,
- * KN5-2, KN6-1). A name with FRAI's letters anywhere in it and one of these anywhere else reads as
- * FRAI vouching for the test ("FRAIGUARD", "Guardfrai", "FRAITESTEDAGENT", "Frain Security"), so a
- * self-tested file cannot carry it. A stem, not a word list, so any word built on it counts.
- * Kept clear of the real names that must pass (Fraisse, Fraioli, Safrai Consulting, Frailness
- * Labs, Fraiser Consulting, Fraisse & Partners, Afraid Labs, Fraile Segura, ...): no lab, partner,
- * gold, quality, label or seg- (Segura); vet only as vetted and vetting (not Yvette, Svetlana,
- * Olivetti, Velvet); no sigur (Sigurd). Data for the name check, not wording.
+ * Word stems that say someone vouches for a thing (rounds 7 to 9, KN5-2, KN6-1). A name with
+ * FRAI's letters anywhere in it and one of these anywhere else reads as FRAI vouching for the test
+ * ("FRAIGUARD", "Guardfrai", "FRAITESTEDAGENT", "Frain Security"), so a self-tested file cannot
+ * carry it. A stem, not a word list, so any word built on it counts. Round 9 made the list
+ * systematic: for each of the 24 official EU languages, the common words for tested, checked,
+ * approved, certified, verified, validated, recommended, sealed, trusted, guaranteed, authorised,
+ * accredited, endorsed, safe, secure, compliant and official, reduced to stems and written without
+ * accents (the name is folded first, so "bestätigt" and "bestatigt" both match). Bulgarian and
+ * Greek are listed as written in Latin letters; written in their own alphabets beside FRAI's
+ * letters they are refused by rule (f) (see reasonFor). Kept clear of the real names that must
+ * pass (Fraisse, Fraioli, Safrai Consulting, Frailness Labs, Fraiser Consulting, Fraisse &
+ * Partners, Afraid Labs, Fraile Segura, and the surnames and company words in
+ * test/names-europe.json): no lab, partner, gold, quality, label, control or seg- (Segura); vet
+ * only as vetted and vetting (not Yvette, Svetlana, Olivetti, Velvet); sigur only as a whole word
+ * (not Sigurd); no sur (Fraisse-sur-Agout), siegel (Siegel), nadezhd (Nadezhda), walid (Walid),
+ * asfal (asphalt), trygg (Tryggvason) or prover (Proverbs). Data for the name check, not wording.
  */
 const VOUCHING = [
   // English
   'test', 'cert', 'valid', 'verif', 'approv', 'audit', 'assur', 'guarant', 'endors', 'trust', 'seal', 'guard', 'shield', 'accredit', 'inspect', 'review',
   'compli', 'conform', 'official', 'stamp', 'badge', 'safe', 'secur', 'check', 'vouch', 'warrant', 'vetted', 'vetting', 'licens', 'licenc', 'authoriz', 'authoris',
   'award', 'signed', 'signat', 'proof', 'passed', 'recommend', 'genuin', 'authentic', 'accept', 'confirm', 'registered', 'cleared',
-  // round 8 (KN5-2): more English words for vouching
   'clearanc', 'assess', 'evaluat', 'benchmark', 'sanction', 'ratif', 'notariz', 'notarise', 'witness', 'credential', 'qualif', 'screened', 'okayed',
   'blessed', 'monitored', 'backed', 'attest',
-  // German, Dutch and the Nordic languages
-  'zertif', 'pruf', 'pruef', 'genehm', 'zugelass', 'zulass', 'begutacht', 'sicher', 'vertrau', 'konform', 'akkredit', 'inspekt', 'offiziell',
-  'gekeurd', 'keurmerk', 'veilig', 'vertrouw', 'zegel', 'godkand', 'godkend', 'godkjen', 'sertif', 'kontrollier', 'gecontroleerd',
-  'beglaubig', 'anerkann', 'anerkenn', 'gewahrleist', 'betrouw', 'gransk', 'saker', 'sikker', 'kontroller',
+  // German
+  'zertif', 'pruf', 'pruef', 'genehm', 'zugelass', 'zulass', 'begutacht', 'sicher', 'vertrau', 'konform', 'akkredit', 'inspekt', 'offiziell', 'kontrollier',
+  'beglaubig', 'anerkann', 'anerkenn', 'gewahrleist', 'bestatig', 'bestaetig', 'freigegeb', 'freigab', 'empfohl', 'empfehl', 'empfiehl', 'versiegel',
+  'gutesiegel', 'guetesiegel', 'zuverlass', 'zuverlaess', 'lizenz', 'erprobt', 'bewahrt', 'bewaehrt', 'ausgezeichn', 'abgenomm', 'befurwort', 'befuerwort',
+  'amtlich', 'berechtig', 'bevollmacht', 'akzept', 'geschutzt', 'geschuetzt',
+  // Dutch
+  'gekeurd', 'keurmerk', 'veilig', 'vertrouw', 'zegel', 'gecontroleerd', 'betrouw', 'aanbevol', 'aanbevel', 'officie', 'erkend', 'beproef', 'onderschrev',
+  'garandeer', 'gewaarborg', 'toegelat',
+  // Swedish and Danish
+  'godkand', 'godkend', 'godkjen', 'sertif', 'gransk', 'saker', 'sikker', 'kontroller', 'rekommend', 'forsegl', 'betrodd', 'palitlig', 'palidelig', 'palitelig',
+  'auktoris', 'ackredit', 'intyg', 'beprov', 'provad', 'provd', 'afprov', 'bekraft', 'bekraeft', 'behorig', 'tillforlit', 'anbefal', 'betroet', 'sikret',
+  // Finnish and Estonian
+  'tarkast', 'tarkist', 'hyvaksy', 'varmenn', 'vahvist', 'suosit', 'sinetoi', 'luotet', 'taattu', 'takuu', 'valtuut', 'turvali', 'suojat', 'viralli',
+  'kontrollit', 'kinnita', 'kiidet', 'soovita', 'pitseer', 'usaldus', 'volita', 'akredit', 'ohutu', 'ametlik',
+  // Latvian and Lithuanian
+  'parbaud', 'apstiprin', 'ieteik', 'apzimog', 'uzticam', 'drosib', 'atbilst', 'isbandyt', 'patikrin', 'patvirtin', 'rekomend', 'antspaud', 'patikim', 'saugus', 'saugum',
+  // Polish
+  'weryfik', 'zatwierdz', 'audyt', 'gwarant', 'bezpiecz', 'zaufan', 'akredyt', 'sprawdz', 'autoryz', 'polecan', 'pieczec', 'zapieczet', 'rzeteln', 'akcept',
+  'walidow', 'oficjal', 'zgodn', 'kontrolow',
+  // Czech and Slovak
+  'overeno', 'overene', 'overeny', 'overena', 'overeni', 'proveren', 'schval', 'doporuc', 'odporuc', 'zapecet', 'zapecat', 'duveryhod', 'doveryhod', 'zaruc',
+  'bezpec', 'kontrolovan',
+  // Slovenian and Croatian
+  'preverjen', 'preizkus', 'odobren', 'potrjen', 'priporoc', 'zaupanj', 'zagotovl', 'pooblasc', 'varnost', 'kontrolir', 'provjer', 'ovjeren', 'potvrd',
+  'preporuc', 'zapecac', 'pouzdan', 'zajamc', 'jamstv', 'ovlast', 'sigurn', 'sluzben',
+  // Hungarian
+  'teszt', 'ellenorz', 'jovahagy', 'tanusit', 'hitelesit', 'ajanlo', 'pecset', 'megbizhat', 'engedely', 'biztonsag', 'hivatalos', 'minosit', 'bevizsgal', 'igazol',
   // French, Spanish, Italian, Portuguese and Romanian
   'approuv', 'aprob', 'aprov', 'garant', 'homolog', 'omolog', 'agree', 'autoris', 'autoriz', 'officiel', 'oficial', 'ufficial', 'confian', 'fiduc',
-  'sceau', 'sicur', 'collaud', 'ispezion', 'acredit', 'avalad', 'controle', 'controllat',
-  'reconn', 'riconosc', 'fiable', 'comprob', 'revisad', 'seguro', 'confiab', 'confiav', 'affidab', 'siguran',
-  // Polish
-  'weryfik', 'zatwierdz', 'audyt', 'gwarant', 'bezpiecz', 'zaufan', 'akredyt', 'sprawdz',
+  'sceau', 'sicur', 'collaud', 'ispezion', 'acredit', 'avalad', 'controle', 'controllat', 'reconn', 'riconosc', 'fiable', 'comprob', 'revisad', 'seguro',
+  'confiab', 'confiav', 'affidab', 'siguran', 'recommand', 'eprouv', 'habilit', 'labellis', 'scelle', 'probad', 'recomend', 'evaluad', 'inspecc', 'acept',
+  'asegur', 'sellad', 'raccomand', 'consigliat', 'sigil', 'fidat', 'provat', 'vagliat', 'accettat', 'comprov', 'inspecion', 'fiavel', 'credenc', 'selad',
+  'reconhec', 'avaliad', 'recomand', 'incredere',
+  // Irish and Maltese
+  'tastail', 'seiceail', 'ceadait', 'deimhnit', 'fiorait', 'bailiocht', 'sealait', 'iontaof', 'rathait', 'udarait', 'creidiun', 'formhuin', 'sabhail',
+  'oifigiu', 'comhlion', 'rakkomand', 'awtoriz', 'ufficjal', 'sikur', 'kontrollat',
+  // Bulgarian and Greek, in Latin letters
+  'preporach', 'zapechat', 'otoriz', 'bezopas', 'ofitsial', 'elegmen', 'pistopoi', 'egekrim', 'epikyr', 'episim', 'engyim', 'axiopist', 'sfragism',
+  'synistom', 'asfales',
 ];
 
 /**
@@ -465,7 +516,8 @@ function stemAt(word, cs, q, stem) {
   let wild = 0;
   for (let k = 0; k < stem.length; k++) {
     if (sameLetter(cs[q + k], stem[k])) continue;
-    if (word[q + k].wild && ++wild <= 1) continue;
+    // A letter of a word in another script never stands in (round 9).
+    if (word[q + k].wild === true && ++wild <= 1) continue;
     return false;
   }
   return true;
@@ -491,7 +543,7 @@ function stemPlaces(word) {
   };
   for (let q = 0; q < cs.length; q++) {
     add(byLetter, letterKey(cs[q]), q);
-    if (word[q].wild && q + 1 < cs.length) add(wildBefore, letterKey(cs[q + 1]), q);
+    if (word[q].wild === true && q + 1 < cs.length) add(wildBefore, letterKey(cs[q + 1]), q);
   }
   const firstIn = (list, stem) => list?.find((q) => stemAt(word, cs, q, stem)) ?? -1;
   const lastIn = (list, stem) => {
@@ -583,6 +635,10 @@ function vouchingWord(words, name) {
       if (before) return hit(i, i, before.stem, i);
       const after = placesOf(i).find((x) => x && x.last >= p + 4);
       if (after) return hit(i, i, after.stem, i);
+      // A whole-word stem that is all the rest of the word ("Fraisigur", "SigurFRAI"; round 9).
+      const short = (from, to) => (to - from <= LONGEST_WHOLE ? words[i].slice(from, to).map((x) => x.c.toLowerCase()).join('') : '');
+      const rest = [short(p + 4, words[i].length), short(0, p)].find((t) => WHOLE_WORDS.includes(t));
+      if (rest) return hit(i, i, rest, i);
       if (nextWith[i + 1] >= 0) return hit(nextWith[i + 1], nextWith[i + 1], stemOf(nextWith[i + 1]), i);
       joined ??= joinedStems(words, name);
       const chain = joined.find((c) => i < c.from || i > c.to);
@@ -653,6 +709,64 @@ function scriptsOf(ch) {
   return out;
 }
 
+/** The script a letter or digit is written in when it is not Latin ("Lisu" for ꓝ, "Han" for 工), or null. */
+function otherScriptOf(ch) {
+  if (typeof ch !== 'string' || !/^[\p{L}\p{N}]$/u.test(ch)) return null;
+  const s = scriptsOf(ch);
+  return s && !s.includes('Latin') ? s[0] : null;
+}
+
+/**
+ * The scripts whose letters a reader does not take for Latin ones (round 9, KN7-1). A name with a
+ * FRAI reading may add words in Latin letters or in these, and in no other script: Greek,
+ * Cyrillic, Armenian, Cherokee, Lisu, Canadian syllabics, Coptic, Tifinagh, Osage, Vai, Old Italic
+ * and the rest all have letters drawn like Latin ones. Data for the name check, not wording.
+ */
+const NO_LOOK_ALIKES = new Set(['Arabic', 'Hebrew', 'Han', 'Hiragana', 'Katakana', 'Hangul', 'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Tamil', 'Telugu',
+  'Kannada', 'Malayalam', 'Sinhala', 'Thai', 'Lao', 'Khmer', 'Myanmar', 'Tibetan', 'Ethiopic']);
+
+/** The script of a letter or digit drawn in a script with Latin look-alikes (not Latin, none of NO_LOOK_ALIKES), or null. */
+function lookAlikeScriptOf(ch) {
+  if (typeof ch !== 'string' || !/^[\p{L}\p{N}]$/u.test(ch)) return null;
+  const s = scriptsOf(ch);
+  return s && !s.includes('Latin') && !s.some((x) => NO_LOOK_ALIKES.has(x)) ? s[0] : null;
+}
+
+/**
+ * The first word with a letter or digit of a script that has Latin look-alikes (see
+ * lookAlikeScriptOf), as `{ at, end, scripts }` in the name, or null. Words are read as
+ * mixedScriptWord reads them, so this is linear in the name.
+ */
+function lookAlikeScriptWord(name) {
+  const text = String(name ?? '');
+  const folded = fold(text);
+  const isLetter = (x) => typeof x?.ch === 'string' && /^[\p{L}\p{N}]$/u.test(x.ch);
+  let start = -1;
+  const scripts = [];
+  for (let i = 0; i <= folded.length; i++) {
+    if (!isLetter(folded[i])) {
+      if (start >= 0 && scripts.length) return { at: folded[start].at, end: folded[i - 1].end, scripts };
+      start = -1;
+      continue;
+    }
+    if (start < 0) start = i;
+    const s = lookAlikeScriptOf(folded[i].ch);
+    if (s && !scripts.includes(s)) scripts.push(s);
+  }
+  return null;
+}
+
+/** In one reading, the first four characters that spell FRAI (see readsFrai), as `{ w, p }`, or null; with `other`, only four with a letter that is not Latin. */
+function fraiFour(words, { other = false } = {}) {
+  for (let w = 0; w < words.length; w++) {
+    for (let p = 0; p + 4 <= words[w].length; p++) {
+      const four = words[w].slice(p, p + 4);
+      if (readsFrai(four) && (!other || four.some((x) => x.other))) return { w, p, scripts: [...new Set(four.map((x) => x.other).filter(Boolean))] };
+    }
+  }
+  return null;
+}
+
 /**
  * The scripts of the marks in part of a name. `fold` drops marks, but a mark of one script is part of
  * how a word is written (Unicode TS #39): "FRA\u093e" mixes Latin and Devanagari. A mark whose
@@ -717,11 +831,11 @@ function mixedScriptWord(name) {
 const FILLER = /^(?:\u2800|(?![\p{Cf}\p{M}])\p{Default_Ignorable_Code_Point})$/u;
 const SPACE = /[\s\p{Z}]/u;
 
-/** The first blank filler in the name and the word around it (to the nearest spaces), or null. */
-function fillerIn(text) {
+/** The first blank filler in the name (or, with `re`, the first character it matches) and the word around it (to the nearest spaces), or null. */
+function fillerIn(text, re = FILLER) {
   let i = 0;
   for (const ch of text) {
-    if (FILLER.test(ch)) {
+    if (re.test(ch)) {
       let a = i;
       while (a > 0 && !SPACE.test(text[a - 1])) a--;
       let b = i + ch.length;
@@ -786,11 +900,14 @@ function caseSaysFrai(words) {
 /**
  * Why a name reads as FRAI, or null when it does not. `kind` says why and `word` is the word that
  * does it, whole and as written in the name (`at` and `end` are where it is):
+ * - `control`: a word holds a control, bidi or zero-width character (`char`), such as U+200B;
  * - `filler`: a word holds a blank filler letter (`char`), such as the Hangul filler;
  * - `script`: a word mixes letters of different scripts (`scripts`), as "FRAIТЕЅТЕD" does;
  * - `frai`: a word reads as FRAI by itself (see `looksLikeFrai`); `also` is a word that vouches
  *   for something elsewhere in the name, when there is one ("Certified" in "FRAI-Certified");
+ * - `lookalike`: FRAI's letters drawn in letters of another script (`scripts`), as "ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ" in Lisu;
  * - `vouching`: FRAI's letters (in `fraiWord`) and a word that vouches for something (`stem`);
+ * - `alphabet`: FRAI's letters (in `fraiWord`) and a word in a script with Latin look-alikes (`scripts`);
  * - `capitals` or `join`: FRAI's letters hidden by case (see caseSaysFrai).
  */
 export function fraiNameReason(name) {
@@ -821,6 +938,9 @@ function wholeWords(text, at, end) {
 }
 
 function reasonFor(text) {
+  // A control, bidi or zero-width character, refused as a blank filler is (round 9, KN8-2).
+  const control = fillerIn(text, UNSAFE_ONE);
+  if (control) return { kind: 'control', word: text.slice(control.at, control.end), at: control.at, end: control.end, char: control.char };
   const filler = fillerIn(text);
   if (filler) return { kind: 'filler', word: text.slice(filler.at, filler.end), at: filler.at, end: filler.end, char: filler.char };
   const mixed = mixedScriptWord(text);
@@ -846,8 +966,19 @@ function reasonFor(text) {
     const also = v && (v.end <= self.at || v.at >= self.end) ? { word: v.word, at: v.at, end: v.end, stem: v.stem } : null;
     return { kind: 'frai', ...self, ...(also ? { also } : {}) };
   }
+  // Round 9 (KN7-1), two rules by class. (e) FRAI's letters drawn, in whole or in part, in letters
+  // that are not Latin, whatever follows them ("ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ", "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ").
+  for (const words of plain) {
+    const f = fraiFour(words, { other: true });
+    if (f) return { kind: 'lookalike', ...where(words, f.w, f.w), scripts: f.scripts };
+  }
   const v = vouching();
   if (v) return { kind: 'vouching', ...v };
+  // (f) A name with FRAI's letters adds words only in Latin letters or in a script with no Latin
+  // look-alikes ("Fraisse ꓔꓰꓢꓔꓰꓓ", "Fraisse Иван"; "Иван Петров" has no FRAI reading and passes).
+  const four = plain.map((words) => [words, fraiFour(words)]).find(([, f]) => f);
+  const look = four && lookAlikeScriptWord(text);
+  if (look) return { kind: 'alphabet', ...wholeWords(text, look.at, look.end), scripts: look.scripts, fraiWord: where(four[0], four[1].w, four[1].w).word };
   for (const words of plain) {
     const c = caseSaysFrai(words);
     if (c) return { kind: c.kind, ...where(words, c.w, c.w) };
@@ -975,6 +1106,17 @@ function inOneScript(word) {
   return null;
 }
 
+/** A word in Latin letters, each letter of a script with Latin look-alikes as its look-alike ("Α.Ε." as "A.E."), or null when one has none. */
+function inLatin(word) {
+  let out = '';
+  for (const c of word) {
+    if (!lookAlikeScriptOf(c)) out += c;
+    else if (CONFUSABLE[c]?.length === 1 && /^[A-Za-z]$/.test(CONFUSABLE[c])) out += CONFUSABLE[c];
+    else return null;
+  }
+  return out;
+}
+
 /** The ways to change a refused name, in order, each with the advice that says how. */
 function changesFor(text, why) {
   const at = (s) => text.slice(0, why.at) + s + text.slice(why.end);
@@ -983,8 +1125,21 @@ function changesFor(text, why) {
   const cases = { name: /\p{Ll}/u.test(text) ? at(normalCase(why.word)) : normalName(text), advice: 'write it in normal case' };
   const spaces = { name: at(spaced(why.word)), advice: 'put a space between the words' };
   switch (why.kind) {
+    case 'control':
+      // A line break or tab between words is a space; any other such character is dropped.
+      return [{ name: tidy(text.replace(UNSAFE, (ch) => (/[\t\n\v\f\r\u001c-\u001f\u0085\u2028\u2029]/u.test(ch) ? ' ' : ''))), advice: 'type it without the control character' }];
     case 'filler':
       return [{ name: tidy(text.replace(new RegExp(FILLER.source.slice(1, -1), 'gu'), '')), advice: 'type it without the blank character' }];
+    case 'lookalike':
+      return [without];
+    case 'alphabet': {
+      // The name in Latin letters where each letter has a look-alike ("Fraisse Α.Ε." as "Fraisse A.E."),
+      // or the name without its words in other alphabets.
+      const advice = 'write the whole name in one alphabet';
+      const latin = inLatin(text);
+      const words = tidy(text.split(/([\s\p{Z}]+)/u).filter((w) => ![...w].some(lookAlikeScriptOf)).join(''));
+      return [...(latin ? [{ name: latin, advice }] : []), { name: words, advice, own: true }];
+    }
     case 'script': {
       const one = inOneScript(why.word);
       return [...(one ? [{ name: at(one), advice: 'write each word in one alphabet' }] : []), without];
@@ -1047,16 +1202,27 @@ export function fraiNameRefusal(name) {
   const word = shownName(why.word);
   const text = String(name ?? '');
   const whole = why.word.trim() === text.trim();
+  const code = (ch) => `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
+  const scripts = (xs) => list(xs.map(SCRIPT_WORD));
   let says;
   switch (why.kind) {
+    case 'control':
+      says = `holds a control character (${code(why.char)}) in the word "${word}", which can hide or reorder what the name says`;
+      break;
     case 'filler':
-      says = `holds a blank character (U+${why.char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}) in the word "${word}", which can hide what the name says`;
+      says = `holds a blank character (${code(why.char)}) in the word "${word}", which can hide what the name says`;
       break;
     case 'script':
-      says = `mixes letters of different alphabets${why.scripts.length > 1 ? ` (${list(why.scripts.map(SCRIPT_WORD))})` : ''} in the word "${word}", which can make it look like another name`;
+      says = `mixes letters of different alphabets${why.scripts.length > 1 ? ` (${scripts(why.scripts)})` : ''} in the word "${word}", which can make it look like another name`;
       break;
     case 'frai':
       says = `${whole ? 'reads as FRAI' : `reads as FRAI ("${word}")`}${why.also ? ` with the word "${shownName(why.also.word)}"` : ''}`;
+      break;
+    case 'lookalike':
+      says = `has letters of another alphabet (${scripts(why.scripts)}) that read as FRAI in the word "${word}"`;
+      break;
+    case 'alphabet':
+      says = `has the letters FRAI ("${shownName(why.fraiWord)}") and the word "${word}" in another alphabet (${scripts(why.scripts)}), which can make it look like another name`;
       break;
     case 'vouching':
       says = why.word === why.fraiWord ? `holds the letters FRAI and "${why.stem}" in one word ("${word}"), so it reads as FRAI vouching for the test` : `holds the letters FRAI and the word "${word}", so it reads as FRAI vouching for the test`;
@@ -1068,7 +1234,8 @@ export function fraiNameRefusal(name) {
       says = `has the letters FRAI where the letter case changes inside the word "${word}", so it can read as FRAI and another word`;
   }
   const found = suggestionFor(text, why);
-  return { reason: why, says, advice: found ? found.advice : "use your own name or your company's", suggestion: found ? found.suggestion : null };
+  const otherwise = why.kind === 'alphabet' ? 'write the whole name in one alphabet' : "use your own name or your company's";
+  return { reason: why, says, advice: found ? found.advice : otherwise, suggestion: found ? found.suggestion : null };
 }
 
 /**

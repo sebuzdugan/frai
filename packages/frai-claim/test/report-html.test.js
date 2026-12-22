@@ -355,4 +355,10 @@ describe('KN6-6: the bar parts tell apart in black-and-white print', () => {
     // The line in the key stays a thin line on paper: its own rule is more specific.
     expect(css).toMatch(/\.sw\.line \{ width: 2px; height: 12px;/);
   });
+  it('on paper the misses swatch has a 1px edge and the key names are in the body font (PN8-6)', () => {
+    expect(print).toContain('.sw.fails { border: 1px solid var(--fails); box-sizing: border-box; }');
+    expect(print).toContain('.bars-note .key-arm { font-family: inherit; font-size: inherit; font-weight: 600; }');
+    // Only on paper: on screen the key names keep the monospace of the bar labels beside them.
+    expect(css.slice(0, css.indexOf('@media print'))).not.toMatch(/\.sw\.fails \{ border/);
+  });
 });

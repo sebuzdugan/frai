@@ -417,11 +417,12 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   if (label === Claim.LABELS.frai && (!options.key || !options.issuer)) return refuse('a frai-tested file needs the issuer key (--key) and name (--issuer)', `leave --label out: your own results are ${Claim.LABELS.self}`);
   const issuerName = String(options.issuer ?? results[0].permit.authorised_by.name ?? '');
   // Anyone can make a key: a self-tested file must not carry a name that reads as FRAI's.
-  // The refusal names the word that does it and gives a name that passes, when there is one (round 8).
-  const no = label === Claim.LABELS.self ? Claim.fraiNameRefusal(issuerName) : null;
+  // The refusal names the word that does it and gives a name that passes, when there is one (round 8);
+  // a control, bidi or zero-width character is refused the same way, on any label (round 9, KN8-2).
+  const no = label === Claim.LABELS.self || Claim.unsafeChars(issuerName).length ? Claim.fraiNameRefusal(issuerName) : null;
   if (no) {
     return refuse(
-      `the issuer name "${Claim.shownName(issuerName)}" ${no.says}, but a self-tested file is signed with your own key`,
+      `the issuer name "${Claim.shownName(issuerName)}" ${no.says}${label === Claim.LABELS.self ? ', but a self-tested file is signed with your own key' : ''}`,
       Claim.printable(no.suggestion ? `${no.advice}: ${sealCmd} --issuer ${Claim.shellArg(no.suggestion)}` : `${no.advice}: ${sealCmd} --issuer "<your name>"`),
     );
   }

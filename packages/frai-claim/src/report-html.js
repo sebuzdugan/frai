@@ -480,6 +480,11 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     /* At 12 by 8 px a striped key swatch printed like the letters "III": on paper the swatches are
        16 by 10 px, so each reads as a patch of colour (round 7 site results). */
     .sw { width: 16px; height: 10px; vertical-align: -1px; }
+    /* At office print resolution the stripes alone had no edge and read as "IIIII", and "ON" in the
+       monospace font read as "0N": the misses swatch has a 1px edge and the key names are in the
+       body font (round 8 site results, PN8-6). */
+    .sw.fails { border: 1px solid var(--fails); box-sizing: border-box; }
+    .bars-note .key-arm { font-family: inherit; font-size: inherit; font-weight: 600; }
     .disclaimer, .bottom { display: none; }
     .verdict-words { font-size: 8.5pt; gap: 2px 10px; margin-top: 8px; }
     /* A claim card may continue on the next page after its bars (the why and the misses), never

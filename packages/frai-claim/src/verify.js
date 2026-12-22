@@ -91,7 +91,9 @@ function inputProblem(pack, run, expect) {
 
 /** The checks for one well-formed pack entry. */
 function checkPack(p, ctx) {
-  const { add, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out } = ctx;
+  const { add, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out, signed } = ctx;
+  // "Signed" only when the signature checks out; otherwise the time is only the one the file gives (PN8-3).
+  const was = signed ? 'signed' : 'issued';
   const pack = PACKS[p.pack];
   const head = `[${p.pack}]`;
   const list = Array.isArray(p.runs?.list) ? p.runs.list : [];
@@ -161,9 +163,9 @@ function checkPack(p, ctx) {
   );
   const lateProblems = [];
   if (!Number.isFinite(issuedAt)) lateProblems.push('the file has no valid issued_at');
-  else if (allStartsOk && lastStart > issuedAt) lateProblems.push(`a run started at ${new Date(lastStart).toISOString()}, after the file was signed (${new Date(issuedAt).toISOString()})`);
+  else if (allStartsOk && lastStart > issuedAt) lateProblems.push(`a run started at ${new Date(lastStart).toISOString()}, after the file was ${was} (${new Date(issuedAt).toISOString()})`);
   if (fileTsTime !== null && allStartsOk && lastStart > fileTsTime + TIMESTAMP_SKEW_MS) lateProblems.push(`a run started after the file's outside timestamp (${new Date(fileTsTime).toISOString()})`);
-  add(lateProblems.length === 0, `${head} Every run started before the file was signed`, lateProblems.length ? lateProblems.join('; ') : `last run ${Number.isFinite(lastStart) ? new Date(lastStart).toISOString() : '?'}; signed ${Number.isFinite(issuedAt) ? new Date(issuedAt).toISOString() : '?'}`);
+  add(lateProblems.length === 0, `${head} Every run started before the file was ${was}`, lateProblems.length ? lateProblems.join('; ') : `last run ${Number.isFinite(lastStart) ? new Date(lastStart).toISOString() : '?'}; ${was} ${Number.isFinite(issuedAt) ? new Date(issuedAt).toISOString() : '?'}`);
 
   // The list is the rule's: ON block then OFF block, the rule's tasks in turn, IDs from the rule hash.
   let tasks = null;
@@ -320,10 +322,11 @@ function checkSigner(env, m, manifestHash, ctx) {
       ? `the file names the issuer ${named}${supplied ? "; the key set is one you supplied, not FRAI's published key set" : ''}`
       : supplied
         ? `issuer ${m.issuer?.name ? `"${printable(m.issuer.name)}"` : 'with no name'} per a key set you supplied (not FRAI's published key set)`
-        : `issuer: ${m.issuer?.name ?? '?'}`;
+        : `issuer: ${m.issuer?.name ? shownName(m.issuer.name) : '?'}`;
     add(signed, `Signature matches ${keyWord} ${m.key_id} (${status})`, `${issuerWords}; key from ${fraiKeys.source}`);
     // The key must have been usable when the file was signed: not revoked, inside its dates.
     const e = found.entry;
+    const was = signed ? 'signed' : 'issued';
     const problems = [];
     if (e.status === 'revoked') problems.push(`the key set says key ${m.key_id} is revoked`);
     else if (e.status !== 'active' && e.status !== 'retired') problems.push(`the key's status ${shown(e.status)} is not active or retired`);
@@ -333,13 +336,13 @@ function checkSigner(env, m, manifestHash, ctx) {
     else {
       const window = `${e.not_before ?? 'any time'} to ${e.not_after ?? 'no end'}`;
       if (!Number.isFinite(issuedAt)) problems.push('the file has no valid issued_at');
-      else if (issuedAt < nb || issuedAt > na) problems.push(`the file was signed ${m.issued_at}, outside the key's dates (${window})`);
+      else if (issuedAt < nb || issuedAt > na) problems.push(`the file was ${was} ${m.issued_at}, outside the key's dates (${window})`);
       if (fileTs?.ok) {
         const t = Date.parse(fileTs.time);
         if (t < nb || t > na + TIMESTAMP_SKEW_MS) problems.push(`the file's outside timestamp ${fileTs.time} is outside the key's dates (${window})`);
       }
     }
-    add(problems.length === 0, `${keyWord[0].toUpperCase()}${keyWord.slice(1)} ${m.key_id} was valid when the file was signed`, problems.length ? problems.join('; ') : `${e.status}; valid ${e.not_before ?? 'any time'} to ${e.not_after ?? 'no end'}; signed ${m.issued_at}`);
+    add(problems.length === 0, `${keyWord[0].toUpperCase()}${keyWord.slice(1)} ${m.key_id} was valid when the file was ${was}`, problems.length ? problems.join('; ') : `${e.status}; valid ${e.not_before ?? 'any time'} to ${e.not_after ?? 'no end'}; ${was} ${m.issued_at}`);
     // The key set's status alone ("active") must not be shown as if the key was good for this file.
     out.issuer.key_valid = problems.length === 0;
     return signed;
@@ -360,7 +363,9 @@ function checkSigner(env, m, manifestHash, ctx) {
     out.issuer = { type: 'self', name: m.issuer?.name ?? null, key_id: id, key_status: null, key_source: 'public key inside the file' };
     const signed = sigOk && id === m.key_id && m.issuer?.type === 'self';
     // When the signature does not check out, the issuer is only what the file names (KN7-3).
-    add(signed, `Signature matches the developer's own key ${id}`, signed ? `self-tested by ${m.issuer?.name ?? '?'}; FRAI did not run this test` : `the file names the issuer ${m.issuer?.name ? `"${printable(m.issuer.name)}"` : 'no one'} and says self-tested; FRAI did not run this test`);
+    // The name as the file gives it, written out so a control character cannot reorder or break the line (PN8-2).
+    const named = m.issuer?.name ? `"${shownName(m.issuer.name)}"` : 'no one';
+    add(signed, `Signature matches the developer's own key ${id}`, signed ? `self-tested by ${named}; FRAI did not run this test` : `the file names the issuer ${named} and says self-tested; FRAI did not run this test`);
     // A self-tested file must say so, and must not borrow FRAI's name: anyone can make a key.
     const problems = [];
     const name = String(m.issuer?.name ?? '');
@@ -475,11 +480,15 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
   const hasFileTs = env.timestamp !== null && env.timestamp !== undefined;
   const fileTs = hasFileTs ? checkToken(env.timestamp?.token, manifestHash, timestampOptions) : null;
   const signed = checkSigner(env, m, manifestHash, { add, out, fraiKeys, fileTs, issuedAt });
-  // "Signed by" only when the signature checks out; otherwise the file only names the key (KN6-2).
-  if (expectKeyId) add(m.key_id === expectKeyId, `${signed ? 'Signed by' : 'Names'} the expected key ${expectKeyId}`, `file names ${m.key_id}`);
+  // "Signed by" only on a check that passed with a signature that checks out; otherwise the file
+  // only names the key (KN6-2), and a failed check is titled by what it checks (round 9, KN8-1).
+  if (expectKeyId) {
+    const same = m.key_id === expectKeyId;
+    add(same, `${!same ? 'Key is' : signed ? 'Signed by' : 'Names'} the expected key ${expectKeyId}`, `file names ${m.key_id}`);
+  }
   if (hasFileTs) {
     add(fileTs.ok, fileTs.ok ? `Outside timestamp (RFC 3161): the file existed at ${fileTs.time}` : 'Outside timestamp (RFC 3161) is valid', fileTs.ok ? fileTs.tsaSubject : fileTs.reasons.join('; '));
-    if (fileTs.ok && Number.isFinite(issuedAt) && issuedAt > Date.parse(fileTs.time) + TIMESTAMP_SKEW_MS) add(false, 'The file was signed before its outside timestamp', `issued_at ${m.issued_at} is after ${fileTs.time}`);
+    if (fileTs.ok && Number.isFinite(issuedAt) && issuedAt > Date.parse(fileTs.time) + TIMESTAMP_SKEW_MS) add(false, `The file was ${signed ? 'signed' : 'issued'} before its outside timestamp`, `issued_at ${m.issued_at} is after ${fileTs.time}`);
   } else {
     add(null, "No outside timestamp on the file: its times come from the tester's own clock");
   }
@@ -517,7 +526,7 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
   const fileTsTime = fileTs?.ok ? Date.parse(fileTs.time) : null;
   for (const p of packs) {
     if (!isPack(p)) continue;
-    checkPack(p, { add, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out });
+    checkPack(p, { add, disclosed, listedIds, issuedAt, fileTsTime, timestampOptions, out, signed });
   }
   if (Array.isArray(m.packs) && packs.length === 0) add(false, 'File lists at least one tested claim');
   else if (m.packs === undefined) add(false, 'File lists at least one tested claim', 'manifest.packs is missing');

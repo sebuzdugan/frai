@@ -52,13 +52,15 @@ export async function sealEvidence({ results, runs, privatePem, label = LABELS.s
   const name = issuer?.name;
   if (typeof name !== 'string' || !name.trim()) throw new Error('the issuer needs a name');
   const bad = unsafeChars(name);
-  if (bad.length) throw new Error(`the issuer name holds control characters (${bad.join(' ')}); use plain text`);
   // Anyone can make a key, so a self-tested file must not read as FRAI's (verify rejects it).
-  // The refusal says why, names the word that does it and gives a name that passes (round 8).
-  const no = label === LABELS.self ? fraiNameRefusal(name) : null;
+  // The refusal says why, names the word that does it and gives a name that passes (round 8); a
+  // control, bidi or zero-width character is refused the same way, on any label (round 9, KN8-2).
+  const no = label === LABELS.self || bad.length ? fraiNameRefusal(name) : null;
   if (no) {
-    throw new Error(`the issuer name "${shownName(name)}" ${no.says}, but a self-tested file is signed with your own key; ${no.suggestion ? `${no.advice}: ${no.suggestion}` : no.advice}`);
+    const but = label === LABELS.self ? ', but a self-tested file is signed with your own key' : '';
+    throw new Error(`the issuer name "${shownName(name)}" ${no.says}${but}; ${no.suggestion ? `${no.advice}: ${no.suggestion}` : no.advice}`);
   }
+  if (bad.length) throw new Error(`the issuer name holds control characters (${bad.join(' ')}); use plain text`);
   // A claim that names another amount than the line it was tested with is not signed (KX-1).
   for (const r of results ?? []) {
     const m = claimAmountMismatch(r?.pack, r?.rule?.body?.params, r?.claim?.text);

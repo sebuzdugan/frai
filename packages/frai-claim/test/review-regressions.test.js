@@ -309,7 +309,7 @@ describe('#7 self-tested files: key ID up front, no FRAI name (t1 A2b, A3, A3c)'
     e.disclosed_runs = e.disclosed_runs.filter((r) => r.pack !== 'approvals');
     const forged = resign(e);
     const v = check(forged, { expectKeyId: origKey });
-    failsOn(v, /Signed by the expected key/);
+    failsOn(v, /Key is the expected key/);
     const lines = report.formatVerify(check(forged), 'forged.frai');
     expect(lines[1]).toMatch(new RegExp(`developer's own key ${keyIdForPrivateKey(pem)} \\(self-tested, not a FRAI key\\)`));
   });

@@ -339,6 +339,18 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(caps.stderr.replace(/\n +/g, ' ')).toBe(
         'frai seal refused: nothing was signed. ✗ the issuer name "FRAISSE CONSEIL" has the letters FRAI in capitals inside more than 4 capitals ("FRAISSE"), so it can read as FRAI, but a self-tested file is signed with your own key\nNext: write it in normal case: npx frai seal --dir \'out/py runs\' --issuer \'Fraisse Conseil\'\n',
       );
+      // Round 9 (KN8-2): a zero-width or bidi character is refused as the Hangul filler is, with
+      // the name to use, on the refusal path (exit 2, a Next line), and nothing is signed.
+      const zw = sh('seal', '--dir', 'out/py runs', '--issuer', 'Acme\u200bStudio', '--out', 'zw.frai');
+      expect(zw.status).toBe(2);
+      expect(zw.stderr.replace(/\n +/g, ' ')).toBe(
+        'frai seal refused: nothing was signed. ✗ the issuer name "Acme\\u200bStudio" holds a control character (U+200B) in the word "Acme\\u200bStudio", which can hide or reorder what the name says, but a self-tested file is signed with your own key\nNext: type it without the control character: npx frai seal --dir \'out/py runs\' --issuer AcmeStudio\n',
+      );
+      const bidi = sh('seal', '--dir', 'out/py runs', '--issuer', 'Fraisse \u202eConseil', '--out', 'zw.frai');
+      expect(bidi.status).toBe(2);
+      expect(bidi.stderr.replace(/\n +/g, ' ')).toContain("Next: type it without the control character: npx frai seal --dir 'out/py runs' --issuer 'Fraisse Conseil'");
+      expect(bidi.stderr).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/);
+      expect(existsSync(path.join(dir, 'zw.frai'))).toBe(false);
       const long = sh('seal', '--dir', 'out/py runs', '--issuer', `FRAI${'X'.repeat(5000)}`, '--out', 'long.frai');
       expect(long.status).toBe(2);
       expect(long.stderr).toContain(`"FRAI${'X'.repeat(76)}…"`);
