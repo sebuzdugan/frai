@@ -1,7 +1,7 @@
 {
   "name": "frai-agent",
   "version": "0.0.1",
-  "description": "LangChain-powered concierge for FRAI scanning and documentation",
+  "description": "Experiment: ask for a FRAI code scan or its documents in plain words. Runs from the FRAI repository, not needed by the frai tool.",
   "type": "module",
   "main": "dist/index.js",
   "exports": {

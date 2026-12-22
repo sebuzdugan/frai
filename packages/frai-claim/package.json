@@ -1,7 +1,7 @@
 {
   "name": "frai-claim",
   "version": "0.2.0",
-  "description": "FRAI claim kit: test an AI agent's exact Yes answers with the control ON and OFF, sign the result, and let anyone re-check it offline.",
+  "description": "The engine behind npx frai test: runs a claim about an AI agent with the control ON, then OFF, and signs a result anyone can re-check offline.",
   "type": "module",
   "main": "src/index.js",
   "exports": {
@@ -37,13 +37,14 @@
     "frai",
     "ai-agents",
     "agent-testing",
+    "llm",
+    "testing",
     "security-questionnaire",
     "human-in-the-loop",
     "audit-log",
     "evidence",
     "ed25519",
-    "rfc3161",
-    "offline-verification"
+    "rfc3161"
   ],
   "author": "Sebastian Buzdugan",
   "license": "MIT",

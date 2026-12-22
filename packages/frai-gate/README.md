@@ -1,52 +1,61 @@
 # frai-gate
 
-The **FRAI Gate** (Responsible AI Gate) for specs - part of [FRAI](https://github.com/sebuzdugan/frai).
+**Fails your pull request until seven questions about your AI feature are answered.**
 
-Every spec for an AI-touching feature must contain a complete `## FRAI Gate`
-section - seven checks - and implementation doesn't start until the gate passes:
-
-1. Risk tier (EU AI Act-aligned; high-risk requires a named human sign-off)
-2. Data provenance & privacy
-3. Human oversight
-4. Evaluation plan (numeric thresholds)
-5. Bias & fairness
-6. Monitoring & rollback
-7. Transparency & incident response
-
-## Usage
+You keep a spec file, `FRAI-SPEC.md`, next to your code. `frai-gate` checks that its `## FRAI Gate` section is filled in, and exits 1 when it is not.
 
 ```bash
-npx frai-gate init --ci                 # scaffold FRAI-SPEC.md + a GitHub Action that runs
-                                        # the gate on every PR (works in any repo)
-npx frai-gate check FRAI-SPEC.md         # deterministic validation - no API key needed
-npx frai-gate check FRAI-SPEC.md --smart # + adversarial AI review of answer quality
-npx frai-gate draft                     # read-only agent scans the repo and drafts a
-                                        # gate section grounded in your actual code
+npx frai-gate init --ci               # adds FRAI-SPEC.md and a GitHub Action
+npx frai-gate check FRAI-SPEC.md      # exits 1 until the questions are answered
 ```
 
-Also available as `frai gate ...` from the main [frai CLI](https://www.npmjs.com/package/frai).
+On a fresh spec it prints:
 
-Exit codes: `0` PASS/WARN · `1` BLOCK · `2` usage/error - drop `frai-gate check` straight into CI.
+```text
+FRAI Gate - FRAI-SPEC.md
+Verdict: ⛔ BLOCK
 
-`draft` and `--smart` run on the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk)
-with read-only tools (`Read`, `Glob`, `Grep`) and need Claude Code authentication or
-`ANTHROPIC_API_KEY`. Override the model with `FRAI_GATE_MODEL` (default `claude-opus-5`).
-
-> **Privacy note:** `draft` and `--smart` send the repository content the agent reads to
-> Anthropic's API. The agent is instructed never to read secret material (`.env`, keys,
-> certificates, credential stores), but treat that as a mitigation, not a guarantee -
-> think before running them on highly sensitive repos. `check` without `--smart` makes
-> no network calls at all.
-
-## Programmatic API
-
-```ts
-import { validateSpec, draftGateSection, smartReview } from 'frai-gate';
-
-const result = validateSpec(await fs.readFile('FRAI-SPEC.md', 'utf8'));
-// { verdict: 'PASS' | 'WARN' | 'BLOCK', tier, findings, gateSection }
+⛔ [risk-tier] "Risk tier" is present but empty.
+⛔ [data-privacy] "Data & privacy" is present but empty.
+...
+BLOCK: fix the items above before implementation starts.
 ```
 
-The companion agent skill lives in
-[sebuzdugan/frai-skills](https://github.com/sebuzdugan/frai-skills)
-(`npx skills add sebuzdugan/frai-skills`).
+`check` uses no AI model and makes no network calls, unless you add `--smart`. The same commands are in the main tool as `npx frai gate ...`.
+
+## The seven questions
+
+1. Risk tier (a high-risk feature needs a named person to sign off)
+2. Data and privacy
+3. Human oversight
+4. Evaluation plan, with numbers
+5. Bias and fairness
+6. Monitoring and rollback
+7. Transparency and incidents: how people know AI is involved, and who fixes problems
+
+It blocks on empty answers, placeholders and the "prohibited" risk tier, and warns when the evaluation or monitoring answer has no number in it. It cannot tell whether an answer is true or who wrote it, and a PASS is not legal advice.
+
+## Exit codes
+
+`0` PASS or WARN, `1` BLOCK, `2` wrong usage or an error. `--json` prints the result for other tools.
+
+## Optional: help from Claude
+
+```bash
+npx frai-gate draft                      # drafts answers from your code into rai-gate-draft.md
+npx frai-gate check FRAI-SPEC.md --smart # also reviews how good the answers are
+```
+
+Both use the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk) with read-only tools, and need that SDK installed plus a Claude Code login or `ANTHROPIC_API_KEY`. Read the draft, then paste it into `FRAI-SPEC.md` yourself. They send the repository content they read to Anthropic. The agent is told not to read `.env` files, keys or credentials, but that is an instruction, not a guarantee, so think before running them on a sensitive repo. `FRAI_GATE_MODEL` changes the model.
+
+## From code
+
+```js
+import fs from 'node:fs';
+import { validateSpec } from 'frai-gate';
+
+const { verdict, tier, findings } = validateSpec(fs.readFileSync('FRAI-SPEC.md', 'utf8'));
+console.log(verdict, tier, findings.length); // for example: PASS limited 0
+```
+
+MIT · [frai.cc](https://frai.cc) · [Source](https://github.com/sebuzdugan/frai/tree/main/packages/frai-gate) · [Issues](https://github.com/sebuzdugan/frai/issues)
