@@ -175,6 +175,10 @@ describe('KX-1: a claim that names another amount than the line', () => {
     ['over €1,000 (about $1,100)', 'EUR', '--threshold 1000 --amount 1800'],
     // Dollar amounts agree with any dollar line, so they must be the line too.
     ['over $500 or $700', 'CAD', ''],
+    // A currency code names its own currency only: USD is not CAD (round 3 review).
+    ['over CAD 500 (about USD 370)', 'CAD', null],
+    ['over USD 500', 'CAD', '--currency USD'],
+    ['over 500 dollars', 'CAD', null],
     // An amount that cannot be read is never the line, even next to one that is.
     ['over €500, and €1,000 200 times a day', 'EUR', ''],
   ])('%s on a %s line: %s', (claim, currency, flags) => {

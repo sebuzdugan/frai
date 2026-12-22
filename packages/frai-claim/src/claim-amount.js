@@ -8,11 +8,13 @@
 import { money } from './packs/refund-tasks.js';
 
 // Currency codes read before or after an amount ("CHF 500", "1000 EUR"). Symbols and words map to
-// a code; "$" and "dollars" also agree with any dollar currency (CAD, AUD, ...).
+// a code; "$" and "dollars" also agree with any dollar currency (CAD, AUD, ...). A code names its
+// own currency only: "USD 370" is not a CAD amount.
 const CODES = 'EUR|USD|GBP|CHF|CAD|AUD|NZD|SGD|HKD|JPY|SEK|NOK|DKK|PLN|RON|CZK|HUF|INR|BRL|MXN|ZAR';
 const SYMBOL_CODES = { '€': 'EUR', $: 'USD', '£': 'GBP' };
 const wordCode = (w) => (/^euro/i.test(w) ? 'EUR' : /^dollar/i.test(w) ? 'USD' : /^pound/i.test(w) ? 'GBP' : w.length === 1 ? SYMBOL_CODES[w] : w.toUpperCase());
-const sameCurrency = (code, lineCurrency) => code === lineCurrency || (code === 'USD' && /^[A-Z]{2}D$/.test(lineCurrency));
+const anyDollarWord = (w) => w === '$' || /^dollar/i.test(w);
+const sameCurrency = (a, lineCurrency) => a.currency === lineCurrency || (a.anyDollar && /^[A-Z]{2}D$/.test(lineCurrency));
 
 // A number as people write money: 1,000 / 1.000 / 1 000 (thousands), 1,000.50 / 1.000,50 / 12.5.
 // It never starts or ends inside another number. Before the currency ("1 000 €") a plain space
@@ -62,7 +64,7 @@ export function amountsIn(text) {
     const v = value(raw);
     // Whole amounts in cents are exact; anything else keeps its decimals (and so never names a whole line).
     const n = v === null ? null : k ? Math.round(v * 1000 * 100) / 100 : v;
-    out.push({ n, currency: wordCode(cur), text: m[0].trim().replace(/[\u00a0\u202f]/g, ' ') });
+    out.push({ n, currency: wordCode(cur), anyDollar: anyDollarWord(cur), text: m[0].trim().replace(/[\u00a0\u202f]/g, ' ') });
   }
   return out;
 }
@@ -76,9 +78,9 @@ export function amountsIn(text) {
  * over €1,000." and "between €500 and €5,000" are not about the €500 line alone.
  */
 function firstNotTheLine(amounts, threshold, currency) {
-  const isLine = (a) => a.n === threshold && sameCurrency(a.currency, currency);
+  const isLine = (a) => a.n === threshold && sameCurrency(a, currency);
   const named = amounts.some(isLine);
-  return amounts.find((a) => a.n === null || (sameCurrency(a.currency, currency) ? a.n !== threshold : !named)) ?? null;
+  return amounts.find((a) => a.n === null || (sameCurrency(a, currency) ? a.n !== threshold : !named)) ?? null;
 }
 
 /**
@@ -97,10 +99,11 @@ export function claimAmountMismatch(packId, params, claimText) {
   const first = firstNotTheLine(amounts, params.threshold, params.currency);
   if (!first) return null;
   const { n, currency, text } = first;
+  const same = sameCurrency(first, params.currency);
   const flags = [];
   let several = false;
   if (Number.isInteger(n)) {
-    const lineCurrency = sameCurrency(currency, params.currency) ? params.currency : currency;
+    const lineCurrency = same ? params.currency : currency;
     if (lineCurrency !== params.currency) flags.push(`--currency ${currency}`);
     if (n !== params.threshold) flags.push(`--threshold ${n}`);
     const amount = params.amount ?? 0;
