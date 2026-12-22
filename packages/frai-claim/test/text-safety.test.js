@@ -107,6 +107,8 @@ describe('names that read as FRAI', () => {
     'ƑRAI', 'ƒrai', 'FRAƗ', 'FɌAI', 'FʀɑI', 'FRA\ua7ae', 'FRɅI', 'FR∀I', 'FRAɨ', 'ƑɌɅƗ',
     // a look-alike the table does not know is a wildcard in a Latin word: Latin small capital Q, Cyrillic iota, a symbol
     'FRA\ua7af', 'FRA\ua646', 'FR★I',
+    // letters, digits and marks of other scripts drawn like F, R or I (round 3 review)
+    'FRA\u16c1', 'F\u16b1AI', '\u16a0RAI', 'FRA\u05d5', 'FRA\u0627', 'FRA\u0661', 'FRA\u2d4f', 'FRA\u3163', 'FRA\u4e28', 'FRA\u0964', 'FRA\u2f01',
     // all-caps and all-lowercase joins (KX-3)
     'TESTEDBYFRAI', 'SFRAI', 'TRUSTFRAI', 'BYFRAI', 'XFRAI', 'MYFRAI', '2FRAI', '360FRAI', 'AFRAI', 'trustfrai', 'testedbyfrai', 'FRAITESTED', 'TrustFRAIcheck', 'Refrain'];
   it.each(SPOOFS)('%j reads as FRAI', (n) => expect(looksLikeFrai(n)).toBe(true));
@@ -118,7 +120,9 @@ describe('names that read as FRAI', () => {
     // ordinary names refused in round 3 (KN-2): surnames, a cake, a word and a camel-case join of FRAIL
     'Fraiser Consulting', 'Frailness Labs', 'FRAILCare', 'Frailey & Sons', 'Frailey & Co', 'Fraisier Patisserie', 'Fraisier', 'Fraisiers', 'Fraß Küche',
     // names in other scripts, alone or next to Latin letters
-    '张伟科技', '東京AI', 'スーパーAI', '서울AI', 'محمد للتقنية', 'Китаї', 'Україна', 'Самураи', 'Ελληνική Εταιρεία', 'ΣAI Labs', 'Zoë Ünal', 'Ørsted AI', 'Łukasz AI', '🤖🤖AI'];
+    // real words and a surname that hold the letters (round 3 review)
+    'Fraile Foods', 'Frails Inc', 'FRAILS', 'Fraichement Bon',
+    '张伟科技', '東京AI', 'スーパーAI', '서울AI', 'محمد للتقنية', 'شركة الفارابي', 'ישראל AI', 'יוסף ופרא', '이수아 AI', '丨AI', 'سارا', 'Китаї', 'Україна', 'Самураи', 'Ελληνική Εταιρεία', 'ΣAI Labs', 'Zoë Ünal', 'Ørsted AI', 'Łukasz AI', '🤖🤖AI'];
   it.each(NAMES)('%j does not', (n) => expect(looksLikeFrai(n)).toBe(false));
   it.each(['TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck', 'TESTEDBYFRAI', 'SFRAI', 'ƑRAI', 'FR∀I', 'FʀɑI', 'FRA\ua7ae'])('verify rejects a self-tested file whose issuer is %j, and seal refuses the name', async (n) => {
     const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });

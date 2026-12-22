@@ -75,6 +75,10 @@ const CONFUSABLE = {
   Ɍ: 'R', ɍ: 'r', Ʀ: 'R', ʀ: 'R', ʁ: 'R', ɼ: 'r', ɽ: 'r', ɾ: 'r', ɿ: 'r', ᵲ: 'r', ᵳ: 'r', ᶉ: 'r', Ꞧ: 'R', ꞧ: 'r', Ꝛ: 'R', ꝛ: 'r',
   ɑ: 'a', Ɑ: 'A', ɐ: 'a', Ⱥ: 'A', ⱥ: 'a', Ʌ: 'A', ʌ: 'a', ᴀ: 'A', Ꞻ: 'A', ꞻ: 'a', '∀': 'A', '∆': 'A', '∧': 'A', '⋀': 'A', '⍺': 'a',
   Ɨ: 'I', ɨ: 'i', '\ua7ae': 'I', ɪ: 'I', ɩ: 'i', Ɩ: 'I', ᵻ: 'i', ı: 'i', ꟾ: 'I', ǀ: 'I', ℓ: 'l', '∣': 'I', '│': 'I', '⏐': 'I', '❘': 'I',
+  // Letters, digits and marks of other scripts drawn like F, R or I. Without this they would only
+  // separate words: Runic, Hebrew, Arabic, Arabic-Indic digits, Tifinagh, Hangul, CJK, Devanagari.
+  '\u16a0': 'F', '\u16b1': 'R', '\u16c1': 'I', '\u05d5': 'i', '\u05df': 'i', '\u05c0': 'I', '\u0627': 'I', '\u0661': 'I', '\u06f1': 'I',
+  '\u2d4f': 'I', '\u1175': 'I', '\u3163': 'I', '\u4e28': 'I', '\u31d1': 'I', '\u0964': 'I',
   // Digits and ASCII symbols drawn like the letters
   '1': 'i', '4': 'a', '|': 'i', '!': 'i', '¡': 'i', '@': 'a',
   // Latin letters read as plain ones
@@ -152,7 +156,7 @@ function readsFrai(chars) {
 }
 
 /** Real words with "frai" in them that are not FRAI. */
-const NOT_FRAI = new Set(['frail', 'frailty', 'frailties', 'frailer', 'frailest', 'frailness', 'frailly', 'fraise', 'fraises', 'fraiche', 'fraisier', 'fraisiers', 'fraiser', 'frailey', 'afraid', 'unafraid']);
+const NOT_FRAI = new Set(['frail', 'frailty', 'frailties', 'frailer', 'frailest', 'frailness', 'frailly', 'fraise', 'fraises', 'fraiche', 'fraisier', 'fraisiers', 'fraiser', 'frailey', 'afraid', 'unafraid', 'frails', 'fraile', 'frailes', 'fraichement']);
 
 /**
  * True when a name reads as FRAI: "FRAI", "Tested by FRAI", "TestedByFRAI", "TESTEDBYFRAI",
