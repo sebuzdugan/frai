@@ -119,9 +119,9 @@ describe('names that read as FRAI', () => {
     'frail', 'frailty', 'frailties', 'frailer', 'frailest', 'fraise', 'fraises', 'fraiche', 'Frail', 'FRAIL', 'FRAILTY', 'FRAISES', 'FRAICHE', 'Frailly',
     // ordinary names refused in round 3 (KN-2): surnames, a cake, a word and a camel-case join of FRAIL
     'Fraiser Consulting', 'Frailness Labs', 'FRAILCare', 'Frailey & Sons', 'Frailey & Co', 'Fraisier Patisserie', 'Fraisier', 'Fraisiers', 'Fraß Küche',
-    // names in other scripts, alone or next to Latin letters
     // real words and a surname that hold the letters (round 3 review)
     'Fraile Foods', 'Frails Inc', 'FRAILS', 'Fraichement Bon',
+    // names in other scripts, alone or next to Latin letters
     '张伟科技', '東京AI', 'スーパーAI', '서울AI', 'محمد للتقنية', 'شركة الفارابي', 'ישראל AI', 'יוסף ופרא', '이수아 AI', '丨AI', 'سارا', 'Китаї', 'Україна', 'Самураи', 'Ελληνική Εταιρεία', 'ΣAI Labs', 'Zoë Ünal', 'Ørsted AI', 'Łukasz AI', '🤖🤖AI'];
   it.each(NAMES)('%j does not', (n) => expect(looksLikeFrai(n)).toBe(false));
   it.each(['TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck', 'TESTEDBYFRAI', 'SFRAI', 'ƑRAI', 'FR∀I', 'FʀɑI', 'FRA\ua7ae'])('verify rejects a self-tested file whose issuer is %j, and seal refuses the name', async (n) => {
