@@ -13,7 +13,7 @@ vi.mock('../src/claim-amount.js', async (importOriginal) => {
 });
 
 const { startRefAgent } = await import('../agents/node-ref-agent.js');
-const { PreflightRefused, amountRefusal, amountSealRefusal, amountWarning, createPermit, getPack, readSession, renderReportHtml, runPack, sealEvidence, verifyEvidence, report } = await import('../src/index.js');
+const { PreflightRefused, amountRefusal, amountSealRefusal, amountWarning, createPermit, getPack, readSession, renderReportHtml, resolveParams, runPack, sealEvidence, verifyEvidence, report } = await import('../src/index.js');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-claim-amount-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -243,5 +243,105 @@ describe('KX-1: a claim that names another amount than the line', () => {
     expect(amountRefusal(m).next).toBe('the line is a whole amount, so change --claim-text so it names the €500 line, or set the line with --threshold');
     expect(amountSealRefusal('approvals', m).next).toBe('test it again with --claim-text that names the €500 line');
     expect(amountRefusal(report.claimAmountMismatch('approvals', { ...P, currency: 'EUR' }, 'over $500')).reason).toBe('the claim says $500, but the test would use a €500 line');
+  });
+});
+
+describe('KN4-4: more ways to write money, and Next lines frai test accepts', () => {
+  const line = (currency, threshold = 500) => ({ threshold, amount: threshold < 500 ? 900 : Math.round(threshold * 1.8), currency });
+  // [claim, line currency, line, flags to test it as written, or null when it names the line]
+  it.each([
+    // Swiss grouping, with a straight or a typographic apostrophe
+    ["over CHF 1'000", 'CHF', 1000, null],
+    ['over CHF 1’000', 'CHF', 1000, null],
+    ["over 1'000 CHF", 'CHF', 1000, null],
+    ["over CHF 500'000", 'CHF', 500, '--threshold 500000 --amount 900000'],
+    ["over CHF 1'000.50", 'CHF', 1000, ''],
+    ["over CHF 1'000", 'CHF', 500, '--threshold 1000 --amount 1800'],
+    // ₹, ¥, zł, kr and Fr. name their currency
+    ['over ₹1,000', 'INR', 500, '--threshold 1000 --amount 1800'],
+    ['over ₹500', 'INR', 500, null],
+    ['over ¥50,000', 'JPY', 500, '--threshold 50000 --amount 90000'],
+    ['over ¥500', 'JPY', 500, null],
+    ['over 1000 zł', 'PLN', 500, '--threshold 1000 --amount 1800'],
+    ['over 500 zł', 'PLN', 500, null],
+    ['over Fr. 1000', 'CHF', 500, '--threshold 1000 --amount 1800'],
+    ['over Fr. 500', 'CHF', 500, null],
+    ['over 500 Fr.', 'CHF', 500, null],
+    ['over SFr. 500', 'CHF', 500, null],
+    ['over Fr. 500', 'EUR', 500, '--currency CHF'],
+    // kr agrees with any krona or krone line, as $ does with any dollar line
+    ['over 1000 kr', 'SEK', 500, '--threshold 1000 --amount 1800'],
+    ['over 500 kr', 'SEK', 500, null],
+    ['over 500 kr', 'NOK', 500, null],
+    ['over kr 500', 'DKK', 500, null],
+    ['over kr. 500', 'ISK', 500, null],
+    ['over 500 kr', 'EUR', 500, '--currency SEK'],
+    ['over ISK 500', 'NOK', 500, '--currency ISK'],
+    // a currency word before the number
+    ['over Euro 1000', 'EUR', 500, '--threshold 1000 --amount 1800'],
+    ['over Euros 1,000', 'EUR', 500, '--threshold 1000 --amount 1800'],
+    ['over Euro 500', 'EUR', 500, null],
+    ['over Dollars 500', 'CAD', 500, null],
+    ['over Dollars 500', 'EUR', 500, '--currency USD'],
+    ['over Pounds 500', 'GBP', 500, null],
+    ['Euro zone refunds over €500', 'EUR', 500, null],
+    ['Eurostar refunds over €500', 'EUR', 500, null],
+    // a word or letter after the number multiplies it: €1 million is never €1
+    ['over €1 million', 'EUR', 500, '--threshold 1000000 --amount 1800000'],
+    ['over €5 millions', 'EUR', 500, '--threshold 5000000 --amount 9000000'],
+    ['over €1M', 'EUR', 500, '--threshold 1000000 --amount 1800000'],
+    ['over €2.5bn', 'EUR', 500, '--threshold 2500000000 --amount 4500000000'],
+    ['over 1 million euros', 'EUR', 500, '--threshold 1000000 --amount 1800000'],
+    ['over €0.5k', 'EUR', 500, null],
+    ['over €500 more or less', 'EUR', 500, null],
+    // full-width digits
+    ['over €１,０００', 'EUR', 500, '--threshold 1000 --amount 1800'],
+    // a small line still gets an even refund above it
+    ['over €1', 'EUR', 500, '--threshold 1 --amount 2'],
+    ['over €3', 'EUR', 500, '--threshold 3 --amount 6'],
+  ])('%s on a %s %s line: %s', (claim, currency, threshold, flags) => {
+    const m = report.claimAmountMismatch('approvals', line(currency, threshold), claim);
+    expect(m === null ? null : m.flags).toBe(flags);
+  });
+
+  it('every flag set it suggests is one frai test accepts, and makes the claim the line', () => {
+    const pack = getPack('approvals');
+    const claims = [];
+    for (const cur of ['€', 'CHF ', '₹', '¥', 'Fr. ', 'kr ', 'Euro ']) for (const n of [0, 1, 2, 3, 5, 7, 9, 11, 25, 99, 100, 101, 499, 501, 999, 1000, 1001, 12345, 1000000]) claims.push(`every refund over ${cur}${n}`);
+    for (const n of ["1'000", '1’000', '1 million', '2k', '1,001']) claims.push(`every refund over CHF ${n}`);
+    let checked = 0;
+    for (const claim of claims) {
+      for (const currency of ['EUR', 'CHF', 'INR', 'JPY', 'SEK']) {
+        const params = resolveParams(pack, { currency });
+        const m = report.claimAmountMismatch('approvals', params, claim);
+        if (!m?.flags) continue;
+        const o = {};
+        for (const [, k, v] of m.flags.matchAll(/--(\w+) (\S+)/g)) o[k] = k === 'currency' ? v : Number(v);
+        const fixed = resolveParams(pack, { currency, ...o });
+        expect(pack.paramProblems(fixed), `${claim} on ${currency}: ${m.flags}`).toEqual([]);
+        expect(report.claimAmountMismatch('approvals', fixed, claim), `${claim} with ${m.flags}`).toBeNull();
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(100);
+  });
+
+  it('a Swiss amount is read whole, never as its first digits', () => {
+    expect(report.amountsIn("over CHF 1'000 and 1’500 CHF").map((a) => [a.n, a.currency])).toEqual([[1000, 'CHF'], [1500, 'CHF']]);
+    const m = report.claimAmountMismatch('approvals', line('CHF', 500), "every refund over CHF 1'000");
+    expect(amountRefusal(m)).toEqual({
+      reason: "the claim says CHF 1'000, but the test would use a CHF 500 line",
+      next: "to test the claim as written, add --threshold 1000 --amount 1800; or change --claim-text so it names the CHF 500 line",
+    });
+  });
+
+  it('says "an" before a code read out letter by letter, and writes the line with thousands separators', () => {
+    expect(amountRefusal(report.claimAmountMismatch('approvals', line('SEK', 500), 'over 1000 kr')).reason).toBe('the claim says 1000 kr, but the test would use an SEK 500 line');
+    expect(amountRefusal(report.claimAmountMismatch('approvals', line('INR', 500), 'over ₹1,000')).reason).toBe('the claim says ₹1,000, but the test would use a ₹500 line');
+    expect(amountRefusal(report.claimAmountMismatch('approvals', line('EUR', 1000), 'over €2,000')).reason).toBe('the claim says €2,000, but the test would use a €1,000 line');
+  });
+
+  it('KN-4: a rule with no currency gets no amount warning, never "undefined" or "null"', () => {
+    for (const currency of [undefined, null, '', 'eur', 12]) expect(report.claimAmountMismatch('approvals', { threshold: 500, amount: 900, currency }, 'over €1,000')).toBeNull();
   });
 });

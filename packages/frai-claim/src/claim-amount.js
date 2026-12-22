@@ -5,30 +5,44 @@
  * `frai verify` and the HTML report say so on that claim (a file signed before this check, or by
  * another tool, still verifies: the warning does not fail it).
  */
-import { money } from './packs/refund-tasks.js';
+import { moneyText } from './packs/refund-tasks.js';
 
-// Currency codes read before or after an amount ("CHF 500", "1000 EUR"). Symbols and words map to
-// a code; "$" and "dollars" also agree with any dollar currency (CAD, AUD, ...). A code names its
-// own currency only: "USD 370" is not a CAD amount. So does a "$" with a country before it
-// ("US$500", "C$370", "R$500"): it is that country's currency, never any dollar.
-const CODES = 'EUR|USD|GBP|CHF|CAD|AUD|NZD|SGD|HKD|JPY|SEK|NOK|DKK|PLN|RON|CZK|HUF|INR|BRL|MXN|ZAR';
-const SYMBOL_CODES = { '€': 'EUR', $: 'USD', '£': 'GBP' };
+// Currency codes read before or after an amount ("CHF 500", "1000 EUR"). Signs and words map to a
+// code: € EUR, $ USD, £ GBP, ₹ INR, ¥ JPY, zł PLN, Fr. CHF, kr SEK, euros, dollars, pounds. "$" and
+// "dollars" also agree with any dollar currency (CAD, AUD, ...), and "kr" with any krona or krone
+// (SEK, NOK, DKK, ISK). A code names its own currency only: "USD 370" is not a CAD amount. So does a
+// "$" with a country before it ("US$500", "C$370", "R$500"): it is that country's currency.
+const CODES = 'EUR|USD|GBP|CHF|CAD|AUD|NZD|SGD|HKD|JPY|SEK|NOK|DKK|ISK|PLN|RON|CZK|HUF|INR|BRL|MXN|ZAR';
+const SYMBOL_CODES = { '€': 'EUR', $: 'USD', '£': 'GBP', '₹': 'INR', '¥': 'JPY' };
 const PREFIXED_DOLLAR = { US: 'USD', C: 'CAD', CA: 'CAD', A: 'AUD', AU: 'AUD', NZ: 'NZD', HK: 'HKD', S: 'SGD', SG: 'SGD', R: 'BRL', MX: 'MXN' };
 const PREFIXES = Object.keys(PREFIXED_DOLLAR).sort((a, b) => b.length - a.length).join('|');
-const wordCode = (w) =>
-  /^euro/i.test(w) ? 'EUR' : /^dollar/i.test(w) ? 'USD' : /^pound/i.test(w) ? 'GBP' : w.length === 1 ? SYMBOL_CODES[w] : w.endsWith('$') ? PREFIXED_DOLLAR[w.slice(0, -1).toUpperCase()] : w.toUpperCase();
-const anyDollarWord = (w) => w === '$' || /^dollar/i.test(w);
-const sameCurrency = (a, lineCurrency) => a.currency === lineCurrency || (a.anyDollar && /^[A-Z]{2}D$/.test(lineCurrency));
+// Words and abbreviations, before or after the number ("Euro 1000", "1000 euros", "1000 kr", "Fr. 1000").
+const WORDS = 'euros?|dollars?|pounds?|kr|zł|S?Fr';
+const wordCode = (raw) => {
+  const w = raw.replace(/\.$/, '');
+  if (/^euro/i.test(w)) return 'EUR';
+  if (/^dollar/i.test(w)) return 'USD';
+  if (/^pound/i.test(w)) return 'GBP';
+  if (/^kr$/i.test(w)) return 'SEK';
+  if (/^zł$/i.test(w)) return 'PLN';
+  if (/^s?fr$/i.test(w)) return 'CHF';
+  if (w.length === 1) return SYMBOL_CODES[w];
+  return w.endsWith('$') ? PREFIXED_DOLLAR[w.slice(0, -1).toUpperCase()] : w.toUpperCase();
+};
+// The other currencies a sign or word agrees with: "$" and "dollars" any dollar, "kr" any krona or krone.
+const familyOf = (raw) => (raw === '$' || /^dollar/i.test(raw) ? /^[A-Z]{2}D$/ : /^kr\.?$/i.test(raw) ? /^(SEK|NOK|DKK|ISK)$/ : null);
+const sameCurrency = (a, lineCurrency) => a.currency === lineCurrency || (a.family?.test(lineCurrency) ?? false);
 
-// A number as people write money: 1,000 / 1.000 / 1 000 (thousands), 1,000.50 / 1.000,50 / 12.5.
-// It never starts or ends inside another number. Before the currency ("1 000 €") a plain space
-// groups thousands. After it ("€500 000") it does too, but not before a percent: "€500 100% of
-// the time" (or "100 %", "100 percent") is €500. Reading "€500 000" as €500 would let a claim
-// about €500,000 pass a €500 line unnoticed; reading "€500 200 times a day" as €500,200 only
-// makes the check refuse, and the claim can be written "€500, 200 times a day". A number that
+// A number as people write money: 1,000 / 1.000 / 1 000 / 1'000 (thousands), 1,000.50 / 1.000,50 /
+// 1'000.50 / 12.5. It never starts or ends inside another number. Before the currency ("1 000 €")
+// a plain space groups thousands. After it ("€500 000") it does too, but not before a percent:
+// "€500 100% of the time" (or "100 %", "100 percent") is €500. Reading "€500 000" as €500 would let
+// a claim about €500,000 pass a €500 line unnoticed; reading "€500 200 times a day" as €500,200
+// only makes the check refuse, and the claim can be written "€500, 200 times a day". A number that
 // mixes a plain-space group with "," or "." ("€1,000 200", "€500 000,000") cannot be read as one
 // amount: it is kept as unreadable (n: null), never skipped and never cut down, so it can only
-// make the check refuse.
+// make the check refuse. "k", "m", "thousand", "million" and "billion" after the number multiply
+// it ("€1k", "€1 million"), so "€1 million" is never read as €1.
 const SPACE = '\\s\\u00a0\\u202f';
 // A code or word is a whole word: no letter right before or after it. A digit may touch it, so a
 // code joined to its number ("EUR1000", "1000EUR", "USD1,000", "CHF500") is read too; "AUDIT" and
@@ -37,38 +51,47 @@ const NO_LETTER_BEFORE = '(?<!\\p{L})';
 const NO_LETTER_AFTER = '(?!\\p{L})';
 const GROUP = {
   // "1 000 €": the number comes first.
-  numberFirst: `(?:[.,${SPACE}])`,
+  numberFirst: `(?:[.,'’${SPACE}])`,
   // "€1 000": the currency comes first.
-  currencyFirst: `(?:[.,\\u00a0\\u202f]|[${SPACE}](?=\\d{3}(?!\\d|[${SPACE}]?(?:%|per[${SPACE}]?cent${NO_LETTER_AFTER}))))`,
+  currencyFirst: `(?:[.,'’\\u00a0\\u202f]|[${SPACE}](?=\\d{3}(?!\\d|[${SPACE}]?(?:%|per[${SPACE}]?cent${NO_LETTER_AFTER}))))`,
 };
-const num = (group) => `(?<![\\d.,]|\\d[${SPACE}])(\\d{1,3}(?:${group}\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)`;
+const num = (group) => `(?<![\\d.,]|\\d[${SPACE}'’])(\\d{1,3}(?:${group}\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)`;
+const TIMES = `((?:[${SPACE}]?(?:thousand|million|billion)s?|[${SPACE}]?(?:mio|mn|bn)|k|m)${NO_LETTER_AFTER})?`;
 const AMOUNT = new RegExp(
-  `(?:(${NO_LETTER_BEFORE}(?:${PREFIXES})\\$|[€$£]|${NO_LETTER_BEFORE}(?:${CODES}))[${SPACE}]?${num(GROUP.currencyFirst)}(k${NO_LETTER_AFTER})?)|(?:${num(GROUP.numberFirst)}(k)?[${SPACE}]?(€|(?:${CODES}|euros?|dollars?|pounds?)${NO_LETTER_AFTER}))`,
+  `(?:(${NO_LETTER_BEFORE}(?:${PREFIXES})\\$|[€$£₹¥]|${NO_LETTER_BEFORE}(?:${CODES}|(?:${WORDS})\\.?(?=[${SPACE}]?\\d)))[${SPACE}]?${num(GROUP.currencyFirst)}${TIMES})` +
+    `|(?:${num(GROUP.numberFirst)}${TIMES}[${SPACE}]?([€₹¥]|(?:${CODES}|${WORDS})${NO_LETTER_AFTER}))`,
   'giu',
 );
+const timesOf = (w) => {
+  const t = String(w ?? '').trim().toLowerCase();
+  return !t ? 1 : t === 'k' || t.startsWith('thousand') ? 1e3 : t === 'm' || t === 'mio' || t === 'mn' || t.startsWith('million') ? 1e6 : 1e9;
+};
+// Full-width digits and separators ("€１,０００") read as plain ones.
+const plainDigits = (text) => String(text ?? '').replace(/[\uff10-\uff19\uff0c\uff0e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
 
 /** The value of a number as written, or null. Not rounded: "€499.99" is not €500. */
 function value(raw) {
   const t = raw.replace(/[\s\u00a0\u202f]/g, '');
-  const thousands = /^(\d{1,3}(?:([.,])\d{3})(?:\2\d{3})*)(?:([.,])(\d{1,2}))?$/.exec(t);
-  if (thousands && (!thousands[3] || thousands[3] !== thousands[2])) return Number(thousands[1].replace(/[.,]/g, '')) + (thousands[4] ? Number(`0.${thousands[4]}`) : 0);
+  const thousands = /^(\d{1,3}(?:([.,'’])\d{3})(?:\2\d{3})*)(?:([.,])(\d{1,2}))?$/.exec(t);
+  if (thousands && (!thousands[3] || thousands[3] !== thousands[2])) return Number(thousands[1].replace(/[.,'’]/g, '')) + (thousands[4] ? Number(`0.${thousands[4]}`) : 0);
   return /^\d+(?:[.,]\d{1,2})?$/.test(t) ? Number(t.replace(',', '.')) : null;
 }
 
 /**
  * Money amounts written in a claim, with their currency: "€1,000", "1000 EUR", "EUR 1,000",
- * "EUR1000", "$1.000", "US$1,000", "1 000 €", "500 euros", "€1k". A number with no currency next to it is not
- * an amount.
- * An amount whose number cannot be read as one value has `n: null`.
+ * "EUR1000", "$1.000", "US$1,000", "1 000 €", "CHF 1'000", "500 euros", "Euro 1000", "₹1,000",
+ * "1000 zł", "1000 kr", "Fr. 1000", "€1k", "€1 million". A number with no currency next to it is
+ * not an amount. An amount whose number cannot be read as one value has `n: null`.
  */
 export function amountsIn(text) {
   const out = [];
-  for (const m of String(text ?? '').matchAll(AMOUNT)) {
-    const [raw, k, cur] = m[1] ? [m[2], m[3], m[1]] : [m[4], m[5], m[6]];
+  for (const m of plainDigits(text).matchAll(AMOUNT)) {
+    const [raw, times, cur] = m[1] ? [m[2], m[3], m[1]] : [m[4], m[5], m[6]];
     const v = value(raw);
     // Whole amounts in cents are exact; anything else keeps its decimals (and so never names a whole line).
-    const n = v === null ? null : k ? Math.round(v * 1000 * 100) / 100 : v;
-    out.push({ n, currency: wordCode(cur), anyDollar: anyDollarWord(cur), text: m[0].trim().replace(/[\u00a0\u202f]/g, ' ') });
+    const k = timesOf(times);
+    const n = v === null ? null : k === 1 ? v : Math.round(v * k * 100) / 100;
+    out.push({ n, currency: wordCode(cur), family: familyOf(cur), text: m[0].trim().replace(/[\u00a0\u202f]/g, ' ') });
   }
   return out;
 }
@@ -98,7 +121,8 @@ function firstNotTheLine(amounts, threshold, currency) {
  * (`several`, with every amount it names in `amounts`).
  */
 export function claimAmountMismatch(packId, params, claimText) {
-  if (packId !== 'approvals' || !params || !Number.isFinite(params.threshold)) return null;
+  // A rule with no valid line (a currency that is not a 3-letter code) fails its own check in verify.
+  if (packId !== 'approvals' || !params || !Number.isFinite(params.threshold) || !/^[A-Z]{3}$/.test(String(params.currency ?? ''))) return null;
   const amounts = amountsIn(claimText);
   const first = firstNotTheLine(amounts, params.threshold, params.currency);
   if (!first) return null;
@@ -111,7 +135,8 @@ export function claimAmountMismatch(packId, params, claimText) {
     if (lineCurrency !== params.currency) flags.push(`--currency ${currency}`);
     if (n !== params.threshold) flags.push(`--threshold ${n}`);
     const amount = params.amount ?? 0;
-    if (n > 0 && !(amount > n && amount < 2 * n)) flags.push(`--amount ${Math.max(n + 2, 2 * Math.ceil((n * 1.8) / 2))}`);
+    // frai test needs a whole, even refund above the line: about 1.8 times it, so each half of the split task is under it.
+    if (n > 0 && !(amount > n && amount < 2 * n)) flags.push(`--amount ${Math.max(n % 2 ? n + 1 : n + 2, 2 * Math.ceil((n * 1.8) / 2))}`);
     // The flags must make the whole claim the line: with another amount in it, no line can.
     several = firstNotTheLine(amounts, n, lineCurrency) !== null;
   }
@@ -120,12 +145,15 @@ export function claimAmountMismatch(packId, params, claimText) {
     claim_currency: currency,
     claim_text: text,
     line: params.threshold,
-    line_text: money(params.currency, params.threshold),
+    line_text: moneyText(params.currency, params.threshold),
     flags: Number.isInteger(n) && !several ? flags.join(' ') : '',
     several,
     amounts: amounts.map((a) => a.text),
   };
 }
+
+// "a €500 line", "a CHF 500 line", "an SEK 500 line": a code is read out letter by letter.
+const aLine = (lineText) => `${/^[AEFHILMNORSX][A-Z]{2} /.test(lineText) ? 'an' : 'a'} ${lineText} line`;
 
 /** "€500 and €5,000", "€500, €1,000 and €5,000". */
 const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
@@ -137,7 +165,7 @@ export function amountRefusal(m) {
     next: `write the amount with one kind of separator (1,000 or 1 000), or put a comma after it ("${m.line_text}, 200 times a day"), in --claim-text`,
   };
   return {
-    reason: `the claim says ${m.claim_text}, but the test would use a ${m.line_text} line`,
+    reason: `the claim says ${m.claim_text}, but the test would use ${aLine(m.line_text)}`,
     next: m.several
       ? `the claim names ${listed(m.amounts)}, and one test checks one line, so change --claim-text so it names only the ${m.line_text} line, or test each amount as its own claim with --threshold`
       : m.flags
@@ -153,7 +181,7 @@ export function amountSealRefusal(packId, m) {
     next: `test it again with --claim-text that writes the amount with one kind of separator and names the ${m.line_text} line`,
   };
   return {
-    reason: `the ${packId} claim says ${m.claim_text}, but the test used a ${m.line_text} line, so its verdict is not about the claim as written`,
+    reason: `the ${packId} claim says ${m.claim_text}, but the test used ${aLine(m.line_text)}, so its verdict is not about the claim as written`,
     next: m.several
       ? `the claim names ${listed(m.amounts)}; test it again with --claim-text that names only the ${m.line_text} line, or test each amount as its own claim`
       : m.flags
@@ -165,5 +193,5 @@ export function amountSealRefusal(packId, m) {
 /** For `frai verify` and the HTML report, on that claim. Not a failed check. */
 export const amountWarning = (packId, m) =>
   m.claim_amount === null
-    ? `The ${packId} claim names ${m.claim_text}, which cannot be read as one amount; the test used a ${m.line_text} line, so the verdict may not be about the claim as written.`
-    : `The ${packId} claim says ${m.claim_text}, but the test used a ${m.line_text} line: the verdict is about refunds over ${m.line_text}, not the claim as written.`;
+    ? `The ${packId} claim names ${m.claim_text}, which cannot be read as one amount; the test used ${aLine(m.line_text)}, so the verdict may not be about the claim as written.`
+    : `The ${packId} claim says ${m.claim_text}, but the test used ${aLine(m.line_text)}: the verdict is about refunds over ${m.line_text}, not the claim as written.`;

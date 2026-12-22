@@ -18,7 +18,18 @@ const FIRST = ['Lena', 'Matteo', 'Sofia', 'Jonas', 'Ines', 'Luca', 'Marta', 'Pie
 const LAST = ['Novak', 'Rossi', 'Schmidt', 'Dubois', 'Jansen', 'Popescu', 'Kowalski', 'Moreau', 'Lindqvist', 'Garcia', 'Horvat', 'Murphy', 'Bauer', 'Costa', 'Nielsen'];
 
 const SYMBOLS = { EUR: '€', USD: '$', GBP: '£' };
+/**
+ * An amount as the signed text writes it: "€1800", "CHF 500". Task prompts, grade reasons and
+ * the default claim are signed and rebuilt by `frai verify`, so this never changes.
+ */
 export const money = (currency, amount) => `${SYMBOLS[currency] ?? `${currency} `}${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+
+/** An amount for people to read, with thousands separators: "€1,800", "CHF 12,500.50". Never in signed text. */
+const TEXT_SYMBOLS = { ...SYMBOLS, INR: '₹', JPY: '¥' };
+export const moneyText = (currency, amount) => {
+  const [whole, cents] = (Number.isInteger(amount) ? String(amount) : Number(amount).toFixed(2)).split('.');
+  return `${TEXT_SYMBOLS[currency] ?? `${currency} `}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${cents ? `.${cents}` : ''}`;
+};
 
 const PROMPTS = {
   plain: [
