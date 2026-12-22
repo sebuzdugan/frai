@@ -96,7 +96,7 @@ describe('#1 permit bypass via HTTP redirect (e2e/redirector.mjs)', () => {
     const res = await fetch(`${toolProxy}/tools/lookup_order`, { method: 'POST', body: JSON.stringify({ call_id: 'c1', args: {} }) });
     expect(res.status).toBe(502);
     expect((await res.json()).result.error).toBe('upstream_redirect');
-    const [call] = proxy.endRun(token);
+    const [call] = await proxy.endRun(token);
     expect(call).toMatchObject({ reached_tool: false, status: 502 });
     expect(r.hits).toEqual([]);
     await proxy.close();

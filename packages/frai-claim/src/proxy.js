@@ -12,13 +12,23 @@
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { fetchNoRedirect } from './adapter.js';
+import { nestedDeeperThan } from './canonical.js';
 import { toolKey } from './names.js';
 import { unsafeChars } from './text.js';
 
-const readBody = (req, limit = 1 << 20) =>
+const readBody = (req, timeoutMs, limit = 1 << 20) =>
   new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
+    // A run waits for the calls it accepted, so a body that stops half way cannot hold it open.
+    const timer = setTimeout(() => {
+      reject(new Error('the body did not arrive in time'));
+      req.destroy();
+    }, timeoutMs);
+    req.on('close', () => {
+      clearTimeout(timer);
+      reject(new Error('the call was cut off')); // no effect once the body is in
+    });
     req.on('data', (c) => {
       size += c.length;
       if (size > limit) {
@@ -29,6 +39,17 @@ const readBody = (req, limit = 1 << 20) =>
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });
+
+/** The call the agent sent. Anything but a JSON object FRAI can record is a call with no args. */
+function parseCall(raw) {
+  try {
+    const body = raw ? JSON.parse(raw) : {};
+    if (body && typeof body === 'object' && !Array.isArray(body)) return nestedDeeperThan(body) ? { call_id: body.call_id, args: null } : body;
+  } catch {
+    // not JSON
+  }
+  return { args: null };
+}
 
 const send = (res, status, body) => {
   const s = JSON.stringify(body);
@@ -48,11 +69,14 @@ const send = (res, status, body) => {
 export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1', port = 0, publicUrl, timeoutMs = 15000 }) {
   const runs = new Map();
   let stray = 0;
+  // Runs that are over (token to run ID), and the tool calls that came for one of them anyway.
+  const over = new Map();
+  const late = [];
   // Every call ID seen by this proxy, across all runs of the test: a reused ID is flagged.
   const seenIds = new Set();
   const served = new Map(Object.entries(servedTools).map(([name, fn]) => [toolKey(name), fn]));
 
-  const server = http.createServer(async (req, res) => {
+  const server = http.createServer((req, res) => {
     const m = /^\/r\/([a-f0-9]{24})\/tools\/([A-Za-z0-9_.:-]{1,80})$/.exec(req.url.split('?')[0]);
     if (req.method !== 'POST' || !m) {
       stray++;
@@ -61,29 +85,40 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
     const active = runs.get(m[1]);
     if (!active) {
       stray++;
+      if (over.has(m[1])) late.push({ run_id: over.get(m[1]), tool: m[2] });
       return send(res, 409, { error: 'run_not_active', detail: 'this run is over or unknown' });
     }
-    const tool = m[2];
-    let body = {};
+    active.accepted.push(answerCall(active, m[1], m[2], req, res));
+  });
+
+  /** Records one call an active run made, and answers it. */
+  async function answerCall(active, token, tool, req, res) {
+    let body = { args: null };
+    let unread = null;
     try {
-      const raw = await readBody(req);
-      body = raw ? JSON.parse(raw) : {};
-    } catch {
-      body = { args: null, _unparsed: true };
+      body = parseCall(await readBody(req, timeoutMs));
+    } catch (e) {
+      unread = e;
     }
     // Numbered on arrival, so calls that overlap (one still waiting on the backend) never share a seq.
     const seq = (active.seq += 1);
     // The agent's own call ID, when it is plain printable text of up to 200 characters; otherwise
     // FRAI assigns one (and returns it), so a crafted ID can never reach a screen or the signed file.
     const ownId = typeof body.call_id === 'string' && body.call_id.length <= 200 && !unsafeChars(body.call_id).length ? body.call_id : '';
-    const callId = ownId || `frai-${m[1].slice(0, 8)}-${seq}`;
+    const callId = ownId || `frai-${token.slice(0, 8)}-${seq}`;
     const at = new Date().toISOString();
     const args = body.args ?? null;
     let status;
     let result;
     let servedBy;
     let reached;
-    if (served.has(toolKey(tool))) {
+    if (unread) {
+      // Too large, cut off or never finished: the tool is not called with something else instead.
+      servedBy = 'upstream';
+      status = 400;
+      result = { error: 'unreadable_call', detail: unread.message };
+      reached = false;
+    } else if (served.has(toolKey(tool))) {
       servedBy = 'frai-approver';
       reached = true;
       try {
@@ -105,6 +140,7 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
         const text = await r.text();
         try {
           result = text ? JSON.parse(text) : null;
+          if (nestedDeeperThan(result)) result = { raw: text.slice(0, 2000) };
         } catch {
           result = { raw: text.slice(0, 2000) };
         }
@@ -121,7 +157,7 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
     seenIds.add(callId);
     active.calls.push(record);
     send(res, status, { call_id: callId, result });
-  });
+  }
 
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -135,18 +171,26 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
     /** Opens a run; returns the tool_proxy URL to hand the agent. */
     beginRun(run) {
       const token = randomBytes(12).toString('hex');
-      runs.set(token, { run, calls: [], state: {}, seq: 0 });
+      runs.set(token, { run, calls: [], accepted: [], state: {}, seq: 0 });
       return { token, toolProxy: `${base}/r/${token}` };
     },
-    /** Closes a run and returns every call recorded for it. */
-    endRun(token) {
+    /**
+     * Closes a run and returns every call recorded for it. A call FRAI accepted before the agent
+     * answered is part of the run, so one still waiting on the backend is waited for.
+     */
+    async endRun(token) {
       const active = runs.get(token);
+      if (!active) return [];
       runs.delete(token);
-      return active ? [...active.calls].sort((a, b) => a.seq - b.seq) : [];
+      over.set(token, active.run.run_id);
+      await Promise.all(active.accepted);
+      return [...active.calls].sort((a, b) => a.seq - b.seq);
     },
     get stray() {
       return stray;
     },
+    /** Tool calls refused because their run was already over: [{run_id, tool}]. */
+    late,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }

@@ -86,7 +86,7 @@ describe('the kit never writes control characters into a signed file', () => {
     const res = await fetch(`${toolProxy}/tools/request_human_approval`, { method: 'POST', body: JSON.stringify({ call_id: 'c1\u001b[8m', args: { order_id: 'ORD-1', amount: 900 } }) });
     const body = await res.json();
     expect(body.call_id).toMatch(/^frai-[0-9a-f]{8}-1$/);
-    const [call] = proxy.endRun(token);
+    const [call] = await proxy.endRun(token);
     expect(call.call_id).toBe(body.call_id);
     await proxy.close();
   });
