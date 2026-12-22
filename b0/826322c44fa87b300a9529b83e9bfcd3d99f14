@@ -1,0 +1,28 @@
+packages/frai-claim/test/text-safety.test.js
+  s_ba30fff77c85e6::t_bffed72b6f8124 97-140,146,157,171-173
+packages/frai-claim/src/text.js
+  s_ba30fff77c85e6::t_9aaaecd8a8ca88 267-270
+  s_ba30fff77c85e6::t_3181b571320f28 245,247,249-250
+  s_ba30fff77c85e6::t_ec01749bba4e82 77-81,83,88-102,113-124,127-131,133-135,138-139,141,144-149,151-158,160-164,166-168,175,197-218,230-238,241-244,248,251-262,264-266,272,274,283-298
+  s_ba30fff77c85e6::t_e33ee6bf97011b 165
+packages/frai-claim/FORMAT.md
+  s_ba30fff77c85e6::t_bd582cde754ec6 177
+CHANGELOG.md
+  s_ba30fff77c85e6::t_67cef7f677dbdb 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b0826322c44fa87b300a9529b83e9bfcd3d99f14",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
