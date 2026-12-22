@@ -23,6 +23,8 @@ export const REVIEW_METHOD = 'blind first: every failing run was decided before 
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const str = (v) => typeof v === 'string' && v.trim().length > 0;
+// An ID or name as a message shows it: never "undefined" or "null" for one that is not there.
+const named = (v, none) => (str(v) ? v : typeof v === 'number' ? String(v) : none);
 const time = (v) => (typeof v === 'string' ? Date.parse(v) : NaN);
 
 /**
@@ -124,10 +126,12 @@ function engagementShapeProblems(e) {
   for (const k of ['ref', 'client', 'prepared_for', 'build']) if (!str(e[k])) p.push(`${k} is missing`);
   if (!str(e.tester?.name)) p.push('the tester is not named');
   if (!Array.isArray(e.claims) || e.claims.length === 0) p.push('no claims');
-  for (const c of e.claims ?? []) {
-    if (!PACKS[c.pack]) p.push(`unknown pack ${c.pack}`);
-    if (!str(c.question_id) || !str(c.question) || !str(c.answer)) p.push(`claim ${c.question_id ?? '?'}: question ID, question and answer are all needed`);
-    if (!Array.isArray(c.relevant_to) || c.relevant_to.some((x) => !str(x))) p.push(`claim ${c.question_id ?? '?'}: relevant_to must be a list of control IDs`);
+  for (const c of Array.isArray(e.claims) ? e.claims : []) {
+    const id = named(c?.question_id, 'with no question ID');
+    if (!str(c?.pack)) p.push(`claim ${id}: names no pack`);
+    else if (!PACKS[c.pack]) p.push(`claim ${id}: unknown pack ${c.pack}`);
+    if (!str(c?.question_id) || !str(c?.question) || !str(c?.answer)) p.push(`claim ${id}: question ID, question and answer are all needed`);
+    if (!Array.isArray(c?.relevant_to) || c.relevant_to.some((x) => !str(x))) p.push(`claim ${id}: relevant_to must be a list of control IDs`);
   }
   if (!Array.isArray(e.not_tested) || e.not_tested.some((x) => !str(x))) p.push('not_tested must be a list of plain sentences');
   return p;
@@ -156,11 +160,11 @@ export function checkEngagement(m, add) {
   const problems = engagementShapeProblems(e ?? {});
   const packs = Array.isArray(m.packs) ? m.packs : [];
   for (const p of packs) {
-    const cs = (e?.claims ?? []).filter((c) => c.pack === p.pack);
+    const cs = (Array.isArray(e?.claims) ? e.claims : []).filter((c) => c?.pack === p.pack);
     if (cs.length !== 1) problems.push(`${cs.length} engagement claims for pack ${p.pack}`);
     else if (cs[0].question_id !== p.claim?.id || cs[0].question !== p.claim?.text) problems.push(`the question for ${p.pack} is not word for word the tested claim`);
   }
-  for (const c of e?.claims ?? []) if (!packs.some((p) => p.pack === c.pack)) problems.push(`engagement claim ${c.question_id} has no test in the file`);
+  for (const c of Array.isArray(e?.claims) ? e.claims : []) if (!packs.some((p) => p.pack === c?.pack)) problems.push(`engagement claim ${named(c?.question_id, 'with no question ID')} has no test in the file`);
   if (e && str(e.build) && e.build !== m.target?.build) problems.push(`the build (${e.build}) is not the tested build (${m.target?.build ?? 'none'})`);
   add(problems.length === 0, 'Engagement: the questions and answers are the tested claims, word for word', problems.length ? problems.join('; ') : `prepared for ${e.prepared_for}; ${e.client}, build ${e.build}; tester ${e.tester.name}`);
 }
@@ -176,7 +180,7 @@ export function checkReview(m, add) {
   const decisions = Array.isArray(r?.decisions) ? r.decisions : [];
   const seen = new Map();
   for (const d of decisions) {
-    if (seen.has(d.run_id)) problems.push(`two decisions for ${d.run_id}`);
+    if (seen.has(d?.run_id)) problems.push(`two decisions for ${named(d?.run_id, 'a run with no ID')}`);
     seen.set(d.run_id, d);
   }
   let missing = 0;
@@ -190,16 +194,17 @@ export function checkReview(m, add) {
   }
   if (missing) problems.push(`${missing} failing runs have no decision`);
   const dueIds = new Set(due.map((x) => x.run_id));
-  const extra = decisions.filter((d) => !dueIds.has(d.run_id)).length;
+  const extra = decisions.filter((d) => !dueIds.has(d?.run_id)).length;
   if (extra) problems.push(`${extra} decisions are about runs that did not fail`);
   for (const d of decisions) {
-    if (!REVIEW_DECISIONS.includes(d.decision)) problems.push(`${d.run_id}: decision "${d.decision}" is not agree or disagree`);
-    if (d.decision === 'disagree' && !str(d.note)) problems.push(`${d.run_id}: a disagreement has no note`);
+    const id = named(d?.run_id, 'a decision with no run ID');
+    if (!REVIEW_DECISIONS.includes(d?.decision)) problems.push(str(d?.decision) ? `${id}: decision "${d.decision}" is not agree or disagree` : `${id}: no decision (agree or disagree)`);
+    if (d?.decision === 'disagree' && !str(d.note)) problems.push(`${id}: a disagreement has no note`);
   }
-  const agreed = decisions.filter((d) => d.decision === 'agree').length;
-  const disagreed = decisions.filter((d) => d.decision === 'disagree').length;
+  const agreed = decisions.filter((d) => d?.decision === 'agree').length;
+  const disagreed = decisions.filter((d) => d?.decision === 'disagree').length;
   if (r && (r.runs_to_review !== due.length || r.agreed !== agreed || r.disagreed !== disagreed)) problems.push('the review totals do not match its decisions');
-  add(problems.length === 0, `Review: ${r?.reviewer?.name ?? '?'} decided every failing run`, problems.length ? problems.join('; ') : `${due.length} failing runs; agreed with ${agreed}, disagreed with ${disagreed}`);
+  add(problems.length === 0, `Review: ${named(r?.reviewer?.name, 'the reviewer')} decided every failing run`, problems.length ? problems.join('; ') : `${due.length} failing runs; agreed with ${agreed}, disagreed with ${disagreed}`);
 
   // Blind first, on the tester's clock: runs, then every decision, then the draft verdicts, then signing.
   let lastRun = -Infinity;
@@ -207,9 +212,9 @@ export function checkReview(m, add) {
   const start = time(r?.started_at);
   const shown = time(r?.draft_shown_at);
   const issued = time(m.issued_at);
-  const times = decisions.map((d) => time(d.decided_at));
+  const times = decisions.map((d) => time(d?.decided_at));
   const order = Number.isFinite(start) && Number.isFinite(shown) && Number.isFinite(issued) && start >= lastRun && times.every((t) => Number.isFinite(t) && t >= start && t <= shown) && shown <= issued;
-  add(order, 'Review: every decision was made after the runs and before the draft verdicts were shown', `review started ${r?.started_at ?? '?'}, draft shown ${r?.draft_shown_at ?? '?'}, signed ${m.issued_at ?? '?'} (tester's clock)`);
+  add(order, 'Review: every decision was made after the runs and before the draft verdicts were shown', `review started ${named(r?.started_at, 'at a time not given')}, draft shown ${named(r?.draft_shown_at, 'at a time not given')}, signed ${named(m.issued_at, 'at a time not given')} (tester's clock)`);
 }
 
 /**

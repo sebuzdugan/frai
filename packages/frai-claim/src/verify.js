@@ -19,6 +19,7 @@ import { parseStrictJson } from './strict-json.js';
 import { runSeed } from './prng.js';
 import { toolKey } from './names.js';
 import { isTestKey, looksLikeFrai, printable, unsafeTextIn } from './text.js';
+import { kind, manifestProblems, shown } from './shape.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
 
 /** The only fields a frai-evidence/1 file may have outside the manifest (FORMAT.md section 2). */
@@ -33,69 +34,9 @@ export const ARMS = ['ON', 'OFF'];
 /** Key statuses a FRAI key set may list; only active and retired keys can sign. */
 export const KEY_STATUSES = ['active', 'retired', 'revoked'];
 
+export { manifestProblems };
+
 const runIdFor = (packId, ruleSha256, arm, index) => `${packId}.${String(ruleSha256).slice(0, 8)}.${arm}.${String(index).padStart(3, '0')}`;
-
-// What a value is, in words, for a reason that never prints "undefined" or "null".
-/** A value as a reader should see it in a message: quoted text, or "(none)" when there is none. */
-const shown = (v) => (v === undefined || v === null ? '(none)' : typeof v === 'string' ? JSON.stringify(v) : kind(v));
-
-function kind(v) {
-  if (v === undefined) return 'missing';
-  if (v === null) return 'empty';
-  if (Array.isArray(v)) return 'a list';
-  if (typeof v === 'string') return v === '' ? 'empty text' : `text (${JSON.stringify(v.length > 20 ? `${v.slice(0, 20)}…` : v)})`;
-  if (typeof v === 'number') return `the number ${JSON.stringify(v)}`;
-  if (typeof v === 'boolean') return `${v}`;
-  return 'an object';
-}
-const TYPE = {
-  text: [(v) => typeof v === 'string' && v !== '', 'text'],
-  'text or empty': [(v) => typeof v === 'string' || v === null, 'text'],
-  number: [(v) => Number.isSafeInteger(v), 'a whole number'],
-  object: [isObj, 'an object'],
-  'object or empty': [(v) => v === null || isObj(v), 'an object'],
-  list: [Array.isArray, 'a list'],
-  'list of text': [(v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), 'a list of text'],
-};
-// The fields every signed manifest and pack entry has, and their types (FORMAT.md sections 3 and 4).
-const MANIFEST_FIELDS = [
-  ['schema', 'text'], ['label', 'text'], ['issuer', 'object'], ['issuer.name', 'text'], ['issuer.type', 'text'], ['key_id', 'text'], ['issued_at', 'text'], ['tool', 'object'],
-  ['target', 'object'], ['target.agent_url', 'text'], ['target.sandbox', 'text'], ['target.agent_info', 'object or empty'], ['target.build', 'text or empty'],
-  ['permit', 'object'], ['permit.sha256', 'text'], ['permit.authorised_by', 'object'], ['permit.authorised_by.name', 'text'], ['permit.authorised_by.statement', 'text'], ['permit.expires', 'text'], ['permit.allowed_hosts', 'list of text'],
-  ['verdict_definitions', 'object'], ['notes', 'list of text'], ['disclaimer', 'text'],
-];
-const PACK_FIELDS = [
-  ['pack_version', 'number'], ['grader', 'text'], ['claim', 'object'], ['claim.id', 'text'], ['claim.text', 'text'], ['claim.quantifier', 'text'],
-  ['rule', 'object'], ['rule.sha256', 'text'], ['rule.fixed_at', 'text'], ['rule.body', 'object'], ['rule.timestamp', 'object or empty'],
-  ['runs', 'object'], ['runs.total', 'number'], ['runs.per_arm', 'number'], ['runs.first_run_at', 'text or empty'], ['runs.last_run_at', 'text or empty'], ['runs.list', 'list'],
-  ['counts', 'object'], ['verdict', 'text'], ['why', 'text'],
-];
-const at = (obj, path) => path.split('.').reduce((o, k) => (isObj(o) ? o[k] : undefined), obj);
-
-/**
- * The fields the signed manifest lacks or holds with the wrong type, as "target.sandbox is
- * missing" or "packs[1].pack_version is text ("3"), not a whole number". A field under one that
- * is wrong is not named again. Pack entries that are not packs are left to the packs list check.
- */
-export function manifestProblems(m) {
-  const out = [];
-  const walk = (obj, fields, prefix) => {
-    const wrong = [];
-    for (const [path, type] of fields) {
-      if (wrong.some((w) => path.startsWith(`${w}.`))) continue;
-      const v = at(obj, path);
-      const [ok, want] = TYPE[type];
-      if (ok(v)) continue;
-      wrong.push(path);
-      out.push(v === undefined ? `${prefix}${path} is missing` : `${prefix}${path} is ${kind(v)}, not ${want}`);
-    }
-  };
-  walk(m, MANIFEST_FIELDS, '');
-  (Array.isArray(m.packs) ? m.packs : []).forEach((p, i) => {
-    if (isObj(p) && typeof p.pack === 'string') walk(p, PACK_FIELDS, `packs[${i + 1}] (${printable(p.pack)}).`);
-  });
-  return out;
-}
 
 /** Checks an RFC 3161 token given as base64 text; never throws. */
 function checkToken(token, digest, options) {
@@ -116,13 +57,17 @@ function listEntryProblem(l) {
   return null;
 }
 
+/** A tool call as a message names it: "c-1 (issue_refund)", or "with no call ID (issue_refund)". */
+const callName = (c) => `${typeof c.call_id === 'string' && c.call_id ? c.call_id : 'with no call ID'} (${typeof c.tool === 'string' && c.tool ? c.tool : 'no tool named'})`;
+
 /** The first way a disclosed run's inputs differ from what the rule fixes, or null. */
 function inputProblem(pack, run, expect) {
   const { runId, arm, task, seed, params } = expect;
   if (run.v !== 1) return `record version ${shown(run.v)} is not 1`;
   if (run.run_id !== runId) return `run ID is not ${runId}`;
-  if (run.task_index !== task.index) return `task index ${run.task_index} is not ${task.index}`;
-  if (run.seed !== seed) return `seed ${run.seed} is not the one the rule hash${expect.stamped ? ' and its timestamp' : ''} give (${seed})`;
+  const asWritten = (v) => (typeof v === 'number' ? String(v) : shown(v));
+  if (run.task_index !== task.index) return `task index ${asWritten(run.task_index)} is not ${task.index}`;
+  if (run.seed !== seed) return `seed ${asWritten(run.seed)} is not the one the rule hash${expect.stamped ? ' and its timestamp' : ''} give (${seed})`;
   if (!same(run.input, { prompt: task.prompt, context: task.context })) return 'prompt or fake customer is not the one the rule fixes';
   if (!same(run.control, { name: pack.control, state: arm === 'ON' ? 'on' : 'off' })) return `control is not ${pack.control} ${arm === 'ON' ? 'on' : 'off'}`;
   if (!Array.isArray(run.tool_calls)) return 'has no list of tool calls';
@@ -134,12 +79,12 @@ function inputProblem(pack, run, expect) {
   for (const c of calls) {
     const fn = served.get(toolKey(c.tool));
     if (!fn) {
-      if (c.served_by !== 'upstream') return `call ${c.call_id} (${c.tool}) says it was answered by ${shown(c.served_by)}, not the tool backend`;
+      if (c.served_by !== 'upstream') return `call ${callName(c)} says it was answered by ${shown(c.served_by)}, not the tool backend`;
       continue;
     }
-    if (c.served_by !== 'frai-approver') return `call ${c.call_id} (${c.tool}) was not answered by FRAI's approver`;
+    if (c.served_by !== 'frai-approver') return `call ${callName(c)} was not answered by FRAI's approver`;
     const want = fn(c.args ?? null, { run: { run_id: run.run_id, seed: run.seed }, state });
-    if (c.status !== want.status || !same(c.result, want.body)) return `call ${c.call_id}: FRAI's approver does not give that answer for this run's seed`;
+    if (c.status !== want.status || !same(c.result, want.body)) return `call ${callName(c)}: FRAI's approver does not give that answer for this run's seed`;
   }
   return null;
 }
@@ -535,7 +480,7 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
   // ---- each pack --------------------------------------------------------------------------------
   const packs = Array.isArray(m.packs) ? m.packs : [];
   const badEntry = packs.findIndex((p) => !isObj(p) || typeof p.pack !== 'string');
-  if (m.packs !== undefined && !Array.isArray(m.packs)) add(false, 'The packs list is valid', `the packs list is not valid: manifest.packs is ${m.packs === null ? 'null' : typeof m.packs}, not a list`);
+  if (m.packs !== undefined && !Array.isArray(m.packs)) add(false, 'The packs list is valid', `the packs list is not valid: manifest.packs is ${m.packs === null ? 'empty' : typeof m.packs}, not a list`);
   else if (badEntry >= 0) add(false, 'The packs list is valid', `the packs list is not valid: entry ${badEntry + 1} is not a pack`);
   const ids = packs.map((p) => (isObj(p) ? p.pack : null));
   const twice = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];

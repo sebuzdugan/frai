@@ -452,9 +452,15 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
         : `Issuer: ${P(v.issuer.name)}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`,
     );
   }
-  if (v.engagement) para(2, `Prepared for ${P(v.engagement.prepared_for)}: ${P(v.engagement.client)}, build ${P(v.engagement.build)}; tester ${P(v.engagement.tester?.name ?? '?')}`);
-  if (v.review) para(2, `Reviewer: ${P(v.review.reviewer?.name ?? '?')} decided ${P(v.review.runs_to_review)} failing runs before seeing the draft verdicts (agreed ${P(v.review.agreed)}, disagreed ${P(v.review.disagreed)})`);
-  if (v.previous) para(2, `Re-test of the signed file ${P(v.previous.file_sha256)} (issued ${P(v.previous.issued_at)})`);
+  // A section can lack its fields (its own check then fails): say so, never print an empty value.
+  const said = (x, none) => (typeof x === 'string' && x.trim() ? P(x) : none);
+  const counted = (x) => (Number.isInteger(x) ? String(x) : typeof x === 'string' && x ? P(x) : 'an unknown number of');
+  if (v.engagement) {
+    const e = v.engagement;
+    para(2, `Prepared for ${said(e.prepared_for, 'no one named')}: ${said(e.client, 'no client named')}, build ${said(e.build, 'not named')}; tester ${said(e.tester?.name, 'not named')}`);
+  }
+  if (v.review) para(2, `Reviewer: ${said(v.review.reviewer?.name, 'not named')} decided ${counted(v.review.runs_to_review)} failing runs before seeing the draft verdicts (agreed ${counted(v.review.agreed)}, disagreed ${counted(v.review.disagreed)})`);
+  if (v.previous) para(2, `Re-test of the signed file ${said(v.previous.file_sha256, 'the file does not name')} (issued ${said(v.previous.issued_at, 'at a time not given')})`);
   const packs = v.packs ?? [];
   const undisclosed = packs.filter((p) => p.disclosed === 0).map((p) => p.pack);
   const count = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);

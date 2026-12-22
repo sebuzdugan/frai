@@ -427,7 +427,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     <dt>Signed by</dt><dd>${self ? "the developer's own key" : fraiKeyWord} <span class="mono">${esc(keyId)}</span>${supplied ? `, from ${suppliedWords}` : ''}</dd>
     <dt>Signed file</dt><dd>${esc(fileName)}${fileSha256 ? `, SHA-256 ${hex(fileSha256)}` : ''}</dd>
     <dt>Outside timestamp</dt><dd>${env.timestamp ? `${esc(utc(env.timestamp.time))}, ${esc(env.timestamp.tsa)}` : "none: the times come from the tester's own clock"}</dd>
-    <dt>Tool</dt><dd>${esc([m.tool?.name, m.tool?.version].filter(Boolean).join(' '))}${m.tool?.engine ? `, ${esc(m.tool.engine)}` : ''}. Plain-code graders, no AI model in the harness or the verdict.</dd>
+    <dt>Tool</dt><dd>${esc([text(m.tool?.name), text(m.tool?.version)].filter(Boolean).join(' ') || 'not named in the file')}${text(m.tool?.engine) ? `, ${esc(m.tool.engine)}` : ''}. Plain-code graders, no AI model in the harness or the verdict.</dd>
   </dl>
   </div>
   <div class="keep recheck">

@@ -10,6 +10,7 @@ import { EVIDENCE_FORMAT, LABELS, buildManifest } from './format.js';
 import { requestTimestamp } from './timestamp/request.js';
 import { looksLikeFrai, unsafeChars, unsafeTextIn } from './text.js';
 import { amountSealRefusal, claimAmountMismatch } from './claim-amount.js';
+import { manifestProblems } from './shape.js';
 
 export function signDigest(sha256, privatePem) {
   return sign(null, Buffer.from(sha256, 'hex'), createPrivateKey(privatePem)).toString('base64');
@@ -66,6 +67,9 @@ export async function sealEvidence({ results, runs, privatePem, label = LABELS.s
   }
   const keyId = keyIdForPrivateKey(privatePem);
   const manifest = buildManifest({ results, label, issuer, keyId, tool, build, issuedAt, engagement, review, previous });
+  // frai verify refuses a manifest without the fields every file has, so it is never signed.
+  const gaps = manifestProblems(manifest);
+  if (gaps.length) throw new Error(`nothing was signed: the file would lack fields frai verify needs (${gaps.slice(0, 3).join('; ')}${gaps.length > 3 ? `; and ${gaps.length - 3} more` : ''})`);
   // frai verify refuses a file whose text holds control characters, so it is never signed.
   const unsafe = unsafeTextIn(manifest);
   if (unsafe.length) throw new Error(`nothing was signed: text in the file would hold control characters, which frai verify refuses (${unsafe.slice(0, 3).join('; ')}${unsafe.length > 3 ? `; and ${unsafe.length - 3} more` : ''}); use plain text`);

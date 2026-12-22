@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { keyIdForPrivateKey, keySetDocument, report, signManifest, verifyEvidence } from '../src/index.js';
+import { keyIdForPrivateKey, keySetDocument, report, sealEvidence, signManifest, verifyEvidence } from '../src/index.js';
 import { manifestProblems } from '../src/verify.js';
 
 const read = (f) => fs.readFileSync(new URL(`../fixtures/${f}`, import.meta.url), 'utf8');
@@ -49,6 +49,40 @@ describe('KN-4: a manifest without the fields every file has fails in plain word
     const text = all(v);
     expect(text.replace(detail, '')).not.toMatch(NO_VALUE);
     expect(text).toContain('✗ Does not check out: 1 check fails. Do not rely on this file.');
+  });
+
+  // Optional sections and disclosed runs with fields left out: their own checks fail, in words
+  // (round 3 review).
+  const runs = (edit) => (env) => edit(env.disclosed_runs.find((r) => r.tool_calls?.length));
+  it.each([
+    ['an empty engagement', (m) => (m.engagement = {})],
+    ['an engagement claim with nothing in it', (m) => (m.engagement = { format: 'frai-engagement/1', claims: [{}, null] })],
+    ['an empty review', (m) => (m.review = {})],
+    ['review decisions with nothing in them', (m) => (m.review = { format: 'frai-review/1', decisions: [{}, null] })],
+    ['an empty previous section', (m) => (m.previous = {})],
+    ['no packs list', (m) => (m.packs = null)],
+    ['a disclosed run with no task index or seed', null, runs((r) => { delete r.task_index; delete r.seed; })],
+    ['a tool call with no call ID or tool', null, runs((r) => { delete r.tool_calls[0].call_id; delete r.tool_calls[0].tool; })],
+  ])('%s fails without printing a missing value', (_, edit, editEnv) => {
+    const bytes = edit ? resigned(edit) : (() => {
+      const env = JSON.parse(read('self-tested.frai'));
+      editEnv(env);
+      return Buffer.from(JSON.stringify(env));
+    })();
+    const v = verifyEvidence({ bytes, fraiKeys: noKeys });
+    expect(v.ok).toBe(false);
+    expect(all(v)).not.toMatch(NO_VALUE);
+  });
+
+  it('no packs list is named in words', () => {
+    const v = verifyEvidence({ bytes: resigned((m) => (m.packs = null)), fraiKeys: noKeys });
+    expect(v.checks.find((c) => c.text === 'The packs list is valid').detail).toBe('the packs list is not valid: manifest.packs is empty, not a list');
+  });
+
+  it('frai seal never signs a manifest that lacks a field frai verify needs', async () => {
+    const env = JSON.parse(read('self-tested.frai'));
+    const results = env.manifest.packs.map((p) => ({ ...p, target: { ...env.manifest.target, sandbox: '' }, permit: env.manifest.permit }));
+    await expect(sealEvidence({ results, runs: env.disclosed_runs, privatePem: pem(), issuer: { name: 'Ana Developer' }, tool: { name: 't' } })).rejects.toThrow(/^nothing was signed: the file would lack fields frai verify needs \(target\.sandbox is empty text, not text\)$/);
   });
 
   it('a file that is not a frai-evidence/1 file says what it is instead, in words', () => {

@@ -189,6 +189,26 @@ describe('round 3: whose key set, and a file that names no agent', () => {
     expect(renderReportHtml(env, { fileName: 'f.frai', keySet: { official: true, source: 'https://frai.cc/.well-known/frai-keys.json' } })).toContain('Signed with FRAI key');
   });
 
+  it("names a test key only as the key set says, never from the file's issuer name (round 3 review)", () => {
+    const env = fraiLabelled();
+    env.manifest.issuer.name = 'Acme Test Lab';
+    const supplied = (testKey) => renderReportHtml(env, { fileName: 'x.frai', keySet: { official: false, source: 'k.json', testKey } });
+    expect(supplied(false)).not.toContain('FRAI TEST key');
+    expect(supplied(true)).toContain('Signed with FRAI TEST key');
+    // With no key set to go by, the issuer name decides, as frai seal wrote it.
+    expect(renderReportHtml(env, { fileName: 'x.frai' })).toContain('Signed with FRAI TEST key');
+  });
+
+  it('says a tool the file does not name in words, and an issuer with no name too', () => {
+    const env = fraiLabelled();
+    env.manifest.tool = {};
+    env.manifest.issuer.name = '';
+    const html = renderReportHtml(env, { fileName: 'x.frai', keySet: { official: false, source: 'k.json', testKey: false } });
+    expect(html).toContain('<dt>Tool</dt><dd>not named in the file. Plain-code graders');
+    expect(html).toContain('<dt>Tested by</dt><dd>no name, per a key set you supplied (frai-tested)</dd>');
+    expect(html).not.toMatch(/""|undefined|\bnull\b/);
+  });
+
   it('never shows an empty agent or sandbox (KN-4)', () => {
     const { env } = load('self-tested.frai');
     env.manifest.target = { agent_url: '', sandbox: '', agent_info: null, build: null };
