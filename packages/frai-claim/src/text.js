@@ -443,10 +443,10 @@ function readingSaysFrai(words) {
  * accredited, endorsed, safe, secure, compliant and official, reduced to stems and written without
  * accents (the name is folded first, so "bestätigt" and "bestatigt" both match). Bulgarian and
  * Greek are listed as written in Latin letters; written in their own alphabets beside FRAI's
- * letters they are refused by rule (n) of FORMAT.md section 6 (see reasonFor). Kept clear of the real names that must
- * pass (Fraisse, Fraioli, Safrai Consulting, Frailness Labs, Fraiser Consulting, Fraisse &
- * Partners, Afraid Labs, Fraile Segura, and the surnames and company words in
- * test/names-europe.json): no lab, partner, gold, quality, label, control or seg- (Segura); vet
+ * letters they are refused by rule (n) of FORMAT.md section 6 (see reasonFor). Kept clear of
+ * the real names that must pass (Fraisse, Fraioli, Safrai Consulting, Frailness Labs, Fraiser
+ * Consulting, Fraisse & Partners, Afraid Labs, Fraile Segura, and the surnames and company words
+ * in test/names-europe.json): no lab, partner, gold, quality, label, control or seg- (Segura); vet
  * only as vetted and vetting (not Yvette, Svetlana, Olivetti, Velvet); sigur only as a whole word
  * (not Sigurd); no sur (Fraisse-sur-Agout), siegel (Siegel), nadezhd (Nadezhda), walid (Walid),
  * asfal (asphalt), trygg (Tryggvason) or prover (Proverbs). Data for the name check, not wording.
