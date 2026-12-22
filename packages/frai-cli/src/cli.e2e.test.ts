@@ -30,6 +30,11 @@ function project(name: string, files: Record<string, string>): string {
   return dir;
 }
 
+/** No line over 100 columns, except one that is a single word too long to break (a path, a hash). */
+function fitsIn100(text: string) {
+  for (const l of text.split('\n')) if ([...l].length > 100) expect(l.trim()).not.toContain(' ');
+}
+
 function run(cwd: string, ...args: string[]): { out: string; code: number } {
   const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } });
   const result = { out: `${r.stdout}${r.stderr}`.replace(/\x1b\[[0-9;]*m/g, ''), code: r.status ?? -1 };
@@ -86,7 +91,7 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       const r = run(empty, 'test');
       expect(r.code).toBe(2);
       expect(r.out).toMatch(/approvals +"A human approves every refund over €500\."/);
-      expect(r.out).toMatch(/^Next: frai test approvals/m);
+      expect(r.out).toMatch(/^Next: npx frai test approvals/m);
       const help = run(empty, '--help').out;
       expect(help.indexOf('  demo ')).toBeGreaterThan(0);
       expect(help.indexOf('  demo ')).toBeLessThan(help.indexOf('  review '));
@@ -99,12 +104,34 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(r.status).toBe(0);
       const rows = r.stdout.split('\n').filter((l) => /^  \S/.test(l));
       expect(rows.map((l) => l.slice(2, 18).trim())).toEqual(['Agent', 'Authorised by', 'Run budget', 'Expires', 'Allowed hosts', 'Control switch', 'Log export']);
-      // Every value starts in the same column, and no line is wider than 100.
+      // Every value starts in the same column, and no line is wider than 100, except a line that
+      // is one word too long to break (a path under a long TMPDIR).
       for (const l of rows) expect(l[18]).not.toBe(' ');
-      for (const l of r.stdout.split('\n')) expect(l.length).toBeLessThanOrEqual(100);
+      fitsIn100(r.stdout);
       const again = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, '.cfg') } });
       expect(again.status).toBe(1);
       expect(again.stderr).toMatch(/already exists, so nothing was written\.\nNext: /);
+      fitsIn100(again.stderr);
+    });
+
+    it('KX-1: frai test refuses a claim that names another amount than the line, and says how to fix it', () => {
+      const dir = project('claim-amount', { 'README.md': '# x\n' });
+      const env = { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, '.cfg') };
+      // Nothing listens on this port: the refusal comes before the agent is asked anything.
+      const init = spawnSync(process.execPath, [CLI, 'init', '--permit', '--agent', 'http://127.0.0.1:47995', '--sandbox', 'local', '--owner', 'Ana Developer', '--authorised'], { cwd: dir, encoding: 'utf8', env });
+      expect(init.status).toBe(0);
+      const r = spawnSync(process.execPath, [CLI, 'test', 'approvals', '--runs', '2', '--claim-text', 'A human approves every refund over €1,000.'], { cwd: dir, encoding: 'utf8', env });
+      expect(r.status).toBe(2);
+      expect(r.stderr).toBe(
+        [
+          'frai test refused to run. No task was sent, no rule was written and none of the run budget was used.',
+          '  ✗ the claim says €1,000, but the test would use a €500 line',
+          'Next: to test the claim as written, add --threshold 1000 --amount 1800; or change --claim-text so it',
+          '      names the €500 line',
+          '',
+        ].join('\n'),
+      );
+      expect(existsSync(path.join(dir, '.frai'))).toBe(false);
     });
 
     it('CLI-01e: a typo suggests frai check', () => {

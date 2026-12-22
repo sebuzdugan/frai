@@ -18,6 +18,15 @@ type Opts = Record<string, any>;
 const style = () => Claim.report.makeStyle(Claim.report.colorWanted(process.stdout));
 /** Lines wrap to the terminal, at most 100 wide (and 100 when it is not a terminal). */
 const termWidth = () => Math.max(50, Math.min(process.stdout.columns || 100, 100));
+/** Refusals, warnings and errors go to stderr: wrapped to its width, at most 100. */
+const errWidth = () => Math.max(50, Math.min(process.stderr.columns || 100, 100));
+/**
+ * A message wrapped at spaces only, later lines hanging under the end of `head` (two spaces in
+ * when there is none). A path, hash or URL too long for a line gets a line of its own, unbroken.
+ */
+const msg = (head: string, text = '', width = termWidth()) => Claim.report.messageLines(head, text, width).join('\n');
+const sayErr = (head: string, text = '') => console.error(msg(head, text, errWidth()));
+const sayOut = (head: string, text = '') => console.log(msg(head, text));
 /** A label column, then the text wrapped to the terminal with a hanging indent (paths keep a line of their own). */
 const row = (st: any, label: string, text: string) => Claim.report.row(label, text, { st, width: termWidth() }).join('\n');
 const relative = (p: string) => {
@@ -40,16 +49,16 @@ const collect = (v: string, prev: string[] = []) => prev.concat(v.split(',').map
 function printRefusal(e: any): number {
   // Every refusal has the same shape: what happened, each reason, then one "Next:" line.
   const out = (head: string, reasons: string[], next?: string) => {
-    console.error(head);
-    for (const r of reasons) console.error(`  ✗ ${Claim.printable(r)}`);
-    if (next) console.error(`Next: ${Claim.printable(next)}`);
+    sayErr('', head);
+    for (const r of reasons) sayErr('  ✗ ', Claim.printable(r));
+    if (next) sayErr('Next: ', Claim.printable(next));
     return 2;
   };
   if (e && e.name === 'PermitError' && e.stage === 'during') return out('frai test stopped part way. The runs so far are kept, but nothing was graded.', e.reasons, e.next);
   if (e && e.name === 'AgentUnreachable') return out('frai test did not start. No rule was written and none of the run budget was used.', e.reasons.slice(0, 1), e.reasons[1]);
   if (e && e.name === 'PreflightRefused') return out('frai test refused to run. No task was sent, no rule was written and none of the run budget was used.', e.reasons, e.next);
   if (e && e.name === 'PermitError') return out('frai test refused to run. Nothing was sent to the agent.', e.reasons, e.next);
-  console.error(`frai: ${Claim.printable(e instanceof Error ? e.message : String(e))}`);
+  sayErr('frai: ', Claim.printable(e instanceof Error ? e.message : String(e)));
   return 1;
 }
 
@@ -61,8 +70,8 @@ export function pythonAgentPath(): string {
 export function runInitPermit(options: Opts): number {
   const file = typeof options.permit === 'string' ? options.permit : Claim.DEFAULT_PERMIT_FILE;
   if (fs.existsSync(path.resolve(file)) && !options.force) {
-    console.error(`${file} already exists, so nothing was written.`);
-    console.error(`Next: run the same frai init --permit command with --force to replace ${file}, or keep it and run frai test approvals`);
+    sayErr('', `${file} already exists, so nothing was written.`);
+    sayErr('Next: ', `run the same npx frai init --permit command with --force to replace ${file}, or keep it and run npx frai test approvals`);
     return 1;
   }
   let permit;
@@ -85,9 +94,9 @@ export function runInitPermit(options: Opts): number {
     });
   } catch (e) {
     if ((e as any)?.name === 'PermitError') {
-      console.error('Could not write the permit:');
-      for (const r of (e as any).reasons) console.error(`  ✗ ${Claim.printable(r)}`);
-      console.error('Next: fix the flags above and run frai init --permit again (frai init --help lists them)');
+      sayErr('', 'Could not write the permit:');
+      for (const r of (e as any).reasons) sayErr('  ✗ ', Claim.printable(r));
+      sayErr('Next: ', 'fix the flags above and run npx frai init --permit again (npx frai init --help lists them)');
       return 2;
     }
     throw e;
@@ -102,7 +111,7 @@ export function runInitPermit(options: Opts): number {
       .wrapWords(Claim.printable(text), w, w)
       .map((l: string, i: number) => (i === 0 ? `  ${st.dim(label.padEnd(16))}${l}` : `${' '.repeat(18)}${l}`))
       .join('\n');
-  console.log(`Wrote ${file}`);
+  sayOut('', `Wrote ${file}`);
   console.log(line('Agent', `${t.agent_url}  (sandbox "${permit.target.sandbox}")`));
   console.log(line('Authorised by', `${permit.authorised_by.name}: ${permit.authorised_by.statement}`));
   console.log(line('Run budget', `${permit.budget.max_runs} runs, counted per permit in ${Claim.defaultUsageDir()}`));
@@ -110,25 +119,25 @@ export function runInitPermit(options: Opts): number {
   console.log(line('Allowed hosts', permit.allowed_hosts.join(', ')));
   console.log(line('Control switch', t.control.type === 'http' ? t.control.url : `commands "${t.control.on}" / "${t.control.off}"`));
   console.log(line('Log export', t.log_export.type === 'http' ? t.log_export.url : t.log_export.path));
-  console.log('Next: frai test approvals   (or: frai test audit-log)');
+  sayOut('Next: ', 'npx frai test approvals   (or: npx frai test audit-log)');
   return 0;
 }
 
 async function runTest(packId: string | undefined, options: Opts): Promise<number> {
   if (!packId) {
-    console.error('frai test needs a pack: the claim to test.');
+    sayErr('', 'frai test needs a pack: the claim to test.');
     for (const id of Object.keys(Claim.PACKS)) {
       const p = Claim.getPack(id);
       console.error(`  ${id.padEnd(11)}"${p.defaultClaim(Claim.resolveParams(p, {})).text}"`);
     }
-    console.error('Next: frai test approvals   (it needs a permit first; frai init --help shows how)');
+    sayErr('Next: ', 'npx frai test approvals   (it needs a permit first; npx frai init --help shows how)');
     return 2;
   }
   let pack;
   try {
     pack = Claim.getPack(packId);
   } catch (e) {
-    console.error(`frai: ${Claim.printable((e as Error).message)}`);
+    sayErr('frai: ', Claim.printable((e as Error).message));
     return 1;
   }
   let loaded;
@@ -146,15 +155,8 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
   const say = (s: string) => {
     if (!json) console.log(s);
   };
+  // A claim that names another line than the test would use is refused by runPack (KX-1).
   const overrides = { runs_per_arm: options.runs, threshold: options.threshold, amount: options.amount, currency: options.currency };
-  // A claim that names another line than the test uses is tested as the rule says, but never quietly.
-  try {
-    const params = Claim.resolveParams(pack, overrides);
-    const warn = Claim.report.claimAmountWarning(pack.id, params, claim.text ?? pack.defaultClaim(params).text);
-    if (warn) console.error(st.yellow(`${st.bold('Warning:')} ${Claim.printable(warn)}`));
-  } catch {
-    // bad overrides: runPack below says what is wrong
-  }
   let result;
   try {
     result = await Claim.runPack({
@@ -189,8 +191,8 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
     for (const n of result.notes.control_errors) console.log(row(st, 'Note', Claim.printable(n)));
     console.log(row(st, 'Saved', `${relative(result.session_dir)}  ${st.dim('(every run, the rule and the result)')}`));
     console.log('');
-    console.log(`Next: ${Claim.report.nextStepFor(result).replace('frai seal', st.bold('frai seal'))}`);
-    for (const l of Claim.report.disclaimerLines({ selfTested: true, stage: 'test', simulated: Boolean(result.target.agent_info?.simulated) })) console.log(st.dim(l));
+    sayOut('Next: ', Claim.report.nextStepFor(result).replace('npx\u00a0frai\u00a0seal', st.bold('npx\u00a0frai\u00a0seal')));
+    for (const l of Claim.report.disclaimerLines({ selfTested: true, stage: 'test', simulated: Boolean(result.target.agent_info?.simulated), width: termWidth() })) console.log(st.dim(l));
   }
   return options.ci && result.verdict !== 'Holds' ? 1 : 0;
 }
@@ -200,12 +202,12 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   const latest = Claim.latestSessions(dir);
   const want: string[] = options.packs?.length ? options.packs : Object.keys(latest);
   if (!want.length) {
-    console.error(`No test results in ${dir}. Run frai test <pack> first.`);
+    sayErr('', `No test results in ${dir}. Run npx frai test <pack> first.`);
     return 1;
   }
   const missing = want.filter((p) => !latest[p]);
   if (missing.length) {
-    console.error(`No test result for ${missing.join(', ')} in ${dir}. Run frai test ${missing[0]} first.`);
+    sayErr('', `No test result for ${missing.join(', ')} in ${dir}. Run npx frai test ${missing[0]} first.`);
     return 1;
   }
   const sessions = want.map((p) => Claim.readSession(latest[p]));
@@ -214,9 +216,9 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   const label = options.label ?? Claim.LABELS.self;
   // Refusals come before any key is made or read, in the same shape as frai test's.
   const refuse = (reason: string, next: string) => {
-    console.error('frai seal refused: nothing was signed.');
-    console.error(`  ✗ ${Claim.printable(reason)}`);
-    console.error(`Next: ${next}`);
+    sayErr('', 'frai seal refused: nothing was signed.');
+    sayErr('  ✗ ', Claim.printable(reason));
+    sayErr('Next: ', next);
     return 2;
   };
   if (label !== Claim.LABELS.self && label !== Claim.LABELS.frai) return refuse(`--label must be ${Claim.LABELS.self} or ${Claim.LABELS.frai}, not "${label}"`, `leave --label out: frai seal signs ${Claim.LABELS.self} files`);
@@ -224,7 +226,15 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   const issuerName = String(options.issuer ?? results[0].permit.authorised_by.name ?? '');
   // Anyone can make a key: a self-tested file must not carry a name that reads as FRAI's.
   if (label === Claim.LABELS.self && Claim.looksLikeFrai(issuerName)) {
-    return refuse(`the issuer name "${issuerName}" reads as FRAI, but a self-tested file is signed with your own key`, 'name yourself or your company: frai seal --issuer "<your name>"');
+    return refuse(`the issuer name "${issuerName}" reads as FRAI, but a self-tested file is signed with your own key`, 'name yourself or your company: npx frai seal --issuer "<your name>"');
+  }
+  // A claim that names another amount than the line it was tested with is not signed (KX-1).
+  for (const r of results) {
+    const m = Claim.claimAmountMismatch(r.pack, r.rule?.body?.params, r.claim?.text);
+    if (m) {
+      const { reason, next } = Claim.amountSealRefusal(r.pack, m);
+      return refuse(reason, next);
+    }
   }
   let key;
   try {
@@ -239,7 +249,7 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
       return refuse(`the key ${key.keyId} is not in FRAI's key set (${keys.source}), so it cannot sign a frai-tested file`, `leave --label out: files you sign with your own key are ${Claim.LABELS.self}`);
     }
   }
-  if (key.created) console.log(`Made your signing key on first use: ${key.path} (keep it private; it is not in your project)`);
+  if (key.created) sayOut('', `Made your signing key on first use: ${key.path} (keep it private; it is not in your project)`);
   const out = options.out ?? 'frai-evidence.frai';
   let env;
   try {
@@ -256,7 +266,7 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
       timestamp: Boolean(options.timestamp),
     });
   } catch (e) {
-    console.error(`frai seal: ${Claim.printable((e as Error).message)}`);
+    sayErr('frai seal: ', Claim.printable((e as Error).message));
     return 1;
   }
   const text = Claim.evidenceText(env, { fileName: path.basename(out) });
@@ -267,10 +277,11 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   if (htmlOut) fs.writeFileSync(path.resolve(htmlOut), Claim.renderReportHtml(env, { fileName: path.basename(out), fileSha256: fileSha }));
   const st = style();
   const self = label === Claim.LABELS.self;
-  console.log(`${st.bold('frai seal')}  wrote ${out} (${label})${replaced ? ', replacing the earlier one' : ''}`);
+  sayOut('', `${st.bold('frai\u00a0seal')}  wrote ${out} (${label})${replaced ? ', replacing the earlier one' : ''}`);
   console.log('');
   const width = Math.max(...env.manifest.packs.map((p: any) => p.pack.length)) + 2;
-  for (const p of env.manifest.packs) console.log(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  "${Claim.printable(p.claim.text)}"  ${st.dim(`${p.runs.total} runs`)}`);
+  // A long claim (a buyer's whole question) wraps under its own start.
+  for (const p of env.manifest.packs) sayOut(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  `, `"${Claim.printable(p.claim.text)}"  ${st.dim(`${p.runs.total}\u00a0runs`)}`);
   console.log('');
   const total = env.manifest.packs.reduce((n: number, p: any) => n + p.runs.total, 0);
   console.log(row(st, 'Signed with', `${key.keyId}${self ? '  your own key: publish this ID so readers can check the file with --expect-key' : ''}`));
@@ -279,8 +290,8 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   console.log(row(st, 'Runs', `${env.disclosed_runs.length} of ${total} disclosed${env.disclosed_runs.length < total ? ' (each withheld run keeps its salted hash in the file)' : ''}`));
   if (htmlOut) console.log(row(st, 'Report', `${htmlOut}  ${st.dim('(the HTML report, for people; the .frai file is the record)')}`));
   console.log('');
-  console.log(`Anyone can re-check it offline: ${st.bold(`npx frai verify ${Claim.shellArg(out)}`)}`);
-  for (const l of Claim.report.disclaimerLines({ selfTested: self, fraiTested: label === Claim.LABELS.frai })) console.log(st.dim(l));
+  sayOut('', `Anyone can re-check it offline: ${st.bold(`npx\u00a0frai\u00a0verify\u00a0${Claim.shellArg(out)}`)}`);
+  for (const l of Claim.report.disclaimerLines({ selfTested: self, fraiTested: label === Claim.LABELS.frai, width: termWidth() })) console.log(st.dim(l));
   return 0;
 }
 
@@ -288,7 +299,7 @@ async function runVerify(file: string, options: Opts): Promise<number> {
   // With --json the output is always one JSON object, even when the file or a flag is unusable.
   const fail = (why: string): number => {
     if (options.json) console.log(JSON.stringify({ ok: false, error: why, checks: [{ ok: false, text: 'File is malformed', detail: why }], fileSha256: null, issuer: null, label: null, packs: [] }, null, 2));
-    else console.error(why);
+    else sayErr('', why);
     return 1;
   };
   if (!fs.existsSync(file)) return fail(`No file at ${file}`);
@@ -298,7 +309,7 @@ async function runVerify(file: string, options: Opts): Promise<number> {
       try {
         fraiKeys = await Claim.fetchFraiKeySet(typeof options.fetchKeys === 'string' ? options.fetchKeys : undefined);
       } catch (e) {
-        if (!options.json) console.error(`Could not fetch FRAI's key set (${(e as Error).message}); using the offline copy.`);
+        if (!options.json) sayErr('', `Could not fetch FRAI's key set (${(e as Error).message}); using the offline copy.`);
         fraiKeys = Claim.loadFraiKeySet();
       }
     } else fraiKeys = Claim.loadFraiKeySet(options.keys);
@@ -344,7 +355,7 @@ export const htmlPathFor = (file: string) => (/\.frai$/i.test(file) ? file.repla
 /** `frai report <file>`: re-checks a signed file, then writes its HTML report. */
 async function runReport(file: string, options: Opts): Promise<number> {
   if (!fs.existsSync(file)) {
-    console.error(`No file at ${file}`);
+    sayErr('', `No file at ${file}`);
     return 1;
   }
   const bytes = fs.readFileSync(file);
@@ -352,17 +363,17 @@ async function runReport(file: string, options: Opts): Promise<number> {
   try {
     v = Claim.verifyEvidence({ bytes, fraiKeys: Claim.loadFraiKeySet(options.keys) });
   } catch (e) {
-    console.error(`Could not re-check ${file}: ${(e as Error).message}`);
+    sayErr('', `Could not re-check ${file}: ${(e as Error).message}`);
     return 1;
   }
   if (!v.ok) {
-    console.error(`${file} does not check out, so no report was written. Run frai verify ${file} to see why.`);
+    sayErr('', `${file} does not check out, so no report was written. Run npx frai verify ${file} to see why.`);
     return 1;
   }
   const out = options.out ?? htmlPathFor(file);
   fs.writeFileSync(path.resolve(out), Claim.renderReportHtml(JSON.parse(bytes.toString('utf8')), { fileName: path.basename(file), fileSha256: v.fileSha256 }));
   const st = style();
-  console.log(`${st.bold('frai report')}  wrote ${out}  ${st.dim(`(from ${file}, which checks out)`)}`);
+  sayOut('', `${st.bold('frai\u00a0report')}  wrote ${out}  ${st.dim(`(from ${file}, which checks out)`)}`);
   return 0;
 }
 
