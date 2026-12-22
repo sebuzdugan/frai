@@ -410,14 +410,32 @@ describe('round 8: scripts, fillers and letter case', () => {
 });
 
 describe('round 8 review: case inside the four, Chinese and Japanese look-alikes, marks and whole words', () => {
-  // FRAI's letters partly in capitals, with a capital in a run of more than 4 or at the end of the
-  // word, slipped past both case rules ("FrAILABS", "fRAISSE", "AcmefRAI").
-  it.each(['FrAILABS', 'fRAILABS', 'FRaILABS', 'FraILABS', 'fRAICORP', 'FrAIKIT', 'FrAIGOLD', 'fRAIPARTNERS', 'fRAISSE', 'FrAISSE', 'AcmefRAI', 'ACMEFRaI', 'SafRAI', 'InfrAI'])(
-    '%j is refused',
-    (name) => expect(fraiNameReason(name)).toMatchObject({ kind: 'join', word: name }),
+  // FRAI's letters partly in capitals slipped past both case rules ("FrAILABS", "fRAISSE",
+  // "AcmefRAI", "FRAilabs", "byfRAi"). A word whose case changes inside the four is read in lower
+  // case too, which reads as FRAI ("frailabs", "byfrai"), and is refused when a capital of the four is
+  // in a run of more than 4 capitals or ends the word, which hides them ("fRAISSE").
+  it.each([
+    ...['FrAILABS', 'fRAILABS', 'FRaILABS', 'FraILABS', 'fRAICORP', 'FrAIKIT', 'FrAIGOLD', 'fRAIPARTNERS', 'InfrAI'].map((n) => [n, 'frai']),
+    ...['FRAilabs', 'FrAicorp', 'FrAigold', 'fraILAB', 'FraIINC', 'frAIHQ', 'AcmefRAII', 'InfrAII', 'byfRAi', 'ProfRai'].map((n) => [n, 'frai']),
+    ...['fRAISSE', 'FrAISSE', 'AcmefRAI', 'ACMEFRaI', 'SafRAI', 'ChefRAI'].map((n) => [n, 'join']),
+  ])('%j is refused (%s)', (name, kind) => expect(fraiNameReason(name)).toMatchObject({ kind, word: name }));
+  it.each(['GolfRaider', 'GolfRaiders', 'FrailSystems', 'IBM Fraisse', 'Fraisse', 'Fra1sse', 'Safrai', 'unafraidly', 'iFrame', 'DeepFrame', 'ChefRai', 'SafRai', 'SelfRaising', 'TurfRaiders'])(
+    '%j passes',
+    (name) => expect(fraiNameReason(name)).toBe(null),
   );
-  it.each(['GolfRaider', 'GolfRaiders', 'FrailSystems', 'IBM Fraisse', 'Fraisse', 'Fra1sse', 'Safrai', 'unafraidly', 'iFrame', 'DeepFrame'])('%j passes', (name) => {
-    expect(fraiNameReason(name)).toBe(null);
+  it('every word whose case changes inside the four and that reads as FRAI in lower case is refused (property)', () => {
+    const missed = [];
+    for (let bits = 0; bits < 16; bits++) {
+      const four = [...'frai'].map((c, k) => (bits & (1 << k) ? c.toUpperCase() : c)).join('');
+      if (!/[A-Z]/.test(four.slice(1)) || !/[a-z]/.test(four.slice(four[0] === 'F' ? 1 : 0))) continue;
+      for (const before of ['', 'by', 'trust', 'Acme', 'acme', 'In']) {
+        for (const after of ['', 'labs', 'LABS', 'Labs', 'i', 'I', 'gold', 'corp', 'INC', 'hq']) {
+          const word = before + four + after;
+          if (fraiNameReason(word.toLowerCase()) && fraiNameReason(word) === null) missed.push(word);
+        }
+      }
+    }
+    expect(missed).toEqual([]);
   });
   it('every mix of case in the four, with more than 4 capitals around a capital of them or a capital at the end of the word, is refused (property)', () => {
     const missed = [];
@@ -445,25 +463,40 @@ describe('round 8 review: case inside the four, Chinese and Japanese look-alikes
     }
     expect(missed).toEqual([]);
   });
-  // Chinese and Japanese characters drawn like the letters ("fancy text"); each alone is a letter
-  // of its script, so Chinese and Japanese names pass.
-  it.each(['F\u5c3aAI', 'F\u5c3aAI Labs', 'FR\u5342I', 'FRA\u5de5', 'FRA\u30a8', 'FRA\u5de5 Labs', '\u5343\u5c3a\u5342\u4e28', '\u5343\u5c3aAI'])('%j reads as FRAI', (name) => {
+  // Chinese and Japanese characters drawn like the letters ("fancy text", in both the Chinese and
+  // the katakana styles); each alone is a letter of its script, so Chinese and Japanese names pass.
+  // They also end a word, as letters of their scripts, so the name is read that way too: "fRAI千代田"
+  // is fRAI and 千代田.
+  it.each([
+    'F\u5c3aAI', 'F\u5c3aAI Labs', 'FR\u5342I', 'FRA\u5de5', 'FRA\u30a8', 'FRA\u5de5 Labs', '\u5343\u5c3a\u5342\u4e28', '\u5343\u5c3aAI',
+    '\uff77\u5c3a\uff91\uff89', '\u30ad\u5c3a\u30e0\u30ce', 'FRA\uff89', 'FRA\u30ce', '\uff77RAI', 'FR\uff91I',
+    'fRAI\u5343\u4ee3\u7530', 'fRAI\u5de5\u4f5c\u5ba4', 'FrAI\u5c3a', 'frAI\u5343', 'fRAI\u30a8', '\u6771\u4eac\u5de5fRai', 'Acme \u5343fRai Labs',
+  ])('%j reads as FRAI', (name) => {
     expect(fraiNameReason(name)?.kind).toBe('frai');
   });
-  it.each(['\u6771\u4eacAI', '\u5343\u8449\u5de5\u696d\u5927\u5b66', '\u4eba\u5de5\u667a\u80fdAI', '\u30a8\u30a2\u30e9\u30a4\u30f3', '\u5343\u4ee3\u7530\u533a', '\u5de5\u4f5c\u5ba4', '\u5c71\u7530\u592a\u90ce'])('%j passes', (name) => {
+  it.each([
+    '\u6771\u4eacAI', '\u5343\u8449\u5de5\u696d\u5927\u5b66', '\u4eba\u5de5\u667a\u80fdAI', '\u30a8\u30a2\u30e9\u30a4\u30f3', '\u5343\u4ee3\u7530\u533a', '\u5de5\u4f5c\u5ba4', '\u5c71\u7530\u592a\u90ce',
+    '\u30ad\u30e4\u30ce\u30f3', '\u30c6\u30af\u30ceAI', '\u30e0\u30fc\u30df\u30f3', '\u30ad\u30e0\u30c1',
+  ])('%j passes', (name) => {
     expect(fraiNameReason(name)).toBe(null);
   });
   // A mark is part of how a word is written: one of another script mixes scripts ("FRA" and a
-  // Devanagari vowel sign drawn as a stroke). Accents are inherited and count for none.
+  // Devanagari vowel sign drawn as a stroke). Accents are inherited and count for none, whatever
+  // scripts newer Unicode lists for them ("שלום" with an acute is Hebrew only).
   it.each([['FRA\u093e', 'FRA\u093e'], ['FRA\u093eSSE', 'FRA\u093eSSE'], ['Acme FRA\u0e31', 'FRA\u0e31']])('%j mixes scripts in %j', (name, word) => {
     expect(fraiNameReason(name)).toMatchObject({ kind: 'script', word });
   });
-  it.each(['Jose\u0301 Mun\u0303oz', 'Nguye\u0302\u0303n Va\u0306n An', '\u0928\u092e\u0938\u094d\u0924\u0947', '\u0930\u093e\u092e Labs', 'Cre\u0300me Frai\u0302che'])('%j passes', (name) => {
+  it.each([
+    'Jose\u0301 Mun\u0303oz', 'Nguye\u0302\u0303n Va\u0306n An', '\u0928\u092e\u0938\u094d\u0924\u0947', '\u0930\u093e\u092e Labs', 'Cre\u0300me Frai\u0302che',
+    '\u05e9\u05dc\u05d5\u05dd\u0301', '\u0646\u0648\u0631\u0301', '\u0391\u03b8\u03b7\u03bd\u0303', '\u0418\u0432\u0430\u0301\u043d \u041f\u0435\u0442\u0440\u043e\u0301\u0432',
+  ])('%j passes', (name) => {
     expect(fraiNameReason(name)).toBe(null);
   });
   // The word named is the word as typed: letters, digits and marks run on; spaces and punctuation end it.
   it.each([
     ['Acme FRAI2go', 'FRAI2go'], ['Acme FRAI\u6771\u4eac', 'FRAI\u6771\u4eac'], ["Acme FRAI's", 'FRAI'], ['Acme frai.cc', 'frai'], ['FRAI2026', 'FRAI2026'],
+    // not a mark at the start, which belongs to what comes before it
+    ['Acme \u0301FRAI', 'FRAI'],
   ])('%j names %j', (name, word) => {
     expect(fraiNameReason(name)?.word).toBe(word);
   });
@@ -525,12 +558,23 @@ describe('round 8: refusals name the whole word and lead to a name that passes (
     ['FRAIN & SONS PLUMBING', 'write it in normal case', 'Frain & Sons Plumbing'],
     ['Acme FRAISSE Labs', 'write it in normal case', 'Acme Fraisse Labs'],
     ['fRAISSE', 'write it in normal case', 'Fraisse'],
-    // No empty brackets left behind.
+    // Normal case starts at the first letter; dotted initials stay (round 8 second review).
+    ['ACME (FRAISSE)', 'write it in normal case', 'Acme (Fraisse)'],
+    ['J.R. FRAISSE', 'write it in normal case', 'J.R. Fraisse'],
+    ['FRAISSE (U.K.) LTD', 'write it in normal case', 'Fraisse (U.K.) LTD'],
+    // No empty brackets left behind, nested or full-width.
     ['Bob Fraisse (TESTED)', 'use a name without "TESTED"', 'Bob Fraisse'],
     ['Fraisse [Certified]', 'use a name without "Certified"', 'Fraisse'],
+    ['Bob Fraisse ((TESTED))', 'use a name without "TESTED"', 'Bob Fraisse'],
+    ['Bob Fraisse\uff08TESTED\uff09', 'use a name without "TESTED"', 'Bob Fraisse'],
     // A mixed word in one alphabet: the one most of its letters are in.
     ['M\u043e\u0441\u043a\u0432\u0430 Labs', 'write each word in one alphabet', '\u041c\u043e\u0441\u043a\u0432\u0430 Labs'],
     ['A\u03b8\u03ae\u03bd\u03b1 Consulting', 'write each word in one alphabet', '\u0391\u03b8\u03ae\u03bd\u03b1 Consulting'],
+    // Beside Chinese, Japanese or Korean letters, the Latin letters, never fancy-text look-alikes.
+    ['\u6771\u4eac\u0391\u0399', 'write each word in one alphabet', '\u6771\u4eacAI'],
+    ['\u5317\u4eacA\u0406', 'write each word in one alphabet', '\u5317\u4eacAI'],
+    ['\u4eba\u5de5\u667a\u80fd\u0410\u0406', 'write each word in one alphabet', '\u4eba\u5de5\u667a\u80fdAI'],
+    ['\u6df1\u5733FA\u0406', 'write each word in one alphabet', '\u6df1\u5733FAI'],
     // The name without the FRAI word and what is joined to it.
     ['Acme FRAI', 'use a name such as', 'Acme'],
     ['Acme frai.cc', 'use a name without "frai.cc"', 'Acme'],

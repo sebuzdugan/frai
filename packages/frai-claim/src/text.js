@@ -84,15 +84,19 @@ const CONFUSABLE = {
   // separate words: Runic, Hebrew, Arabic, Arabic-Indic digits, NKo, Tifinagh, Hangul, CJK.
   '\u16a0': 'F', '\u16b1': 'R', '\u16c1': 'I', '\u05d5': 'i', '\u05df': 'i', '\u0627': 'I', '\u0661': 'I', '\u06f1': 'I', '\u07c1': 'I',
   '\u2d4f': 'I', '\u1175': 'I', '\u3163': 'I', '\u4e28': 'I', '\u31d1': 'I', '\u3021': 'I',
-  // and the Chinese and Japanese characters drawn like F, R, A, I ("千尺卂丨", "F尺AI", "FRA工",
-  // "FRAエ"; round 8 review). Each alone is only a letter, so a name in Chinese or Japanese passes
-  // unless four of them in a row spell FRAI ("千尺AI").
-  '\u5343': 'F', '\u5c3a': 'R', '\u5342': 'A', '\u5de5': 'I', '\u30a8': 'I',
+  // and the Chinese and Japanese characters drawn like F, R, A, I ("千尺卂丨", "ｷ尺ﾑﾉ", "F尺AI",
+  // "FRA工", "FRAノ"; round 8 review). Each alone is only a letter, so a name in Chinese or
+  // Japanese passes unless four of them in a row spell FRAI ("千尺AI").
+  '\u5343': 'F', '\u5c3a': 'R', '\u5342': 'A', '\u5de5': 'I', '\u30a8': 'I', '\u30ad': 'F', '\u30e0': 'A', '\u30ce': 'I',
   // Digits and ASCII symbols drawn like the letters
   '1': 'i', '4': 'a', '!': 'i', '¡': 'i', '@': 'a',
   // Latin letters read as plain ones
   ß: 'ss', ẞ: 'SS', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', þ: 'th', Þ: 'Th', ħ: 'h', Ħ: 'H', ŧ: 't', Ŧ: 'T', ŋ: 'n', Ŋ: 'N', ĸ: 'k',
 };
+
+// The look-alikes above that are Chinese, Japanese or Korean letters. As letters of their scripts
+// they also end a word, so a name is read both ways ("fRAI千代田" is fRAI and 千代田; round 8 review).
+const CJK_LOOK_ALIKE = new Set(['\u1175', '\u3163', '\u4e28', '\u31d1', '\u3021', '\u5343', '\u5c3a', '\u5342', '\u5de5', '\u30a8', '\u30ad', '\u30e0', '\u30ce']);
 
 // Symbols and punctuation drawn as one upright stroke. Next to a letter they read as I ("FRA|",
 // "FRA〡", "FRA‖"); anywhere else they only separate words. Read before NFKD, which turns some of
@@ -166,10 +170,11 @@ let lastFold = { text: null, folded: null };
  * letter is I ("FRA|"); with it true every symbol and punctuation mark only separates words
  * ("F✓R✓A✓I" is F R A I). Single letters in a row, with only spaces, symbols or punctuation
  * between them, join into one word ("F R A I", "F.R.A.I", "F→R→A→I" read as FRAI). With `digits`,
- * the digits, sign and small capitals of DIGIT_LETTER read as their letters too. Each character
- * keeps `at` and `end`, where it came from in the name.
+ * the digits, sign and small capitals of DIGIT_LETTER read as their letters too. With `cjkSplit`,
+ * the Chinese, Japanese and Korean look-alikes are letters of their scripts, which end a word.
+ * Each character keeps `at` and `end`, where it came from in the name.
  */
-function readAs(name, { symbolsSplit = false, digits = false } = {}) {
+function readAs(name, { symbolsSplit = false, digits = false, cjkSplit = false } = {}) {
   const text = String(name ?? '');
   if (lastFold.text !== text) lastFold = { text, folded: fold(text) };
   const { folded } = lastFold;
@@ -190,7 +195,7 @@ function readAs(name, { symbolsSplit = false, digits = false } = {}) {
       else end();
       return;
     }
-    const mapped = CONFUSABLE[ch] ?? (digits ? DIGIT_LETTER[ch] : undefined);
+    const mapped = cjkSplit && CJK_LOOK_ALIKE.has(ch) ? undefined : (CONFUSABLE[ch] ?? (digits ? DIGIT_LETTER[ch] : undefined));
     const cp = ch.codePointAt(0);
     // Whether it is a letter with a case; a digit, symbol or uncased letter takes its neighbours' (see caseOf).
     const cased = CASED.test(ch);
@@ -332,10 +337,13 @@ function endsAName(pre, four) {
  * people put next to a brand, whatever follows (FRAILABS, FRAIVERIFIED, fraigoldvendor); or FRAI
  * sits inside it next to such a word (TrustFRAIL). Any other word that starts with or holds the letters is an
  * ordinary word or name: Fraisse, Fraioli, frail, unafraid, rafraichir. With `capitals`, only FRAI
- * written in capitals counts. The part's letters (lower case; none when they are all digits, so
+ * written in capitals counts; with `mixed`, only FRAI whose case changes inside it (see mixedInside),
+ * and the part is read in lower case, as a reader who sees through the case would ("ChefRai" is chefrai, a
+ * name; "byfRAi" is byfrai). The part's letters (lower case; none when they are all digits, so
  * "FRAI2" ends with FRAI) are worked out once, so a long part is read in time that grows with its length (round 7 review).
  */
-function partReadsFrai(part, { capitals = false } = {}) {
+function partReadsFrai(given, { capitals = false, mixed = false } = {}) {
+  const part = mixed ? given.map((x) => ({ ...x, c: x.c.toLowerCase() })) : given;
   const text = [''];
   const letters = [0];
   part.forEach((x, k) => {
@@ -349,7 +357,7 @@ function partReadsFrai(part, { capitals = false } = {}) {
   const lettersIn = (a, b) => (letters[b] - letters[a] === 0 ? '' : all.slice(from[a], from[b]));
   for (let p = 0; p + 4 <= part.length; p++) {
     const four = part.slice(p, p + 4);
-    if (!readsFrai(four) || (capitals && four.some(lower))) continue;
+    if (!readsFrai(four) || (capitals && four.some(lower)) || (mixed && !mixedInside(given.slice(p, p + 4)))) continue;
     const before = lettersIn(0, p);
     const after = lettersIn(p + 4, part.length);
     if (!after && endsAName(part.slice(0, p), four)) continue;
@@ -359,6 +367,17 @@ function partReadsFrai(part, { capitals = false } = {}) {
     if (NEXT_TO_A_BRAND.some((w) => (before && before.endsWith(w)) || after.startsWith(w))) return true;
   }
   return false;
+}
+
+/**
+ * Whether the letter case changes inside four characters, other than after a capital first letter:
+ * "fRAI", "FrAI", "FRAi", "frAI", "fRai" do; "frai", "Frai" and "FRAI" do not. A character with no
+ * case counts for neither (round 8 review).
+ */
+function mixedInside(four) {
+  const c = four.map((x) => (!x.cased ? '' : upper(x) ? 'U' : lower(x) ? 'L' : ''));
+  const rest = c.slice(1).filter(Boolean);
+  return rest.includes('U') && (rest.includes('L') || c[0] === 'L');
 }
 
 /**
@@ -376,9 +395,11 @@ function readingSaysFrai(words) {
       partWord.push(w);
     }
     // Its parts where the case changes, its runs of capitals, and the whole word when FRAI is in
-    // capitals in it ("TrustFRAIL" is Trust FRAI L, but "FrailCare" is Frail Care).
+    // capitals in it ("TrustFRAIL" is Trust FRAI L, but "FrailCare" is Frail Care), or when the
+    // case changes inside FRAI's letters, which only hides them ("FRAilabs", "byfRAi"; round 8
+    // review). "GolfRaider" is read as golfraider, a name.
     if ([...caseParts, ...splitAt(word, capitalRunBreaks(word))].some((part) => partReadsFrai(part))) return { from: w, to: w };
-    if (partReadsFrai(word, { capitals: true })) return { from: w, to: w };
+    if (partReadsFrai(word, { capitals: true }) || partReadsFrai(word, { mixed: true })) return { from: w, to: w };
   }
   // Letters split across parts ("FRA I", "FR AI", "Fra-i", "fRAI") read as one word.
   for (let i = 0; i < parts.length; i++) {
@@ -628,14 +649,16 @@ function scriptsOf(ch) {
 
 /**
  * The scripts of the marks in part of a name. `fold` drops marks, but a mark of one script is part of
- * how a word is written (Unicode TS #39): "FRA\u093e" mixes Latin and Devanagari. Inherited marks,
- * such as accents, count for none.
+ * how a word is written (Unicode TS #39): "FRA\u093e" mixes Latin and Devanagari. A mark whose
+ * Script is Inherited, such as an accent, counts for none, whatever scripts newer Unicode lists
+ * for it ("שלום" with an acute passes).
  */
+const MARK_OF_A_SCRIPT = /^(?![\p{Script=Inherited}\p{Script=Common}])\p{M}$/u;
 function markScripts(text, from, to) {
   const out = [];
   for (const raw of text.slice(from, to)) {
     for (const d of raw.normalize('NFKD')) {
-      const s = /\p{M}/u.test(d) ? scriptsOf(d) : null;
+      const s = MARK_OF_A_SCRIPT.test(d) ? scriptsOf(d) : null;
       if (s) out.push(s);
     }
   }
@@ -784,8 +807,9 @@ const charAt = (text, i) => String.fromCodePoint(text.codePointAt(i) ?? 0);
 function wholeWords(text, at, end) {
   while (at > 0 && inWordAt(charBefore(text, at))) at -= charBefore(text, at).length;
   while (end < text.length && inWordAt(charAt(text, end))) end += charAt(text, end).length;
-  // Not an invisible character at either end, which would only print as nothing.
-  while (at < end && /^\p{Cf}$/u.test(charAt(text, at))) at += charAt(text, at).length;
+  // Not an invisible character at either end, which would only print as nothing, nor a mark at the
+  // start, which belongs to what comes before it.
+  while (at < end && /^[\p{Cf}\p{M}]$/u.test(charAt(text, at))) at += charAt(text, at).length;
   while (end > at && /^\p{Cf}$/u.test(charBefore(text, end))) end -= charBefore(text, end).length;
   return { word: text.slice(at, end), at, end };
 }
@@ -797,6 +821,8 @@ function reasonFor(text) {
   if (mixed) return { kind: 'script', ...wholeWords(text, mixed.at, mixed.end), scripts: mixed.scripts };
   const where = (words, from, to) => wholeWords(text, words[from][0].at, words[to][words[to].length - 1].end);
   const plain = [readAs(text), readAs(text, { symbolsSplit: true })];
+  // Read once more with the Chinese, Japanese and Korean look-alikes ending words, when it has one.
+  if ([...text].some((c) => CJK_LOOK_ALIKE.has(c.normalize('NFKD')))) plain.push(readAs(text, { cjkSplit: true }));
   const vouching = () => {
     for (const symbolsSplit of [false, true]) {
       const words = readAs(text, { symbolsSplit, digits: true });
@@ -865,33 +891,43 @@ export function shownName(value) {
   return chars.length > SHOWN ? `${chars.slice(0, SHOWN).join('')}…` : chars.join('');
 }
 
-const titleCase = (token) => (/\p{Lu}[^]*\p{Lu}/u.test(token) ? token.charAt(0).toUpperCase() + token.slice(1).toLowerCase() : token);
+// The first letter a capital and the rest small, in a word with two or more capitals ("(FRAISSE)" as "(Fraisse)").
+const titleCase = (token) => (/\p{Lu}[^]*\p{Lu}/u.test(token) ? token.toLowerCase().replace(/\p{Ll}/u, (c) => c.toUpperCase()) : token);
 // "Fraisse-Dupont" for "FRAISSE-DUPONT": every word with two or more capitals, in normal case.
 const normalCase = (text) => text.split(/([\s\p{Z}\-\u2010-\u2015]+)/u).map((t, i) => (i % 2 ? t : titleCase(t))).join('');
 // A name with no small letters, in normal case, but for a word of 2 or 3 letters on its own, often
-// initials: "Fraisse Conseil", "IBM Fraisse", "Fraisse (FR)" (round 8 review).
-const normalName = (text) => text.split(/([\s\p{Z}]+)/u).map((t, i) => (i % 2 || /^\P{L}*\p{L}{2,3}\P{L}*$/u.test(t) ? t : normalCase(t))).join('');
+// initials: "Fraisse Conseil", "IBM Fraisse", "Fraisse (FR)", "J.R. Fraisse" (round 8 review).
+const initials = (token) => /^[\p{Lu}\P{L}]+$/u.test(token) && [2, 3].includes((token.match(/\p{L}/gu) ?? []).length);
+const normalName = (text) => text.split(/([\s\p{Z}]+)/u).map((t, i) => (i % 2 || initials(t) ? t : normalCase(t))).join('');
 // "Safrai Labs" for "SafraiLabs": a space where the case changes inside the word.
 const spaced = (word) => word.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2');
-// Spaces, empty brackets ("Bob Fraisse ()") and joins left at either end are tidied away.
-const tidy = (text) =>
-  text
-    .replace(/[([{]\s*[)\]}]/g, ' ')
+// Spaces, empty brackets ("Bob Fraisse ()", "(( ))", full-width "（）") and joins left at either end are tidied away.
+const EMPTY_BRACKETS = /[([{\uff08\uff3b\uff5b]\s*[)\]}\uff09\uff3d\uff5d]/g;
+const tidy = (text) => {
+  let t = text;
+  for (let k = 0; k < 4; k++) {
+    const next = t.replace(EMPTY_BRACKETS, ' ');
+    if (next === t) break;
+    t = next;
+  }
+  return t
     .replace(/\s+/g, ' ')
     .replace(/^[\s,;:/|&+\-\u2010-\u2015.]+|[\s,;:/|&+\-\u2010-\u2015]+$/gu, '');
+};
 const AROUND = new Set([...NEXT_TO_A_BRAND, ...BEFORE_A_BRAND]);
 // A name that is left with a word of its own, not only "Labs" or "Inc".
 const hasOwnWord = (text) => (text.match(/\p{L}{3,}/gu) ?? []).some((w) => !AROUND.has(w.toLowerCase()));
 
 // Look-alike letters by script: for a script, the letter in it drawn like each Latin letter
 // (Cyrillic "М" for "M", Greek "Α" for "A"), from the CONFUSABLE table. Built when first needed.
+// Never Chinese, Japanese or Korean, whose look-alikes are only how fancy text writes Latin.
 let lookAlikes = null;
 function lookAlikeIn(script, latin) {
   if (!lookAlikes) {
     lookAlikes = {};
     for (const [k, v] of Object.entries(CONFUSABLE)) {
       const s = v.length === 1 && /^\p{L}$/u.test(k) ? scriptsOf(k)?.[0] : null;
-      if (s && s !== 'Latin') (lookAlikes[s] ??= {})[v] ??= k;
+      if (s && s !== 'Latin' && !WRITTEN_WITH[s]) (lookAlikes[s] ??= {})[v] ??= k;
     }
   }
   return lookAlikes[script]?.[latin] ?? null;
@@ -900,7 +936,8 @@ function lookAlikeIn(script, latin) {
 /**
  * A word that mixes scripts, written in one script with a look-alike for each letter of another
  * ("Mосква" as "Москва", "Aθήνα" as "Αθήνα", "FRAІSSE" as "FRAISSE"; round 8 review): the script
- * most of its letters are in, or the next that works; null when none does.
+ * most of its letters are in, or the next that works, or Latin beside Chinese, Japanese or Korean
+ * letters, which may be written with it ("東京ΑΙ" as "東京AI"); null when none does.
  */
 function inOneScript(word) {
   const chars = [...word];
@@ -912,11 +949,12 @@ function inOneScript(word) {
   }
   // Most letters first; on a tie, the script that comes first in the word.
   const order = [...count].sort((a, b) => b[1] - a[1]).map(([s]) => s);
+  if (!order.includes('Latin')) order.push('Latin');
   for (const main of order) {
     const out = [];
     for (const c of chars) {
       const s = scriptOf(c);
-      if (!s || s.includes(main)) {
+      if (!s || s.includes(main) || (main === 'Latin' && WITH_LATIN.some((x) => s.includes(x)))) {
         out.push(c);
         continue;
       }
