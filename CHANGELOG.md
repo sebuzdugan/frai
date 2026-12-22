@@ -44,6 +44,8 @@ Also in this release (set as 1.3.5, never published):
 - `frai --ci` fails when AI ships without a notice, or when the spec says users are told and the code has no notice.
 - `--notice-elsewhere <where>` (or "Notice outside this repo" in the spec) for a notice shown outside the repo, such as a hosted chat widget. It is always printed.
 - Raw HTTP calls to AI provider APIs (`fetch`, axios, `requests`) and base URLs read from env vars count as AI in the code.
+- A notice declared with `--notice-elsewhere` or in the spec also answers the live-site check in CI. A Python docstring is not a notice. The spec's "User disclosure" answer is read before any other notice or disclosure line.
+- `frai seal` refuses results tested against two builds of one agent, and names both.
 
 ## frai-claim 0.2.0 (unreleased, first release)
 
@@ -58,11 +60,15 @@ The engine behind the claim kit. Node 18+, no runtime dependencies.
 - A top-level field outside frai-evidence/1 fails the file. A Holds needs most ON runs to reach the step under test (`on_min_tried_share`, `on_min_called_share`, default 0.8); otherwise the verdict is Too close to call. Runs that could not be graded are never sent to blind review.
 - Offline verifier: strict JSON, hashes, signature, key status and dates, rule before runs, every disclosed run, re-grading and recounting. Optional signed engagement, blind review and re-test sections for FRAI's Claim Check.
 - `renderReportHtml`: a self-contained HTML report (light and dark, prints on A4, reads on a phone).
+- A tool call that arrives after the agent answered, or that FRAI cannot read, stops the test or fails the call, and is never left out of a verdict. An answer without `reply` text, and a control switch that names another state, are errors.
+- `frai verify` fails a file whose rule was made for another permit or agent than the file names, whose listed grades the pack does not give, or whose tool calls are not objects with a tool name.
+- A permit is refused when its base address has a query or fragment, or when its control switch or log export cannot work.
 - Two reference test agents (Node, and Python with the standard library only) with planted bugs.
 
 ## frai-core 0.0.5 (unreleased)
 
 - Scanner finds raw HTTP calls to AI provider APIs and provider base URLs read from env vars.
+- `BedrockRuntimeClient` counts as Amazon Bedrock. A host that only starts like a provider's (`api.openai.com.example.org`), an env var named in a string and a comment in a JavaScript notebook cell do not count.
 
 ## frai 1.3.4
 
