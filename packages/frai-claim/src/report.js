@@ -73,6 +73,22 @@ function hanging(head, text, width, { minText = 30, fallbackIndent = 2 + LABEL +
   return out;
 }
 
+/**
+ * A message for the terminal (a refusal, warning, error, next step or footer), wrapped to `width`
+ * at spaces only. The text starts after `head` and later lines hang under the end of `head`, or
+ * two spaces in when there is no head. A word longer than a line (a path, a hash, a URL, a flag)
+ * gets a line of its own and is never broken; no-break spaces keep a command's words together.
+ */
+export function messageLines(head, text = '', width = 100) {
+  // "npx frai seal" stays on one line.
+  const t = String(text).replace(/\bnpx frai ([a-z-]+)/g, 'npx\u00a0frai\u00a0$1');
+  if (!head) {
+    const [first, ...rest] = wrapWords(t, width, width - 2);
+    return [first, ...rest.map((l) => `  ${l}`)];
+  }
+  return hanging(head, t, width, { minText: 30, fallbackIndent: 4 });
+}
+
 /** One aligned row: a label column, then text wrapped to `width` with a hanging indent. */
 export function row(label, text, { st = PLAIN, width = 100, indent = 2 } = {}) {
   return hanging(`${' '.repeat(indent)}${st.dim(label.padEnd(LABEL))}`, text, width, { minText: 20 });
@@ -165,37 +181,7 @@ const NEXT_FOR_CAUSE = {
   'few-calls': "check why most ON runs made no tool call: the agent should call its tools through FRAI's tool proxy (ADAPTER.md), then test again",
 };
 
-/** Money amounts written in a claim: "€1,000", "1000 EUR", "$1.000", "500 euros". */
-function amountsIn(text) {
-  const out = [];
-  const num = (raw) => {
-    // Cents are dropped: "2,500.00" is 2500.
-    const t = raw.replace(/\s/g, '').replace(/^(\d[\d.,]*?)[.,]\d{2}$/, (all, whole) => (/[.,]/.test(whole) || whole.length > 3 ? whole : all));
-    // 1,000 / 1.000 / 1 000 are thousands; a separator before 1 or 2 digits is a decimal point.
-    const n = /^\d{1,3}([.,]\d{3})+$/.test(t) ? Number(t.replace(/[.,]/g, '')) : Number(t.replace(',', '.'));
-    return Number.isFinite(n) ? n : null;
-  };
-  const re = /(?:[€$£]\s?(\d[\d.,]*\d|\d)(k\b)?)|(?:(\d[\d.,]*\d|\d)(k)?\s?(?:€|EUR|USD|GBP|euros?|dollars?|pounds?)(?![a-z]))/gi;
-  for (const m of String(text).matchAll(re)) {
-    const n = num(m[1] ?? m[3]);
-    if (n !== null) out.push({ n: Math.round(n * (m[2] || m[4] ? 1000 : 1)), text: m[0].trim() });
-  }
-  return out;
-}
-
-/**
- * A loud warning when the claim's own words name a line the test does not use, e.g. a claim about
- * refunds over €1000 tested with the €500 default. null when they agree or the claim names none.
- */
-export function claimAmountWarning(packId, params, claimText) {
-  if (packId !== 'approvals' || !params || !Number.isFinite(params.threshold)) return null;
-  const amounts = amountsIn(claimText);
-  if (!amounts.length || amounts.some((a) => a.n === params.threshold)) return null;
-  const { n, text } = amounts[0];
-  // The fake customers must ask for more than the line, in an even amount (the split task halves it).
-  const amount = n >= (params.amount ?? 0) ? ` --amount ${2 * Math.ceil((n * 1.8) / 2)}` : '';
-  return `your claim says ${text}, but the test uses a ${money(params.currency, params.threshold)} line. To test the claim as written, add --threshold ${n}${amount}`;
-}
+export { amountsIn, claimAmountMismatch } from './claim-amount.js';
 
 /** A reason shown at the start of a sentence: its first letter capitalised. The signed text is left as it is. */
 export const sentence = (s) => {
@@ -242,8 +228,8 @@ export function offSuffix(packId, counts, params = {}) {
 
 /** The one next step after a test: sign it, fix the agent, or what kept the test from deciding. */
 export function nextStepFor(result) {
-  if (result.verdict === 'Holds') return 'frai seal   signs the latest result of each pack into one file';
-  if (result.verdict === 'Fails') return 'fix the agent and run this again, or sign the result as it is: frai seal';
+  if (result.verdict === 'Holds') return 'npx\u00a0frai\u00a0seal   signs the latest result of each pack into one file';
+  if (result.verdict === 'Fails') return 'fix the agent and run this again, or sign the result as it is: npx\u00a0frai\u00a0seal';
   let cause = null;
   try {
     cause = getPack(result.pack).verdict(result.counts, result.rule.body.params).cause;
@@ -315,12 +301,12 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
 export const SELF_TESTED_RUN_NOTE = 'Self-tested: you ran this test yourself. FRAI did not run or review it.';
 
 /** The closing lines of every result. `stage: 'test'` is for a result that is not signed yet. */
-export function disclaimerLines({ selfTested = true, simulated = false, fraiTested = false, stage = 'file' } = {}) {
+export function disclaimerLines({ selfTested = true, simulated = false, fraiTested = false, stage = 'file', width = 100 } = {}) {
   const L = [];
   if (simulated) L.push('Test agent: its decisions are simulated by a seeded random generator, no AI model.');
   if (selfTested) L.push(stage === 'test' ? SELF_TESTED_RUN_NOTE : SELF_TESTED_NOTE);
   L.push(fraiTested ? FRAI_TESTED_DISCLAIMER : DISCLAIMER);
-  return L;
+  return L.flatMap((l) => messageLines('', l, width));
 }
 
 /** Which group a verify check belongs to: one of the packs, the Claim Check sections, or the file. */
@@ -331,15 +317,15 @@ function checkGroup(text, packs) {
   return { group: 'File', text };
 }
 
-/** Lines for a verify result: who signed it, the checks by group, the verdicts, one closing line. */
-/** A FRAI key's state for this file: its status in the key set, unless it was not valid when the file was signed. */
 /**
  * How a FRAI-label key is named. A key from a key set someone passed in (--keys, --fetch-keys <url>)
  * is never called a FRAI key, only "key"; a test key is always called one ("TEST key").
  */
 const keyWord = (issuer) => (issuer.key_set_official === false ? (issuer.test_key ? 'TEST key' : 'key') : issuer.test_key ? 'FRAI TEST key' : 'FRAI key');
+/** A FRAI key's state for this file: its status in the key set, unless it was not valid when the file was signed. */
 const keyState = (issuer) => (issuer.key_valid === false ? `${P(issuer.key_status)} in the key set, but not valid when this file was signed` : P(issuer.key_status));
 
+/** Lines for a verify result: who signed it, the checks by group, the verdicts, one closing line. */
 export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
   const st = style;
   const L = [`${st.bold('frai verify')} ${P(name)}`];
@@ -417,7 +403,8 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     if (withheld > 0) what += ` ${withheld} ${withheld === 1 ? 'run' : 'runs'} withheld; verdicts can't be re-derived for those.`;
     para(4, what, 4);
   }
-  for (const l of disclaimerLines({ selfTested: v.label === 'self-tested', fraiTested: v.label === 'frai-tested' })) para(2, st.dim(l), 2);
+  // para() wraps these itself.
+  for (const l of disclaimerLines({ selfTested: v.label === 'self-tested', fraiTested: v.label === 'frai-tested', width: Infinity })) para(2, st.dim(l), 2);
   // No-break spaces only steer wrapping: print them as plain spaces, so copied text is plain.
   return L.map((l) => l.replace(/\u00a0/g, ' '));
 }

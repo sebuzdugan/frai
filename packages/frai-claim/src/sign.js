@@ -9,6 +9,7 @@ import { keyIdForPrivateKey, rawPublicKey } from './keys.js';
 import { EVIDENCE_FORMAT, LABELS, buildManifest } from './format.js';
 import { requestTimestamp } from './timestamp/request.js';
 import { looksLikeFrai, unsafeChars, unsafeTextIn } from './text.js';
+import { amountSealRefusal, claimAmountMismatch } from './claim-amount.js';
 
 export function signDigest(sha256, privatePem) {
   return sign(null, Buffer.from(sha256, 'hex'), createPrivateKey(privatePem)).toString('base64');
@@ -54,6 +55,14 @@ export async function sealEvidence({ results, runs, privatePem, label = LABELS.s
   // Anyone can make a key, so a self-tested file must not read as FRAI's (verify rejects it).
   if (label === LABELS.self && looksLikeFrai(name)) {
     throw new Error(`the issuer name "${name}" reads as FRAI, but a self-tested file is signed with your own key; use your own name or your company's`);
+  }
+  // A claim that names another amount than the line it was tested with is not signed (KX-1).
+  for (const r of results ?? []) {
+    const m = claimAmountMismatch(r?.pack, r?.rule?.body?.params, r?.claim?.text);
+    if (m) {
+      const { reason, next } = amountSealRefusal(r.pack, m);
+      throw new Error(`nothing was signed: ${reason}; ${next}`);
+    }
   }
   const keyId = keyIdForPrivateKey(privatePem);
   const manifest = buildManifest({ results, label, issuer, keyId, tool, build, issuedAt, engagement, review, previous });

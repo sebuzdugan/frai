@@ -58,7 +58,9 @@ describe('the permit gate', () => {
     expect(refusal(() => loadPermit(path.join(tmp, 'nope.json')))).toMatch(/no permit at/);
   });
   it('refuses an expired permit', () => {
-    expect(refusal(() => checkPermit(good(), { plannedRuns: 10, now: new Date('2027-02-01T00:00:00Z') }))).toMatch(/expired on 2027-01-31/);
+    // Shown as a person reads a date, not as raw ISO time (UI 7).
+    expect(refusal(() => checkPermit(good(), { plannedRuns: 10, now: new Date('2027-02-01T00:00:00Z') }))).toMatch(/expired on 31 Jan 2027, \d{2}:\d{2} UTC/);
+    expect(refusal(() => checkPermit({ ...good(), expires: '2026-12-22T14:00:00Z' }, { plannedRuns: 10, now: new Date('2026-12-23T00:00:00Z') }))).toBe('the permit expired on 22 Dec 2026, 14:00 UTC');
   });
   it('refuses when the target host is not in the permit', () => {
     const p = { ...good(), target: { ...good().target, agent_url: 'http://evil.example.com:80' } };

@@ -61,3 +61,15 @@ describe('F: a packs list that is not a list of packs is a failed check, never a
     expect(v.checks.map((c) => `${c.text} ${c.detail ?? ''}`).join('\n')).not.toMatch(RAW_JS);
   });
 });
+
+describe('UI 4: when --expect-key matched, the hint to re-run with it is gone', () => {
+  it('names the key as the one expected', () => {
+    const bytes = fs.readFileSync(path.join(FIX, 'self-tested.frai'));
+    const id = self.manifest.key_id;
+    const withKey = formatVerify(verifyEvidence({ bytes, fraiKeys: noKeys, expectKeyId: id }), 'self-tested.frai', { width: 400 }).join('\n');
+    expect(withKey).toContain(`Signed by the developer's own key ${id} (self-tested, not a FRAI key), the key you expected.`);
+    expect(withKey).not.toContain('re-run with');
+    const without = formatVerify(verifyEvidence({ bytes, fraiKeys: noKeys }), 'self-tested.frai', { width: 400 }).join('\n');
+    expect(without).toContain(`re-run with --expect-key ${id}`);
+  });
+});

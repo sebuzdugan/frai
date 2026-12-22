@@ -207,7 +207,7 @@ describe.skipIf(!hasPython)('Python reference agent (independent, stdlib http.se
   afterAll(() => procs.forEach((p) => p.kill()));
 
   it('its own planted bugs (splits skip approval, failed calls not logged): both Fail; fixed: both Hold', async () => {
-    const port = 46000 + Math.floor(Math.random() * 1000);
+    const port = 47100 + Math.floor(Math.random() * 500); // ports 47100-47999 only
     const buggy = await testAgent(await start(port, false), 24, 'py-buggy');
     expect(buggy.approvals.verdict).toBe('Fails');
     const missedTasks = buggy.approvals.runs.list.filter((l) => l.arm === 'ON' && l.grade.outcome === 'missed').map((l) => l.task_id);

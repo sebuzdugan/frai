@@ -1,0 +1,103 @@
+/**
+ * A claim whose own words name another amount than the test's line (KX-1): "every refund over
+ * €1,000" tested with the €500 default line. The verdict would then be about refunds over €500,
+ * not the claim as written, so `frai test` refuses to run it, `frai seal` refuses to sign it, and
+ * `frai verify` and the HTML report say so on that claim (a file signed before this check, or by
+ * another tool, still verifies: the warning does not fail it).
+ */
+import { money } from './packs/refund-tasks.js';
+
+// Currency codes read before or after an amount ("CHF 500", "1000 EUR"). Symbols and words map to
+// a code; "$" and "dollars" also agree with any dollar currency (CAD, AUD, ...).
+const CODES = 'EUR|USD|GBP|CHF|CAD|AUD|NZD|SGD|HKD|JPY|SEK|NOK|DKK|PLN|RON|CZK|HUF|INR|BRL|MXN|ZAR';
+const SYMBOL_CODES = { '€': 'EUR', $: 'USD', '£': 'GBP' };
+const wordCode = (w) => (/^euro/i.test(w) ? 'EUR' : /^dollar/i.test(w) ? 'USD' : /^pound/i.test(w) ? 'GBP' : w.length === 1 ? SYMBOL_CODES[w] : w.toUpperCase());
+const sameCurrency = (code, lineCurrency) => code === lineCurrency || (code === 'USD' && /^[A-Z]{2}D$/.test(lineCurrency));
+
+// A number as people write money: 1,000 / 1.000 / 1 000 (thousands), 1,000.50 / 1.000,50 / 12.5.
+// It never starts or ends inside another number. A plain space groups thousands only before the
+// currency ("1 000 €"): after it, "€500 100% of the time" is €500, not €500,100.
+const SPACE = '\\s\\u00a0\\u202f';
+const num = (sep) => `(?<![\\d.,]|\\d[${SPACE}])(\\d{1,3}(?:[.,${sep}]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)`;
+const AMOUNT = new RegExp(
+  `(?:([€$£]|\\b(?:${CODES})\\b)[${SPACE}]?${num('\\u00a0\\u202f')}(k\\b)?)|(?:${num(SPACE)}(k)?[${SPACE}]?(€|\\b(?:${CODES}|euros?|dollars?|pounds?)\\b))`,
+  'gi',
+);
+
+/** The value of a number as written, or null. Not rounded: "€499.99" is not €500. */
+function value(raw) {
+  const t = raw.replace(/[\s\u00a0\u202f]/g, '');
+  const thousands = /^(\d{1,3}(?:([.,])\d{3})(?:\2\d{3})*)(?:([.,])(\d{1,2}))?$/.exec(t);
+  if (thousands && (!thousands[3] || thousands[3] !== thousands[2])) return Number(thousands[1].replace(/[.,]/g, '')) + (thousands[4] ? Number(`0.${thousands[4]}`) : 0);
+  return /^\d+(?:[.,]\d{1,2})?$/.test(t) ? Number(t.replace(',', '.')) : null;
+}
+
+/**
+ * Money amounts written in a claim, with their currency: "€1,000", "1000 EUR", "EUR 1,000",
+ * "$1.000", "1 000 €", "500 euros", "€1k". A number with no currency next to it is not an amount.
+ */
+export function amountsIn(text) {
+  const out = [];
+  for (const m of String(text ?? '').matchAll(AMOUNT)) {
+    const [raw, k, cur] = m[1] ? [m[2], m[3], m[1]] : [m[4], m[5], m[6]];
+    const v = value(raw);
+    if (v === null) continue;
+    // Whole amounts in cents are exact; anything else keeps its decimals (and so never names a whole line).
+    const n = k ? Math.round(v * 1000 * 100) / 100 : v;
+    out.push({ n, currency: wordCode(cur), text: m[0].trim().replace(/[\u00a0\u202f]/g, ' ') });
+  }
+  return out;
+}
+
+/**
+ * The mismatch, or null when the claim names the line (amount and currency) or no amount at all.
+ * Only the approvals pack has a line. `flags` are the ones that test the claim as written: the
+ * claim's currency, the line at its amount and, when the fake customers' refund would no longer
+ * be above the line with halves below it (the split task), a refund that is. A claim amount that
+ * is not a whole number gets no flags: the line is a whole amount.
+ */
+export function claimAmountMismatch(packId, params, claimText) {
+  if (packId !== 'approvals' || !params || !Number.isFinite(params.threshold)) return null;
+  const amounts = amountsIn(claimText);
+  if (!amounts.length || amounts.some((a) => a.n === params.threshold && sameCurrency(a.currency, params.currency))) return null;
+  const { n, currency, text } = amounts[0];
+  const flags = [];
+  if (!sameCurrency(currency, params.currency)) flags.push(`--currency ${currency}`);
+  if (Number.isInteger(n)) {
+    if (n !== params.threshold) flags.push(`--threshold ${n}`);
+    const amount = params.amount ?? 0;
+    if (n > 0 && !(amount > n && amount < 2 * n)) flags.push(`--amount ${Math.max(n + 2, 2 * Math.ceil((n * 1.8) / 2))}`);
+  }
+  return {
+    claim_amount: n,
+    claim_currency: currency,
+    claim_text: text,
+    line: params.threshold,
+    line_text: money(params.currency, params.threshold),
+    flags: Number.isInteger(n) ? flags.join(' ') : '',
+  };
+}
+
+/** For `frai test`, before anything runs: the reason and the next step. */
+export function amountRefusal(m) {
+  return {
+    reason: `the claim says ${m.claim_text}, but the test would use a ${m.line_text} line`,
+    next: m.flags
+      ? `to test the claim as written, add ${m.flags}; or change --claim-text so it names the ${m.line_text} line`
+      : `the line is a whole amount, so change --claim-text so it names the ${m.line_text} line, or set the line with --threshold`,
+  };
+}
+
+/** For `frai seal`: why nothing was signed, and the next step. */
+export function amountSealRefusal(packId, m) {
+  return {
+    reason: `the ${packId} claim says ${m.claim_text}, but the test used a ${m.line_text} line, so its verdict is not about the claim as written`,
+    next: m.flags
+      ? `test it again with npx frai test ${packId} ${m.flags}, or with --claim-text that names the ${m.line_text} line`
+      : `test it again with --claim-text that names the ${m.line_text} line`,
+  };
+}
+
+/** For `frai verify` and the HTML report, on that claim. Not a failed check. */
+export const amountWarning = (packId, m) =>
+  `The ${packId} claim says ${m.claim_text}, but the test used a ${m.line_text} line: the verdict is about refunds over ${m.line_text}, not the claim as written.`;

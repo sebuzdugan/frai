@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { hashObject } from './canonical.js';
-import { unsafeChars } from './text.js';
+import { unsafeChars, utcTime } from './text.js';
 import { configDir } from './keys.js';
 
 export const PERMIT_FORMAT = 'frai-permit/1';
@@ -23,14 +23,14 @@ export class PermitError extends Error {
   }
 }
 
-const INIT = 'frai init --permit --force --agent <url> --sandbox <name> --owner "<you>" --authorised';
+const INIT = 'npx frai init --permit --force --agent <url> --sandbox <name> --owner "<you>" --authorised';
 /** The next step for a refusal, from its first reason that has a known fix. */
 function nextStep(reasons) {
   const all = reasons.join('\n');
-  if (/^no permit at /m.test(all)) return 'write one: frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised';
+  if (/^no permit at /m.test(all)) return 'write one: npx frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised';
   if (/budget has \d+ of \d+ left/.test(all)) return 'test with fewer runs (--runs), or write a new permit with a larger --budget';
   if (/expired|expiry date/.test(all)) return `write a new permit with a later date: ${INIT} --expires <yyyy-mm-dd>`;
-  if (/not in the permit's allowed hosts/.test(all)) return 'point the permit at the address the agent answers on, or list the host: frai init --permit --force ... --allow-host <host:port>';
+  if (/not in the permit's allowed hosts/.test(all)) return 'point the permit at the address the agent answers on, or list the host: npx frai init --permit --force ... --allow-host <host:port>';
   if (/is not valid JSON/.test(all)) return `fix the JSON, or write a new permit: ${INIT}`;
   if (/--authorised is required/.test(all)) return 'add --authorised if you own this agent or its owner allowed the test';
   return `fix the permit, or write a new one: ${INIT}`;
@@ -208,13 +208,13 @@ export function checkPermit(permit, { plannedRuns, used = 0, now = new Date() } 
   if (!by.name || !String(by.name).trim()) reasons.push('the permit does not say who authorised the test');
   if (!by.statement || !String(by.statement).trim()) reasons.push('the permit has no statement that the owner owns the agent or is authorised to test it');
   if (permit.expires === null || permit.expires === undefined || permit.expires === '') {
-    reasons.push('the permit has no expiry date ("expires" is empty); give it one, e.g. "expires": "2027-01-31T00:00:00Z", or write a new permit with frai init --permit --expires 2027-01-31');
+    reasons.push('the permit has no expiry date ("expires" is empty); give it one, e.g. "expires": "2027-01-31T00:00:00Z", or write a new permit with npx frai init --permit --expires 2027-01-31');
   } else if (typeof permit.expires !== 'string') {
     reasons.push(`the permit's expiry date must be a date like "2027-01-31T00:00:00Z", not ${JSON.stringify(permit.expires)}`);
   } else {
     const expires = new Date(permit.expires);
     if (Number.isNaN(expires.getTime())) reasons.push(`the permit's expiry date "${permit.expires}" is not a date (use e.g. 2027-01-31T00:00:00Z)`);
-    else if (expires <= now) reasons.push(`the permit expired on ${permit.expires}`);
+    else if (expires <= now) reasons.push(`the permit expired on ${utcTime(permit.expires)}`);
   }
   const max = permit.budget?.max_runs;
   if (!(Number.isInteger(max) && max > 0)) reasons.push('the permit has no run budget');

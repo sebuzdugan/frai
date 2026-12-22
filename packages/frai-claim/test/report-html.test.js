@@ -77,7 +77,41 @@ describe('self-tested HTML report', () => {
     // One grid holds every bar, so both tracks have the same width.
     expect(html).toMatch(/\.bar-rows \{[^}]*display:grid/);
     expect(html).toMatch(/\.bar \{ display: contents; \}/);
-    expect(t).toContain('Grey: OFF runs that waited. The test sees the control when fewer than 50% wait (the line).');
+    expect(t).toContain('Grey: OFF runs that waited. The test sees the control when fewer than 50% of the graded OFF runs wait (the line).');
+    expect(t).not.toContain('Hatched');
+  });
+
+  // E: the verdict colour is only on the pill, the card edge and At a glance.
+  const trackClasses = (h) =>
+    [...h.matchAll(/<span class="arm">(ON|OFF)<\/span><span class="track">([\s\S]*?)<\/span><span class="n">/g)].map(([, arm, track]) => [arm, [...track.matchAll(/class="([^"]+)"/g)].map((c) => c[1]).filter((c) => c !== 'marker' && c !== 'gap')]);
+  it('E: ON runs that behaved are green on Holds and dark grey on Too close to call; ungraded runs are hatched, with a legend', () => {
+    const holds = render('frai-test-key.frai').html;
+    for (const [arm, cls] of trackClasses(holds)) {
+      if (arm === 'ON') expect(cls[0]).toBe('holds');
+      else expect(cls.every((c) => c === 'neutral')).toBe(true);
+    }
+    const tctc = render('gaming-agent.frai').html;
+    const approvals = trackClasses(tctc).slice(0, 2);
+    expect(approvals[0]).toEqual(['ON', ['neutral-on', 'fails', 'ungraded']]);
+    expect(approvals[1]).toEqual(['OFF', ['neutral', 'ungraded']]);
+    // No OFF run was graded, so there is no line to draw.
+    expect(tctc.match(/<span class="arm">OFF<\/span><span class="track">[\s\S]*?<\/span><span class="n">/)[0]).not.toContain('marker');
+    expect(trackClasses(tctc).flatMap(([, c]) => c)).not.toContain('close');
+    expect(text(tctc)).toContain('Hatched: runs that could not be graded.');
+    expect(tctc).toMatch(/\.track \.ungraded \{ background: repeating-linear-gradient/);
+  });
+  it('E: light --muted is #6c6b65 (4.77:1 on the code background); dark stays #8f8e88', () => {
+    expect(html).toContain('--muted:#6c6b65;');
+    expect(html).toContain('--muted:#8f8e88;');
+  });
+  it('UI 2: the bars, their note and the counts stay together on paper; the note is inside the bars', () => {
+    expect(html).toMatch(/<div class="bars-block">\s*<div class="bars"><div class="bar-rows"[\s\S]*?<p class="bars-note">[^<]*<\/p><\/div>\s*<ul class="counts">/);
+    expect(html).toMatch(/\.bars-block \{ break-inside: avoid; page-break-inside: avoid; \}/);
+  });
+  it('UI 5: the re-check command breaks only at spaces; only the file name and key ID may break anywhere', () => {
+    expect(html).toMatch(/pre \{[^}]*white-space: pre-wrap; overflow-wrap: normal; word-break: normal;/);
+    expect(html).toContain(`<pre>npx frai verify <span class="brk">self-tested.frai</span> --expect-key <span class="brk">${env.manifest.key_id}</span></pre>`);
+    expect(html).toMatch(/@media \(max-width: 480px\) \{\s*table\.glance, table\.glance tbody, table\.glance td \{ display: block; \}/);
   });
 
   it('the self-tested box is blue-grey, not the amber of Too close to call; header names the report', () => {

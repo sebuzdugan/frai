@@ -19,6 +19,7 @@ import { parseStrictJson } from './strict-json.js';
 import { runSeed } from './prng.js';
 import { toolKey } from './names.js';
 import { isTestKey, looksLikeFrai, printable, unsafeTextIn } from './text.js';
+import { amountWarning, claimAmountMismatch } from './claim-amount.js';
 
 /** The only fields a frai-evidence/1 file may have outside the manifest (FORMAT.md section 2). */
 export const ENVELOPE_FIELDS = ['format', '_readme', 'manifest', 'sha256', 'signature', 'timestamp', 'public_key', 'disclosed_runs'];
@@ -373,6 +374,13 @@ export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, 
     readmeOk = !(isObj(env) && '_readme' in env && isObj(env.manifest)) || readmeMatches(env, env._readme);
   } catch {
     readmeOk = false;
+  }
+  // A claim that names another amount than its line: the verdict is about the line (KX-1). Not a
+  // failed check: the file is what it says, but a reader may take the verdict for the claim's.
+  const packs = isObj(env) && isObj(env.manifest) && Array.isArray(env.manifest.packs) ? env.manifest.packs : [];
+  for (const p of packs) {
+    const m = isObj(p) && isObj(p.rule?.body) ? claimAmountMismatch(p.pack, p.rule.body.params, typeof p.claim?.text === 'string' ? p.claim.text : '') : null;
+    if (m) out.warnings.push(printable(amountWarning(p.pack, m)));
   }
   if (!readmeOk) out.warnings.push('The _readme note at the top of the file is not signed and differs from the expected text. Ignore it: the manifest is the record, and the verdicts above come from it.');
   return out;

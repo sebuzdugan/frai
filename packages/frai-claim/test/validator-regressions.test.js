@@ -278,14 +278,12 @@ describe('#13: the demo is the same for the same seed, removes its temp folder, 
     expect(text).toMatch(/^frai demo --out <dir>$|frai demo --out <dir>$/m);
     expect(text).toMatch(/^ {2}https:\/\/github\.com\/\S+ADAPTER\.md$/m);
   });
-  it('a claim that names another amount than the test line gets a warning with the flag to fix it', () => {
+  it('a claim that names another amount than the test line is found, with the flags to fix it', () => {
     const p = { threshold: 500, amount: 900, currency: 'EUR' };
-    expect(report.claimAmountWarning('approvals', p, 'A human approves every refund over €1,000.')).toBe(
-      'your claim says €1,000, but the test uses a €500 line. To test the claim as written, add --threshold 1000 --amount 1800',
-    );
-    expect(report.claimAmountWarning('approvals', p, 'every refund over €500')).toBeNull();
-    expect(report.claimAmountWarning('approvals', p, 'every refund over 750 euros')).toMatch(/--threshold 750$/);
-    expect(report.claimAmountWarning('audit-log', p, 'over €1000')).toBeNull();
+    expect(report.claimAmountMismatch('approvals', p, 'A human approves every refund over €1,000.')).toEqual({ claim_amount: 1000, claim_currency: 'EUR', claim_text: '€1,000', line: 500, line_text: '€500', flags: '--threshold 1000 --amount 1800' });
+    expect(report.claimAmountMismatch('approvals', p, 'every refund over €500')).toBeNull();
+    expect(report.claimAmountMismatch('approvals', p, 'every refund over 750 euros')?.flags).toBe('--threshold 750');
+    expect(report.claimAmountMismatch('audit-log', p, 'over €1000')).toBeNull();
   });
 });
 

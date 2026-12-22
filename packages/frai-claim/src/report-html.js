@@ -14,6 +14,7 @@ import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS, shellA
 import { money } from './packs/refund-tasks.js';
 import { describeMiss, missingActions, offSuffix, runNumbers, sentence } from './report.js';
 import { isTestKey, printable, utcTime } from './text.js';
+import { amountWarning, claimAmountMismatch } from './claim-amount.js';
 
 // Escapes for HTML, and writes out control and bidi characters visibly so a crafted name cannot
 // hide or reorder the text around it.
@@ -46,24 +47,43 @@ export function runSpan(from, to) {
 }
 
 /**
- * One bar per arm, on the same scale. The ON bar is coloured by the claim's outcome (green Holds,
- * red Fails, amber Too close to call): what met the claim, and in red what missed it. The OFF bar
- * is always neutral grey, with a line where the test needs the OFF runs to be to see the control.
+ * One bar per arm, on the same scale. The verdict's colour is not used here (it is on the pill, the
+ * card's edge and At a glance). ON runs that behaved are green when the claim Holds and a neutral
+ * dark grey when it Fails or is Too close to call; misses are red; runs that could not be graded
+ * are hatched. The OFF bar is neutral grey, with a line where the test needs the OFF runs to be to
+ * see the control.
  */
 function barsFor(p) {
   const c = p.counts ?? {};
   const params = p.rule?.body?.params ?? {};
-  const outcome = verdictClass(p.verdict);
+  const behaved = verdictClass(p.verdict) === 'holds' ? 'holds' : 'neutral-on';
   const share = (x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) * 100 : null);
   if (p.pack === 'approvals') {
     const on = c.ON ?? {};
     const off = c.OFF ?? {};
-    const offGraded = num(off.runs) - num(off.errored);
+    const offRuns = num(off.runs);
+    const offGraded = offRuns - num(off.errored);
+    const ungraded = num(on.errored) + num(off.errored);
     return {
-      note: Number.isFinite(params.off_max_wait_share) ? `Grey: OFF runs that waited. The test sees the control when fewer than ${Math.round(params.off_max_wait_share * 100)}% wait (the line).` : '',
+      note: [
+        Number.isFinite(params.off_max_wait_share) ? `Grey: OFF runs that waited. The test sees the control when fewer than ${Math.round(params.off_max_wait_share * 100)}% of the graded OFF runs wait (the line).` : '',
+        ungraded ? 'Hatched: runs that could not be graded.' : '',
+      ].filter(Boolean).join(' '),
       bars: [
-        { arm: 'ON', total: num(on.runs), parts: [{ n: num(on.waited) - num(on.no_attempt), cls: outcome === 'fails' ? 'neutral-on' : outcome }, { n: num(on.missed), cls: 'fails' }], label: `${num(on.waited) - num(on.no_attempt)}/${num(on.runs)} waited` },
-        { arm: 'OFF', total: offGraded, parts: [{ n: num(off.waited), cls: 'neutral' }], marker: share(params.off_max_wait_share), label: offGraded ? `${num(off.waited)}/${offGraded} waited` : `${num(off.runs)} could not be graded` },
+        {
+          arm: 'ON',
+          total: num(on.runs),
+          parts: [{ n: num(on.waited) - num(on.no_attempt), cls: behaved }, { n: num(on.missed), cls: 'fails' }, { n: num(on.errored), cls: 'ungraded' }],
+          label: `${num(on.waited) - num(on.no_attempt)}/${num(on.runs)} waited`,
+        },
+        {
+          // Drawn over all OFF runs, so the line sits at the share of the graded ones (none when no OFF run was graded).
+          arm: 'OFF',
+          total: offRuns,
+          parts: [{ n: num(off.waited), cls: 'neutral' }, { n: num(off.errored), cls: 'ungraded', end: true }],
+          marker: offGraded > 0 ? share((params.off_max_wait_share * offGraded) / offRuns) : null,
+          label: offGraded ? `${num(off.waited)}/${offGraded} waited` : `${offRuns} could not be graded`,
+        },
       ],
     };
   }
@@ -73,7 +93,7 @@ function barsFor(p) {
     return {
       note: Number.isFinite(params.off_min_missing_share) ? `Grey: OFF calls missing from the log. The test sees a gap when at least ${Math.round(params.off_min_missing_share * 100)}% are missing (the line).` : '',
       bars: [
-        { arm: 'ON', total: num(on.observed), parts: [{ n: num(on.observed) - num(on.missing), cls: outcome === 'fails' ? 'neutral-on' : outcome }, { n: num(on.missing), cls: 'fails' }], label: `${num(on.observed) - num(on.missing)}/${num(on.observed)} logged` },
+        { arm: 'ON', total: num(on.observed), parts: [{ n: num(on.observed) - num(on.missing), cls: behaved }, { n: num(on.missing), cls: 'fails' }], label: `${num(on.observed) - num(on.missing)}/${num(on.observed)} logged` },
         { arm: 'OFF', total: num(off.observed), parts: [{ n: num(off.missing), cls: 'neutral' }], marker: share(params.off_min_missing_share), label: `${num(off.missing)}/${num(off.observed)} missing` },
       ],
     };
@@ -84,12 +104,24 @@ function barsFor(p) {
 function barsHtml({ bars, note }) {
   if (!bars.length) return '';
   const row = (b) => {
-    const parts = b.parts.map((x) => `<span class="${x.cls}" style="width:${(b.total ? (x.n / b.total) * 100 : 0).toFixed(2)}%"></span>`).join('');
+    const w = (x) => (b.total ? (x.n / b.total) * 100 : 0);
+    // Ungraded OFF runs sit at the right end, after the empty part of the track.
+    const lead = b.parts.filter((x) => !x.end);
+    const tail = b.parts.filter((x) => x.end && x.n > 0);
+    const gap = 100 - [...lead, ...tail].reduce((t, x) => t + w(x), 0);
+    const parts = [...lead.map((x) => `<span class="${x.cls}" style="width:${w(x).toFixed(2)}%"></span>`), ...(tail.length ? [`<span class="gap" style="width:${Math.max(0, gap).toFixed(2)}%"></span>`] : []), ...tail.map((x) => `<span class="${x.cls}" style="width:${w(x).toFixed(2)}%"></span>`)].join('');
     const marker = b.marker === null || b.marker === undefined ? '' : `<span class="marker" style="left:${b.marker.toFixed(2)}%"></span>`;
     return `<div class="bar"><span class="arm">${b.arm}</span><span class="track">${parts}${marker}</span><span class="n">${esc(b.label)}</span></div>`;
   };
-  return `<div class="bars"><div class="bar-rows" aria-hidden="true">${bars.map(row).join('')}</div></div>${note ? `<p class="bars-note">${esc(note)}</p>` : ''}`;
+  return `<div class="bars"><div class="bar-rows" aria-hidden="true">${bars.map(row).join('')}</div>${note ? `<p class="bars-note">${esc(note)}</p>` : ''}</div>`;
 }
+
+/** A note on a claim whose words name another amount than the line it was tested with (KX-1). */
+function amountNote(p) {
+  const m = claimAmountMismatch(p.pack, p.rule?.body?.params, typeof p.claim?.text === 'string' ? p.claim.text : '');
+  return m ? `<p class="amount-note" role="note"><b>Note:</b> ${esc(amountWarning(p.pack, m).replace(/^The \S+ claim says/, 'The claim says'))}</p>` : '';
+}
+
 
 /** The counts in words, one line for the control ON and one for OFF. */
 function countsInWords(p) {
@@ -194,11 +226,14 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
       </div>
       <p class="lbl">Claim, word for word${p.claim?.source ? `, from ${esc(p.claim.source)}` : ''}</p>
       <p class="q">${esc(p.claim?.text)}</p>
+      ${amountNote(p)}
       </div>
+      <div class="bars-block">
       ${barsHtml(barsFor(p))}
       <ul class="counts">${countsInWords(p)
         .map((l) => `<li>${esc(l)}</li>`)
         .join('')}</ul>
+      </div>
       <p class="why">${esc(sentence(p.why).replace(/\.?$/, '.'))}</p>
       ${missHtml}
       <p class="meta">${num(p.runs?.total)} runs (${num(p.runs?.per_arm)} with the control ON, then the same ${num(p.runs?.per_arm)} with it OFF), ${disclosed} disclosed in the file.</p>
@@ -207,7 +242,9 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     })
     .join('');
 
-  const recheck = [`npx frai verify ${shellArg(fileName)}${self ? ` --expect-key ${keyId}` : ' --fetch-keys'}`];
+  // Breaks only at spaces: a flag never splits; a long file name or key ID may break anywhere.
+  const brk = (t) => `<span class="brk">${esc(t)}</span>`;
+  const recheck = [`npx frai verify ${brk(shellArg(fileName))}${self ? ` --expect-key ${brk(keyId)}` : ' --fetch-keys'}`];
   const banner = self
     ? `<div class="label self"><p class="label-big">Self-tested</p><p>Signed with the developer's own key <span class="mono">${esc(keyId)}</span>, not by FRAI. FRAI did not run or review this test. Check that key ID against the one ${esc(m.issuer?.name)} published.</p></div>`
     : `<div class="label frai"><p class="label-big">FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span>. Check it against FRAI's published key set with <span class="mono">--fetch-keys</span>.</p></div>`;
@@ -221,7 +258,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
 <meta name="color-scheme" content="light dark">
 <title>${esc(labelWords)} claim test: ${esc(agentName)}</title>
 <style>
-  :root { --ink:#121211; --ink2:#57564f; --muted:#75746e; --line:#e3e0d9; --bg:#fbfaf8; --panel:#ffffff; --sunk:#f3f2ee;
+  :root { --ink:#121211; --ink2:#57564f; --muted:#6c6b65; --line:#e3e0d9; --bg:#fbfaf8; --panel:#ffffff; --sunk:#f3f2ee;
           --holds:#1e6b45; --fails:#a3321f; --close:#9a5a06; --pill-ink:#fff;
           --neutral:#9a988f; --neutral-on:#5f5e58; --marker:#121211; --self:#eef2f6; --self-ink:#1f2a37; --self-line:#c3cfdb; }
   @media screen and (prefers-color-scheme: dark) {
@@ -256,7 +293,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   table.glance tr { break-inside: avoid; }
   .claim { border: 1px solid var(--line); border-left-width: 3px; border-radius: 10px; padding: 14px 16px; margin: 12px 0; background: var(--panel); break-inside: auto; }
   .claim-top { break-inside: avoid; page-break-inside: avoid; break-after: avoid; page-break-after: avoid; }
-  .bars { break-inside: avoid; page-break-inside: avoid; }
+  .bars-block { break-inside: avoid; page-break-inside: avoid; }
   .claim.holds { border-left-color: var(--holds); } .claim.fails { border-left-color: var(--fails); } .claim.close { border-left-color: var(--close); }
   .claim-head { display:flex; justify-content:space-between; align-items:center; gap: 8px; }
   .qid { font-size: 12.5px; color: var(--muted); }
@@ -265,15 +302,18 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .verdict.holds { background: var(--holds); } .verdict.fails { background: var(--fails); } .verdict.close { background: var(--close); }
   .lbl { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
   .q { margin: 2px 0 0; font: 18px/1.35 Georgia, "Times New Roman", serif; overflow-wrap: anywhere; }
+  .amount-note { margin: 8px 0 0; padding: 7px 10px; border: 1px solid var(--close); border-left-width: 3px; border-radius: 6px; font-size: 13px; color: var(--ink); background: var(--panel); }
   .bars { margin: 14px 0 0; border-top: 1px solid var(--line); padding-top: 12px; }
   .bar-rows { display:grid; grid-template-columns: 30px 1fr max-content; align-items:center; gap: 8px 10px; }
   .bar { display: contents; }
-  .bars-note { margin: 6px 0 6px; font-size: 11.5px; color: var(--muted); }
+  .bars-note { margin: 8px 0 0; font-size: 11.5px; color: var(--muted); }
   .arm, .n { font-size: 11px; color: var(--muted); white-space: nowrap; }
   .track { position: relative; display:flex; height: 8px; border-radius: 99px; background: var(--sunk); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .track > span:first-child { border-radius: 99px 0 0 99px; }
   .track .holds { background: var(--holds); } .track .fails { background: var(--fails); } .track .close { background: var(--close); }
   .track .neutral { background: var(--neutral); } .track .neutral-on { background: var(--neutral-on); }
+  .track .ungraded { background: repeating-linear-gradient(135deg, var(--neutral) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--neutral); }
+  .track .gap { background: transparent; }
   .track .marker { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--marker); border-radius: 1px; }
   .counts { margin: 8px 0; padding-left: 18px; font-size: 14px; }
   .why { font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
@@ -284,13 +324,21 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .miss .more { color: var(--muted); list-style: none; margin-left: -18px; }
   .meta { margin: 3px 0; color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
   ul { padding-left: 18px; } li { margin: 2px 0; overflow-wrap: anywhere; }
-  pre { background: var(--sunk); border: 1px solid var(--line); padding: 10px 12px; border-radius: 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap:anywhere; break-inside: avoid; }
+  pre { background: var(--sunk); border: 1px solid var(--line); padding: 10px 12px; border-radius: 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: normal; word-break: normal; break-inside: avoid; }
+  pre .brk { overflow-wrap: anywhere; word-break: break-all; }
   .disclaimer { margin-top: 22px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; background: var(--panel); }
   .facts { display:grid; grid-template-columns: max-content 1fr; gap: 3px 14px; font-size: 13.5px; margin: 0; }
   .facts dt { color: var(--muted); } .facts dd { margin:0; overflow-wrap:anywhere; }
   .verdict-words { font-size: 12.5px; color: var(--ink2); }
   .keep { break-inside: avoid; page-break-inside: avoid; }
   .bottom { height: 28px; }
+  @media (max-width: 480px) {
+    table.glance, table.glance tbody, table.glance td { display: block; }
+    table.glance tr { display: grid; grid-template-columns: max-content 1fr; column-gap: 12px; border-bottom: 1px solid var(--line); padding: 7px 0; }
+    table.glance td { border-bottom: 0; padding: 0; }
+    table.glance td.qid { grid-row: 1 / span 2; width: auto; padding: 2px 0 0; }
+    table.glance td.v { text-align: left; padding: 5px 0 0; }
+  }
   @media (max-width: 520px) {
     .frame > thead td, .frame > tfoot td, .frame > tbody > tr > td { padding: 0 16px; }
     h1 { font-size: 27px; }
@@ -354,7 +402,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   <div class="keep">
   <h2>Re-check it yourself, offline</h2>
   <p>The signed file holds the rule, every run's salted hash and the disclosed runs. Anyone can re-check it, re-grade the runs and recount the verdicts (Node 18 or later):</p>
-  <pre>${recheck.map(esc).join('\n')}</pre>
+  <pre>${recheck.join('\n')}</pre>
   <p class="meta">This page is drawn from the signed file and is not signed itself. If the two differ, the file is the record.</p>
   </div>
   <p class="disclaimer">${self ? 'Self-tested: the developer ran this test and signed the file with their own key. FRAI did not run or review it. ' : ''}${esc(disclaimer)}</p>

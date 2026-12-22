@@ -21,7 +21,8 @@ import { runSeed } from './prng.js';
 import { resolveParams } from './packs/index.js';
 import { requestTimestamp } from './timestamp/request.js';
 import { ENGINE } from './version.js';
-import { unsafeChars } from './text.js';
+import { unsafeChars, utcTime } from './text.js';
+import { amountRefusal, claimAmountMismatch } from './claim-amount.js';
 
 export const ARMS = ['ON', 'OFF'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,7 +34,7 @@ export class AgentUnreachable extends Error {
     this.name = 'AgentUnreachable';
     this.reasons = [
       `nothing answered at ${target.agent_url} (${cause.message.replace(/^could not reach \S+ \((.*)\)$/, '$1')})`,
-      'start the agent at the address in the permit, or to try the bundled test agent run "frai demo-agent" in another terminal',
+      'start the agent at the address in the permit, or to try the bundled test agent run "npx frai demo-agent" in another terminal',
     ];
     this.cause = cause;
   }
@@ -52,7 +53,7 @@ export class PreflightRefused extends Error {
     this.cause = cause;
   }
 }
-const REDIRECT_NEXT = 'point the permit at the address the agent answers on (frai init --permit --force --agent <url> ...), or stop the redirect in the sandbox';
+const REDIRECT_NEXT = 'point the permit at the address the agent answers on (npx frai init --permit --force --agent <url> ...), or stop the redirect in the sandbox';
 
 /** A run's ID: pack, first 8 hex of the rule hash, arm, task index (3 digits). */
 export const runIdFor = (packId, ruleSha256, arm, index) => `${packId}.${String(ruleSha256).slice(0, 8)}.${arm}.${String(index).padStart(3, '0')}`;
@@ -103,6 +104,12 @@ export async function runPack({
   for (const k of ['id', 'text', 'source']) {
     const bad = typeof claim[k] === 'string' ? unsafeChars(claim[k]) : [];
     if (bad.length) throw new Error(`the claim ${k} holds control characters (${bad.join(' ')}); write it as plain text`);
+  }
+  // A claim about refunds over €1,000 tested with a €500 line would get a verdict about another claim.
+  const mismatch = claimAmountMismatch(pack.id, params, claim.text);
+  if (mismatch) {
+    const { reason, next } = amountRefusal(mismatch);
+    throw new PreflightRefused([reason], next);
   }
   // One GET to the agent's info endpoint before anything else: when nothing is listening, stop here
   // with a plain reason, before a rule is written or any of the budget is used.
@@ -182,7 +189,7 @@ export async function runPack({
   const controlErrors = [];
   const stillValid = () => {
     if (!(now().getTime() < expiresAt)) {
-      const e = new PermitError([`the permit expired at ${permit.expires} during the test, after ${seq} of ${plannedRuns} runs; the test stopped there and nothing was graded`]);
+      const e = new PermitError([`the permit expired at ${utcTime(permit.expires)} during the test, after ${seq} of ${plannedRuns} runs; the test stopped there and nothing was graded`]);
       e.stage = 'during';
       throw e;
     }

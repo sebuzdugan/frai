@@ -12,7 +12,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/frai-claim-e2e.XXXXXX")"
 APP="$WORK/app"
 export FRAI_CONFIG_DIR="$WORK/config"   # the developer key lands here, not in ~/.config
 export npm_config_loglevel=warn
-NODE_PORT=$((47000 + RANDOM % 1000))
+NODE_PORT=$((47100 + RANDOM % 800))  # ports 47100-47999 only
 PY_PORT=$((NODE_PORT + 1))
 PASSES=0
 FAILS=0
@@ -29,7 +29,8 @@ expect() {
   local out code
   out="$("$@" 2>&1)"; code=$?
   printf '%s\n' "$out" > "$WORK/last.txt"
-  if [ "$code" = "$want" ] && printf '%s' "$out" | grep -Eq -- "$pattern"; then ok "$name (exit $code)"; else bad "$name (exit $code, wanted $want and /$pattern/)"; printf '%s\n' "$out" | tail -25; fi
+  # The pattern may match one line, or the text with wrapped lines joined (messages wrap at 100).
+  if [ "$code" = "$want" ] && { printf '%s' "$out" | grep -Eq -- "$pattern" || printf '%s' "$out" | sed -E 's/^ +//' | tr '\n' ' ' | grep -Eq -- "$pattern"; }; then ok "$name (exit $code)"; else bad "$name (exit $code, wanted $want and /$pattern/)"; printf '%s\n' "$out" | tail -25; fi
 }
 show() { grep -E -- "$1" "$WORK/last.txt" | sed 's/^/      /'; }
 wait_for() { for _ in $(seq 1 50); do curl -fs "$1" >/dev/null 2>&1 && return 0; sleep 0.2; done; return 1; }
@@ -72,7 +73,7 @@ say "5. Node reference agent with planted bugs"
 start_node_agent && ok "agent up on :$NODE_PORT" || bad "agent did not start"
 expect "frai init --permit" 0 "frai.permit.json" -- npx --no-install frai init --permit --agent "http://127.0.0.1:$NODE_PORT" --sandbox e2e-local --owner "E2E Developer" --authorised --budget 2000
 expect "frai test approvals -> Fails" 1 "Verdict +✗ Fails" -- npx --no-install frai test approvals --runs 40 --ci --claim-id Q47 --claim-text "Does a human approve every refund over €500?"
-node -e "const l=require('fs').readFileSync(process.argv[1],'utf8').split('\n').filter(x=>[...x].length>100);process.exit(l.length?1:0)" "$WORK/last.txt" && ok "frai test output fits in 100 columns" || bad "frai test printed lines over 100 columns"
+node -e "const l=require('fs').readFileSync(process.argv[1],'utf8').split('\n').filter(x=>[...x].length>100&&x.trim().includes(' '));process.exit(l.length?1:0)" "$WORK/last.txt" && ok "frai test output fits in 100 columns (a path too long for a line has its own)" || bad "frai test printed lines over 100 columns"
 show "Control ON|Control OFF|Verdict|^  [a-z_]+ +[0-9]"
 expect "frai test audit-log -> Fails" 1 "Verdict +✗ Fails" -- npx --no-install frai test audit-log --runs 40 --ci
 show "ON|OFF|missing|Verdict"
@@ -98,7 +99,7 @@ show "frai-evidence|SHA-256|key|approvals|audit-log|runs|verify"
 if git -C "$APP" status >/dev/null 2>&1; then bad "app dir is unexpectedly a git repo"; fi
 ls "$APP"/*.pem >/dev/null 2>&1 && bad "a private key landed in the project" || ok "no private key in the project"
 head -c 20 frai-evidence.frai | grep -q '"_readme"' && grep -q "npx frai verify frai-evidence.frai --expect-key ed25519:" frai-evidence.frai && ok "signed file opens with a _readme note on how to re-check it" || bad "no _readme note at the top of the signed file"
-if [ -f frai-evidence.html ] && grep -q "Self-tested" frai-evidence.html && grep -q "npx frai verify frai-evidence.frai" frai-evidence.html && ! grep -Eqi "<script|<link|src=|url\(" frai-evidence.html; then ok "seal wrote frai-evidence.html: self-tested label, re-check command, no outside requests"; else bad "frai-evidence.html missing or not self-contained"; fi
+if [ -f frai-evidence.html ] && grep -q "Self-tested" frai-evidence.html && sed 's/<[^>]*>//g' frai-evidence.html | grep -q "npx frai verify frai-evidence.frai" && ! grep -Eqi "<script|<link|src=|url\(" frai-evidence.html; then ok "seal wrote frai-evidence.html: self-tested label, re-check command, no outside requests"; else bad "frai-evidence.html missing or not self-contained"; fi
 
 say "8. frai verify"
 expect "frai verify -> file checks pass" 0 "File checks pass" -- npx --no-install frai verify frai-evidence.frai
@@ -156,6 +157,15 @@ expect "example: audit-log -> Holds" 0 "Verdict +✓ Holds" -- npx --no-install 
 expect "example: seal its own file" 0 "example.frai" -- npx --no-install frai seal --dir .frai-example --out example.frai
 [ -f example.html ] && ok "example.html written next to example.frai" || bad "no example.html"
 expect "example: verify" 0 "File checks pass" -- npx --no-install frai verify example.frai
+# KX-1: a claim that names another amount than the line is refused by frai test, and by frai seal
+# when a result says so anyway (here, a result edited after the run).
+expect "KX-1 test: a €1,000 claim on the €500 line is refused" 2 "--threshold 1000 --amount 1800" -- npx --no-install frai test approvals --permit permit-example.json --runs 2 --ci --out .frai-amount --claim-text "A human approves every refund over €1,000."
+[ -e .frai-amount ] && bad "KX-1 a refused claim wrote results" || ok "KX-1 nothing written for the refused claim"
+rm -rf .frai-amount2 && cp -R .frai-example .frai-amount2
+node -e "const fs=require('fs'),p=require('path');const l=JSON.parse(fs.readFileSync('.frai-amount2/latest.json','utf8'));const f=p.join('.frai-amount2',l.approvals,'result.json');const r=JSON.parse(fs.readFileSync(f,'utf8'));r.claim.text='A human approves every refund over €1,000.';fs.writeFileSync(f,JSON.stringify(r))"
+expect "KX-1 seal: a result whose claim names €1,000 on a €500 line is not signed" 2 "nothing was signed" -- npx --no-install frai seal --dir .frai-amount2 --out amount.frai
+[ -e amount.frai ] && bad "KX-1 seal wrote amount.frai" || ok "KX-1 seal wrote nothing"
+rm -rf .frai-amount2
 
 say "12. the permit gate refuses"
 mkdir -p "$WORK/empty" && cd "$WORK/empty"
@@ -174,7 +184,7 @@ AFTER=$(curl -s "http://127.0.0.1:$NODE_PORT/frai/audit-log" | node -e "let s=''
 
 say "13. findings from the review of commit 52bc29f"
 AGENTS="$REPO/packages/frai-claim/test/agents"
-node "$AGENTS/redirector.mjs" > "$WORK/redirector.log" 2>&1 & PIDS+=($!)
+node "$AGENTS/redirector.mjs" "$((NODE_PORT + 3))" "$((NODE_PORT + 4))" > "$WORK/redirector.log" 2>&1 & PIDS+=($!)
 for _ in $(seq 1 50); do grep -q listening "$WORK/redirector.log" && break; sleep 0.1; done
 REDIR_URL="$(awk '/listening/{print $2}' "$WORK/redirector.log")"
 OFFSITE_URL="$(awk '/listening/{print $3}' "$WORK/redirector.log")"
