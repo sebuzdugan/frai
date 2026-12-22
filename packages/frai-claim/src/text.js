@@ -21,9 +21,10 @@ const NAMED = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
 // joiner, the Hangul fillers, the tags). A screen shows each one written out ("\u206a"), and an
 // issuer name may not hold one. Four uses are ordinary text and stay as they are: the zero-width
 // joiner or non-joiner between two letters of a script written with them (Persian, Hindi), the
-// joiner inside an emoji ("👩‍💻"), the emoji variation selector after an emoji ("❤️"), and a
-// flag tag sequence (the flag of Scotland: the black flag, a region and subdivision code in tag
-// letters and digits, then the cancel tag). Other tags hide text, so they are not ordinary.
+// joiner inside an emoji ("👩‍💻"), the emoji variation selector after an emoji ("❤️"), and the
+// flags of England, Scotland and Wales (the black flag, "gbeng", "gbsct" or "gbwls" in tag letters,
+// then the cancel tag: the only flag tag sequences Unicode recommends). Other tags hide text, so
+// they are not ordinary: any other code could spell a word ("frai", "signed").
 const HIDDEN = /^[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]$/u;
 const ANY_HIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
 // The scripts written with the zero-width joiner and non-joiner: joining scripts (Arabic, Syriac,
@@ -38,13 +39,15 @@ const VS16 = '\ufe0f';
 const BLACK_FLAG = '\u{1f3f4}';
 const CANCEL_TAG = '\u{e007f}';
 const tagOf = (ch) => (ch === undefined ? '' : String.fromCodePoint(ch.codePointAt(0) - 0xe0000));
-/** The length of a flag tag sequence starting at `j` (🏴, 2 tag letters, 1 to 4 tag letters or digits, the cancel tag), or 0. */
+// The flag tag sequences Unicode recommends (emoji-sequences.txt, RGI_Emoji_Tag_Sequence). Data for
+// the check, not wording.
+const FLAG_TAG_CODES = new Set(['gbeng', 'gbsct', 'gbwls']);
+/** The length of one of those flag tag sequences starting at `j` (🏴, the code in tag letters, the cancel tag), or 0. */
 function flagTagsAt(chars, j) {
   if (chars[j] !== BLACK_FLAG) return 0;
-  let k = j + 1;
-  let code = '';
-  while (k < chars.length && k - j <= 7 && /^[\u{e0030}-\u{e0039}\u{e0061}-\u{e007a}]$/u.test(chars[k])) code += tagOf(chars[k++]);
-  return chars[k] === CANCEL_TAG && /^[a-z]{2}[a-z0-9]{1,4}$/.test(code) ? k - j + 1 : 0;
+  const letters = chars.slice(j + 1, j + 6);
+  if (chars[j + 6] !== CANCEL_TAG || !letters.every((c) => /^[\u{e0061}-\u{e007a}]$/u.test(c))) return 0;
+  return FLAG_TAG_CODES.has(letters.map(tagOf).join('')) ? 7 : 0;
 }
 const EMOJI = /^\p{Emoji}$/u;
 const EMOJI_PART = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}]$/u;
@@ -59,8 +62,8 @@ function hiddenPlaces(chars) {
   const joinedBy = (c) => (c !== undefined && LETTER_OR_MARK.test(c) ? (scriptsOf(c) ?? []).filter((s) => JOINER_SCRIPTS.has(s)) : []);
   for (let j = 0; j < chars.length; j++) {
     const c = chars[j];
-    // A flag tag sequence (🏴 + "gbsct" in tags + cancel). Tags after any other emoji, or tags
-    // that spell more than a region code, are hidden text (round 10 review).
+    // The flag of England, Scotland or Wales (🏴 + "gbsct" in tags + cancel). Tags after any other
+    // emoji, or with any other code, are hidden text (round 10 review).
     const flag = flagTagsAt(chars, j);
     if (flag) {
       j += flag - 1;

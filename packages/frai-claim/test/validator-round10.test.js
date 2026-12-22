@@ -192,7 +192,7 @@ describe('KN9-2: every invisible character in a name is refused, except where a 
     }
   });
   it('a joiner a script needs, an emoji sequence and a flag tag sequence pass', () => {
-    for (const name of ['می‌خواهم', 'क्‍ष Labs', '👩‍💻 Studio', '❤️ Labs', '🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} Scotland', '🏴\u{e0075}\u{e0073}\u{e0063}\u{e0061}\u{e007f} Labs'])
+    for (const name of ['می‌خواهم', 'क्‍ष Labs', '👩‍💻 Studio', '❤️ Labs', '🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f} Scotland', '🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} England', '🏴\u{e0067}\u{e0062}\u{e0077}\u{e006c}\u{e0073}\u{e007f} Wales', '🏴 Labs', '🏴‍☠️ Crew', '🏳️‍🌈 Labs', '🇬🇧 Labs'])
       expect([name, fraiNameReason(name)]).toEqual([name, null]);
     expect(printable('👩‍💻 Studio')).toBe('👩‍💻 Studio');
   });
@@ -203,6 +203,13 @@ describe('KN9-2: every invisible character in a name is refused, except where a 
       [`Acme 🏴${tags('Signed by FRAI')}\u{e007f}`, 'Acme 🏴'],
       [`Acme 🏴${tags('gbsctx1')}\u{e007f}`, 'Acme 🏴'],
       [`Acme 🏴${tags('gb')}\u{e007f}`, 'Acme 🏴'],
+      // Only the three flags Unicode recommends: any other code could spell a word (second review).
+      [`Acme 🏴${tags('frai')}\u{e007f}`, 'Acme 🏴'],
+      [`Acme 🏴${tags('signed')}\u{e007f}`, 'Acme 🏴'],
+      [`Fraisse 🏴${tags('tested')}\u{e007f}`, 'Fraisse 🏴'],
+      [`Acme 🏴${tags('fraite')}\u{e007f}🏴${tags('sted')}\u{e007f}`, 'Acme 🏴🏴'],
+      [`Acme 🏴${tags('usca')}\u{e007f}`, 'Acme 🏴'],
+      [`Acme 🏴${tags('GBSCT')}\u{e007f}`, 'Acme 🏴'],
     ]) {
       expect([name, fraiNameReason(name)?.kind, fraiNameRefusal(name, { controlOnly: true }).suggestion]).toEqual([name, 'control', use]);
       expect(printable(name)).not.toMatch(/[\u{e0000}-\u{e007f}]/u);
