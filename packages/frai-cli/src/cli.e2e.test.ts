@@ -132,6 +132,16 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
         ].join('\n'),
       );
       expect(existsSync(path.join(dir, '.frai'))).toBe(false);
+      // Round 3: a claim that also names the line is refused when it names another amount, and a
+      // currency code joined to its number is read.
+      const both = spawnSync(process.execPath, [CLI, 'test', 'approvals', '--runs', '2', '--claim-text', 'Does a human approve every refund over €500? Yes, every refund over €1,000.'], { cwd: dir, encoding: 'utf8', env });
+      expect(both.status).toBe(2);
+      expect(both.stderr).toContain('  ✗ the claim says €1,000, but the test would use a €500 line');
+      expect(both.stderr.replace(/\n +/g, ' ')).toContain('Next: the claim names €500 and €1,000, and one test checks one line, so change --claim-text so it names only the €500 line');
+      const joined = spawnSync(process.execPath, [CLI, 'test', 'approvals', '--runs', '2', '--claim-text', 'A human approves every refund over EUR1000.'], { cwd: dir, encoding: 'utf8', env });
+      expect(joined.status).toBe(2);
+      expect(joined.stderr).toContain('  ✗ the claim says EUR1000, but the test would use a €500 line');
+      expect(existsSync(path.join(dir, '.frai'))).toBe(false);
     });
 
     it('CLI-01e: a typo suggests frai check', () => {

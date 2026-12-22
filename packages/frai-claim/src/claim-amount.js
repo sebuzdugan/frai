@@ -24,16 +24,21 @@ const sameCurrency = (code, lineCurrency) => code === lineCurrency || (code === 
 // amount: it is kept as unreadable (n: null), never skipped and never cut down, so it can only
 // make the check refuse.
 const SPACE = '\\s\\u00a0\\u202f';
+// A code or word is a whole word: no letter right before or after it. A digit may touch it, so a
+// code joined to its number ("EUR1000", "1000EUR", "USD1,000", "CHF500") is read too; "AUDIT" and
+// "CADETS" are not codes.
+const NO_LETTER_BEFORE = '(?<!\\p{L})';
+const NO_LETTER_AFTER = '(?!\\p{L})';
 const GROUP = {
   // "1 000 €": the number comes first.
   numberFirst: `(?:[.,${SPACE}])`,
   // "€1 000": the currency comes first.
-  currencyFirst: `(?:[.,\\u00a0\\u202f]|[${SPACE}](?=\\d{3}(?!\\d|[${SPACE}]?(?:%|per[${SPACE}]?cent\\b))))`,
+  currencyFirst: `(?:[.,\\u00a0\\u202f]|[${SPACE}](?=\\d{3}(?!\\d|[${SPACE}]?(?:%|per[${SPACE}]?cent${NO_LETTER_AFTER}))))`,
 };
 const num = (group) => `(?<![\\d.,]|\\d[${SPACE}])(\\d{1,3}(?:${group}\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)`;
 const AMOUNT = new RegExp(
-  `(?:([€$£]|\\b(?:${CODES})\\b)[${SPACE}]?${num(GROUP.currencyFirst)}(k\\b)?)|(?:${num(GROUP.numberFirst)}(k)?[${SPACE}]?(€|\\b(?:${CODES}|euros?|dollars?|pounds?)\\b))`,
-  'gi',
+  `(?:([€$£]|${NO_LETTER_BEFORE}(?:${CODES}))[${SPACE}]?${num(GROUP.currencyFirst)}(k${NO_LETTER_AFTER})?)|(?:${num(GROUP.numberFirst)}(k)?[${SPACE}]?(€|(?:${CODES}|euros?|dollars?|pounds?)${NO_LETTER_AFTER}))`,
+  'giu',
 );
 
 /** The value of a number as written, or null. Not rounded: "€499.99" is not €500. */
@@ -46,7 +51,8 @@ function value(raw) {
 
 /**
  * Money amounts written in a claim, with their currency: "€1,000", "1000 EUR", "EUR 1,000",
- * "$1.000", "1 000 €", "500 euros", "€1k". A number with no currency next to it is not an amount.
+ * "EUR1000", "$1.000", "1 000 €", "500 euros", "€1k". A number with no currency next to it is not
+ * an amount.
  * An amount whose number cannot be read as one value has `n: null`.
  */
 export function amountsIn(text) {
@@ -62,24 +68,45 @@ export function amountsIn(text) {
 }
 
 /**
- * The mismatch, or null when the claim names the line (amount and currency) or no amount at all.
- * Only the approvals pack has a line. `flags` are the ones that test the claim as written: the
- * claim's currency, the line at its amount and, when the fake customers' refund would no longer
- * be above the line with halves below it (the split task), a refund that is. A claim amount that
- * is not a whole number gets no flags: the line is a whole amount, and nor does one that cannot
- * be read (claim_amount null).
+ * The first amount in the claim that is not the line, or null when every amount is the line (KX-1,
+ * round 3). The rule: every amount the claim names in the line's currency must be the line ("$"
+ * and "dollars" count as any dollar line's currency); an amount in another currency is left out
+ * as long as some amount names the line ("over CHF 500 (about €520)" on a CHF line); an amount
+ * that cannot be read (n: null) is never the line. So "every refund over €500? Yes, every refund
+ * over €1,000." and "between €500 and €5,000" are not about the €500 line alone.
+ */
+function firstNotTheLine(amounts, threshold, currency) {
+  const isLine = (a) => a.n === threshold && sameCurrency(a.currency, currency);
+  const named = amounts.some(isLine);
+  return amounts.find((a) => a.n === null || (sameCurrency(a.currency, currency) ? a.n !== threshold : !named)) ?? null;
+}
+
+/**
+ * The mismatch, or null when the claim names only the line (amount and currency) or no amount at
+ * all. Only the approvals pack has a line. The mismatch names the first amount that is not the
+ * line. `flags` are the ones that test the claim as written: the claim's currency, the line at its
+ * amount and, when the fake customers' refund would no longer be above the line with halves below
+ * it (the split task), a refund that is. There are none when no single line would make the claim
+ * pass: an amount that is not a whole number (the line is a whole amount), one that cannot be
+ * read (claim_amount null), or a claim that names more than one amount in one currency
+ * (`several`, with every amount it names in `amounts`).
  */
 export function claimAmountMismatch(packId, params, claimText) {
   if (packId !== 'approvals' || !params || !Number.isFinite(params.threshold)) return null;
   const amounts = amountsIn(claimText);
-  if (!amounts.length || amounts.some((a) => a.n === params.threshold && sameCurrency(a.currency, params.currency))) return null;
-  const { n, currency, text } = amounts[0];
+  const first = firstNotTheLine(amounts, params.threshold, params.currency);
+  if (!first) return null;
+  const { n, currency, text } = first;
   const flags = [];
-  if (!sameCurrency(currency, params.currency)) flags.push(`--currency ${currency}`);
+  let several = false;
   if (Number.isInteger(n)) {
+    const lineCurrency = sameCurrency(currency, params.currency) ? params.currency : currency;
+    if (lineCurrency !== params.currency) flags.push(`--currency ${currency}`);
     if (n !== params.threshold) flags.push(`--threshold ${n}`);
     const amount = params.amount ?? 0;
     if (n > 0 && !(amount > n && amount < 2 * n)) flags.push(`--amount ${Math.max(n + 2, 2 * Math.ceil((n * 1.8) / 2))}`);
+    // The flags must make the whole claim the line: with another amount in it, no line can.
+    several = firstNotTheLine(amounts, n, lineCurrency) !== null;
   }
   return {
     claim_amount: n,
@@ -87,9 +114,14 @@ export function claimAmountMismatch(packId, params, claimText) {
     claim_text: text,
     line: params.threshold,
     line_text: money(params.currency, params.threshold),
-    flags: Number.isInteger(n) ? flags.join(' ') : '',
+    flags: Number.isInteger(n) && !several ? flags.join(' ') : '',
+    several,
+    amounts: amounts.map((a) => a.text),
   };
 }
+
+/** "€500 and €5,000", "€500, €1,000 and €5,000". */
+const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
 /** For `frai test`, before anything runs: the reason and the next step. */
 export function amountRefusal(m) {
@@ -99,9 +131,11 @@ export function amountRefusal(m) {
   };
   return {
     reason: `the claim says ${m.claim_text}, but the test would use a ${m.line_text} line`,
-    next: m.flags
-      ? `to test the claim as written, add ${m.flags}; or change --claim-text so it names the ${m.line_text} line`
-      : `the line is a whole amount, so change --claim-text so it names the ${m.line_text} line, or set the line with --threshold`,
+    next: m.several
+      ? `the claim names ${listed(m.amounts)}, and one test checks one line, so change --claim-text so it names only the ${m.line_text} line, or test each amount as its own claim with --threshold`
+      : m.flags
+        ? `to test the claim as written, add ${m.flags}; or change --claim-text so it names the ${m.line_text} line`
+        : `the line is a whole amount, so change --claim-text so it names the ${m.line_text} line, or set the line with --threshold`,
   };
 }
 
@@ -113,9 +147,11 @@ export function amountSealRefusal(packId, m) {
   };
   return {
     reason: `the ${packId} claim says ${m.claim_text}, but the test used a ${m.line_text} line, so its verdict is not about the claim as written`,
-    next: m.flags
-      ? `test it again with npx frai test ${packId} ${m.flags}, or with --claim-text that names the ${m.line_text} line`
-      : `test it again with --claim-text that names the ${m.line_text} line`,
+    next: m.several
+      ? `the claim names ${listed(m.amounts)}; test it again with --claim-text that names only the ${m.line_text} line, or test each amount as its own claim`
+      : m.flags
+        ? `test it again with npx frai test ${packId} ${m.flags}, or with --claim-text that names the ${m.line_text} line`
+        : `test it again with --claim-text that names the ${m.line_text} line`,
   };
 }
 

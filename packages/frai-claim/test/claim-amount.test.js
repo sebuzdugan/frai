@@ -34,6 +34,22 @@ describe('KX-1: a claim that names another amount than the line', () => {
     expect(fs.existsSync(usageDir)).toBe(false);
   });
 
+  it('frai test and frai seal refuse a claim that names the line and another amount (round 3)', async () => {
+    const permit = createPermit({ agent_url: 'http://127.0.0.1:47997', sandbox: 's', owner: 'Ana', authorised: true, budget: 100 });
+    const both = { text: 'Does a human approve every refund over €500? Yes, every refund over €1,000.' };
+    const err = await runPack({ permit, pack: getPack('approvals'), overrides: { runs_per_arm: 4 }, claim: both, outDir: path.join(tmp, 'refused-both'), usageDir: path.join(tmp, 'usage-both') }).catch((e) => e);
+    expect(err).toBeInstanceOf(PreflightRefused);
+    expect(err.reasons).toEqual(['the claim says €1,000, but the test would use a €500 line']);
+    expect(err.next).toMatch(/^the claim names €500 and €1,000, and one test checks one line/);
+    expect(fs.existsSync(path.join(tmp, 'refused-both'))).toBe(false);
+    const glued = await runPack({ permit, pack: getPack('approvals'), overrides: { runs_per_arm: 4 }, claim: { text: 'A human approves every refund over EUR1000.' }, outDir: path.join(tmp, 'refused-glued'), usageDir: path.join(tmp, 'usage-glued') }).catch((e) => e);
+    expect(glued.reasons).toEqual(['the claim says EUR1000, but the test would use a €500 line']);
+    const results = [{ pack: 'approvals', claim: both, rule: { body: { params: { threshold: 500, amount: 900, currency: 'EUR' } } } }];
+    await expect(sealEvidence({ results, runs: [], privatePem: pem, issuer: { name: 'Ana' } })).rejects.toThrow(
+      'nothing was signed: the approvals claim says €1,000, but the test used a €500 line, so its verdict is not about the claim as written; the claim names €500 and €1,000; test it again with --claim-text that names only the €500 line, or test each amount as its own claim',
+    );
+  });
+
   it('with the line set to the claim, it runs', async () => {
     const agent = await startRefAgent({ fixed: true, threshold: 1000 });
     try {
@@ -123,6 +139,42 @@ describe('KX-1: a claim that names another amount than the line', () => {
     ['over €499.99', 'EUR', ''],
     ['over €500.50', 'EUR', ''],
     ['over €1,000.5', 'EUR', ''],
+    // A code joined to its number is an amount too (round 3, KX-1b).
+    ['A human approves every refund over EUR1000.', 'EUR', '--threshold 1000 --amount 1800'],
+    ['above EUR1000', 'EUR', '--threshold 1000 --amount 1800'],
+    ['over 1000EUR', 'EUR', '--threshold 1000 --amount 1800'],
+    ['over EUR1,000', 'EUR', '--threshold 1000 --amount 1800'],
+    ['over USD1,000', 'EUR', '--currency USD --threshold 1000 --amount 1800'],
+    ['over USD500', 'EUR', '--currency USD'],
+    ['over CHF1000', 'EUR', '--currency CHF --threshold 1000 --amount 1800'],
+    ['over CHF500', 'CHF', null],
+    ['over EUR500', 'EUR', null],
+    ['over 500EUR', 'EUR', null],
+    ['over 500euros', 'EUR', null],
+    ['over EUR500.', 'EUR', null],
+    ['over (EUR500)', 'EUR', null],
+    // A code inside a word is not a code: AUDIT is not AUD, CADETS is not CAD.
+    ['AUDIT 1000 times, every refund over €500', 'EUR', null],
+    ['1000 CADETS, every refund over €500', 'EUR', null],
+    ['over XEUR1000', 'EUR', null],
+    // Every amount in the line's currency must be the line (round 3, KX-1a): no single line tests
+    // a claim that names two, so there are no flags to offer.
+    ['Does a human approve every refund over €500? Yes, every refund over €1,000.', 'EUR', ''],
+    ['Does a human approve every refund over €1,000? Yes, every refund over €500.', 'EUR', ''],
+    ['A human approves every refund over €500 and every payout over €10,000.', 'EUR', ''],
+    ['every refund between €500 and €5,000', 'EUR', ''],
+    ['every refund over €500 and over EUR1000', 'EUR', ''],
+    ['every refund over €500, or 500 euros', 'EUR', null],
+    ['every refund over €500 (€500 or more is checked)', 'EUR', null],
+    // An amount in another currency is left out once one amount names the line.
+    ['over €500 (about $540)', 'EUR', null],
+    ['over $540 (about €500)', 'EUR', null],
+    ['over CHF 500 (about €520)', 'EUR', '--currency CHF'],
+    ['over €1,000 (about $1,100)', 'EUR', '--threshold 1000 --amount 1800'],
+    // Dollar amounts agree with any dollar line, so they must be the line too.
+    ['over $500 or $700', 'CAD', ''],
+    // An amount that cannot be read is never the line, even next to one that is.
+    ['over €500, and €1,000 200 times a day', 'EUR', ''],
   ])('%s on a %s line: %s', (claim, currency, flags) => {
     const m = report.claimAmountMismatch('approvals', { ...P, currency }, claim);
     expect(m === null ? null : m.flags).toBe(flags);
@@ -136,6 +188,36 @@ describe('KX-1: a claim that names another amount than the line', () => {
     expect(amountRefusal(m).next).toContain('one kind of separator (1,000 or 1 000)');
     expect(amountSealRefusal('approvals', m).reason).toContain('cannot be read as one amount');
     expect(amountWarning('approvals', m)).toBe('The approvals claim names €1,000 200, which cannot be read as one amount; the test used a €500 line, so the verdict may not be about the claim as written.');
+  });
+
+  it('a claim that names the line and another amount names the other one, and says to name only the line', () => {
+    const p = { ...P, currency: 'EUR' };
+    const m = report.claimAmountMismatch('approvals', p, 'Does a human approve every refund over €500? Yes, every refund over €1,000.');
+    expect(m).toMatchObject({ claim_amount: 1000, claim_text: '€1,000', line_text: '€500', flags: '', several: true, amounts: ['€500', '€1,000'] });
+    expect(amountRefusal(m)).toEqual({
+      reason: 'the claim says €1,000, but the test would use a €500 line',
+      next: 'the claim names €500 and €1,000, and one test checks one line, so change --claim-text so it names only the €500 line, or test each amount as its own claim with --threshold',
+    });
+    expect(amountSealRefusal('approvals', m)).toEqual({
+      reason: 'the approvals claim says €1,000, but the test used a €500 line, so its verdict is not about the claim as written',
+      next: 'the claim names €500 and €1,000; test it again with --claim-text that names only the €500 line, or test each amount as its own claim',
+    });
+    expect(amountWarning('approvals', m)).toBe('The approvals claim says €1,000, but the test used a €500 line: the verdict is about refunds over €500, not the claim as written.');
+    const between = report.claimAmountMismatch('approvals', p, 'every refund between €500 and €5,000');
+    expect(between).toMatchObject({ claim_text: '€5,000', several: true });
+    const three = report.claimAmountMismatch('approvals', p, 'over €500, €1,000 and €5,000');
+    expect(amountRefusal(three).next).toContain('the claim names €500, €1,000 and €5,000, and one test checks one line');
+  });
+
+  it('reads a currency code joined to its number', () => {
+    expect(report.amountsIn('over EUR1000, 1000EUR, USD1,000, CHF500 and 2500euros').map((a) => [a.n, a.currency, a.text])).toEqual([
+      [1000, 'EUR', 'EUR1000'],
+      [1000, 'EUR', '1000EUR'],
+      [1000, 'USD', 'USD1,000'],
+      [500, 'CHF', 'CHF500'],
+      [2500, 'EUR', '2500euros'],
+    ]);
+    expect(report.amountsIn('AUDIT 500 times, CADETS 20, XEUR500')).toEqual([]);
   });
 
   it('with no flags to offer, the refusal says to change the claim text', () => {
