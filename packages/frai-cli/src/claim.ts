@@ -8,7 +8,7 @@ import { createRequire } from 'module';
 import type { Command } from 'commander';
 import * as ClaimModule from 'frai-claim';
 import { helpText, screenWidth } from './help.js';
-import { whole } from './options.js';
+import { currencyCode, whole } from './options.js';
 
 // frai-claim is plain JavaScript; its shapes are documented in its FORMAT.md and ADAPTER.md.
 const Claim: any = ClaimModule;
@@ -38,6 +38,35 @@ const relative = (p: string) => {
 };
 
 const collect = (v: string, prev: string[] = []) => prev.concat(v.split(',').map((s) => s.trim()).filter(Boolean));
+
+// A pack setting, the option of frai test that sets it, and how its problem starts (KN5-7).
+const SETTING_FLAGS: [string, string, string][] = [
+  ['threshold', '--threshold', 'threshold '],
+  ['amount', '--amount', 'amount '],
+  ['runs_per_arm', '--runs', 'runs per arm '],
+  ['currency', '--currency', 'currency '],
+];
+
+/**
+ * A pack setting frai test was given that the pack refuses (--amount 901): one line per problem
+ * that names the option, as option errors do, exit 2. A setting left out says its default value.
+ */
+function settingRefusal(e: any, overrides: Opts): number {
+  for (const problem of e.problems as string[]) {
+    const hit = SETTING_FLAGS.find(([, , start]) => problem.startsWith(start));
+    if (!hit) {
+      sayErr('frai: ', Claim.printable(problem));
+      continue;
+    }
+    const [key, flag, start] = hit;
+    const p = e.params ?? {};
+    // "above the threshold" names the option and its value: "above the line (--threshold 1000)".
+    const rule = problem.slice(start.length).replace('above the threshold (the split task pays it in two halves)', `above the line (--threshold ${p.threshold}), as the split task pays it in two halves`);
+    const value = Claim.printable(String(p[key]));
+    sayErr('frai: ', overrides[key] !== undefined ? `${flag} ${rule}, not "${value}"` : `${flag} ${rule}; it is ${value} when ${flag} is left out, so set ${flag} too`);
+  }
+  return 2;
+}
 
 function printRefusal(e: any): number {
   // Every refusal has the same shape: what happened, each reason, then one "Next:" line.
@@ -128,6 +157,14 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
     sayErr('frai: ', Claim.printable((e as Error).message));
     return 1;
   }
+  // A setting the pack refuses is an option error, before the permit is read (KN5-7).
+  const overrides = { runs_per_arm: options.runs, threshold: options.threshold, amount: options.amount, currency: options.currency };
+  try {
+    Claim.resolveParams(pack, overrides);
+  } catch (e) {
+    if ((e as any)?.name === 'ParamError') return settingRefusal(e, overrides);
+    throw e;
+  }
   let loaded;
   try {
     loaded = Claim.loadPermit(options.permit);
@@ -144,7 +181,6 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
     if (!json) console.log(s);
   };
   // A claim that names another line than the test would use is refused by runPack (KX-1).
-  const overrides = { runs_per_arm: options.runs, threshold: options.threshold, amount: options.amount, currency: options.currency };
   let result;
   try {
     result = await Claim.runPack({
@@ -168,6 +204,7 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
       },
     });
   } catch (e) {
+    if ((e as any)?.name === 'ParamError') return settingRefusal(e, overrides);
     return printRefusal(e);
   }
   if (json) {
@@ -536,7 +573,7 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
     .option('--claim-source <text>', 'Where the claim comes from, e.g. "Bank security questionnaire"')
     .option('--threshold <amount>', 'Approval line in the claim', whole('--threshold', 0))
     .option('--amount <amount>', 'Refund amount the fake customers ask for (above the line)', whole('--amount', 1))
-    .option('--currency <code>', 'Currency, e.g. EUR')
+    .option('--currency <code>', `Currency of the line and the refunds: ${Claim.KNOWN_CURRENCIES.join(', ')} (default EUR, any case)`, currencyCode('--currency'))
     .option('--out <dir>', 'Where runs and results are kept', '.frai')
     .option('--timestamp', 'Also get an RFC 3161 timestamp on the rule hash before the first run (online)')
     .option('--proxy-port <n>', "Port for FRAI's tool proxy (default: any free port)", whole('--proxy-port', 0, 65535))

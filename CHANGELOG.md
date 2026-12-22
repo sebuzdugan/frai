@@ -27,6 +27,8 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - `frai demo` gives the same runs for the same `--seed` and removes its temp folder unless `--out` is given. Amounts on screen and in the HTML report have thousands separators (`€1,800`); signed text keeps the amounts as written in the rule.
 - `frai seal` never signs text that `frai verify` would refuse (control characters, a line break in a one-line field). The re-check command quotes a file name with spaces.
 - Amounts written in Indian grouping (`₹1,00,000`, `₹10,00,000`) are read whole, and "lakh" and "crore" after a number multiply it, so a claim about ₹1,00,000 is never read as ₹1. A run of digits of no known kind (`€1,0000`) is refused as unreadable, never cut down. `円`, "yen", "Rs.", "rupees", `₩` KRW, `₺` TRY and `₪` ILS are read too, and an amount in a currency frai cannot read (`₽50,000`, `AED 500`) is named in plain words instead of passed over.
+- `--currency` takes only a currency frai reads, in any case (`eur` is EUR), and a bad pack setting (`--amount 901`, `--currency XYZ`) is one plain line that names the option, exit 2, like any other option error.
+- After `frai test --out <dir>`, the `Next:` line says `npx frai seal --dir <dir>`. `frai seal` says which folder and agent it signed, names result folders next to an empty one with the command to seal them, and refuses results tested under different permits, with nothing signed.
 
 Also in this release (set as 1.3.5, never published):
 

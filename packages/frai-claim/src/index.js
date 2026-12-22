@@ -30,7 +30,7 @@ export { ENGAGEMENT_FORMAT, REVIEW_FORMAT, REVIEW_DECISIONS, REVIEW_METHOD, isFa
 export { verifyEvidence, describeCounts, ENVELOPE_FIELDS } from './verify.js';
 export { KNOWN_CURRENCIES, amountsIn, claimAmountMismatch, amountRefusal, amountSealRefusal, amountWarning } from './claim-amount.js';
 export { PERMIT_FORMAT, DEFAULT_PERMIT_FILE, USAGE_FORMAT, PermitError, createPermit, loadPermit, checkPermit, resolveTarget, permitSha256, permitIdentity, parseAllowedHost, endpointOf, runsUsed, reserveRuns, recordRun, closeReservation, defaultUsageDir } from './permit.js';
-export { PACKS, getPack, resolveParams, approvalsPack, auditLogPack } from './packs/index.js';
+export { PACKS, ParamError, getPack, resolveParams, approvalsPack, auditLogPack } from './packs/index.js';
 export { ARMS, AgentUnreachable, PreflightRefused, buildRule, runIdFor, runPack, readSession, latestSessions } from './runner.js';
 export { startProxy } from './proxy.js';
 export { ADAPTER_VERSION, RedirectRefused, NetworkError, fetchNoRedirect, logEntryProblem, makeAdapter, parseLogExport } from './adapter.js';

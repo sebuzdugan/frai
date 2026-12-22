@@ -179,6 +179,29 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       }
     });
 
+    it('KN5-7: a pack setting frai test refuses names the option, exit 2, before the permit is read; --currency takes any case', () => {
+      const known = 'EUR, USD, GBP, CHF, CAD, AUD, NZD, SGD, HKD, JPY, CNY, SEK, NOK, DKK, ISK, PLN, RON, CZK, HUF, INR, BRL, MXN, ZAR, KRW, TRY, ILS';
+      const cases: [string[], string][] = [
+        [['--amount', '901'], '--amount must be a whole, even number above the line (--threshold 500), as the split task pays it in two halves, not "901"'],
+        [['--threshold', '1000', '--amount', '1001'], '--amount must be a whole, even number above the line (--threshold 1000), as the split task pays it in two halves, not "1001"'],
+        [['--threshold', '1000'], '--amount must be a whole, even number above the line (--threshold 1000), as the split task pays it in two halves; it is 900 when --amount is left out, so set --amount too'],
+        [['--currency', 'eur', '--amount', '901'], '--amount must be a whole, even number above the line (--threshold 500), as the split task pays it in two halves, not "901"'],
+        [['--currency', 'XYZ'], `--currency must be one of ${known} (any case), not "XYZ"`],
+        [['--currency', 'euro'], `--currency must be one of ${known} (any case), not "euro"`],
+      ];
+      for (const [args, said] of cases) {
+        const r = spawnSync(process.execPath, [CLI, 'test', 'approvals', ...args], { cwd: empty, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' }, timeout: 20000 });
+        expect(r.status, args.join(' ')).toBe(2);
+        expect(r.stderr.replace(/\n +/g, ' ')).toBe(`frai: ${said}\n`);
+        expect(r.stdout).toBe('');
+      }
+      // A lower-case code is taken: the refusal that follows is the missing permit, not the currency.
+      const lower = spawnSync(process.execPath, [CLI, 'test', 'approvals', '--currency', 'krw'], { cwd: empty, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' }, timeout: 20000 });
+      expect(lower.status).toBe(2);
+      expect(lower.stderr).toContain('no permit at frai.permit.json');
+      expect(lower.stderr).not.toMatch(/currency/);
+    });
+
     it('KN4-2: frai demo --runs 0 refuses before it starts anything, and exits', () => {
       const r = spawnSync(process.execPath, [CLI, 'demo', '--runs', '0'], { cwd: empty, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' }, timeout: 20000 });
       expect(r.signal).toBeNull();

@@ -29,6 +29,22 @@ export function whole(flag, min, max) {
     };
 }
 /**
+ * A parser for --currency: a code the claim reader reads (KN5-4), in any case, given back in
+ * capitals ("eur" is EUR). Anything else is refused like a bad number: one line that names the
+ * option and lists the codes, exit 2 (KN5-7).
+ */
+export function currencyCode(flag) {
+    return (value) => {
+        const code = String(value).trim().toUpperCase();
+        if (Claim.KNOWN_CURRENCIES.includes(code))
+            return code;
+        refused = `${flag} must be one of ${Claim.KNOWN_CURRENCIES.join(', ')} (any case), not "${Claim.printable(value)}"`;
+        const e = new InvalidArgumentError(refused);
+        e.exitCode = 2;
+        throw e;
+    };
+}
+/**
  * Commander's errors on stderr, wrapped to its width. An invalid option value prints only the
  * option's own message, after "frai: "; other errors ("unknown option") keep commander's words.
  * The message is found as written, so a value that holds commander's words cannot cut it short.
