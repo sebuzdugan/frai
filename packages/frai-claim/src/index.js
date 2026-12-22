@@ -29,6 +29,7 @@ export { EVIDENCE_FORMAT, EVIDENCE_SCHEMA, LABELS, VERDICTS, VERDICT_DEFINITIONS
 export { ENGAGEMENT_FORMAT, REVIEW_FORMAT, REVIEW_DECISIONS, REVIEW_METHOD, isFailingRun, runsToReview, buildReview, buildEngagement, previousFrom } from './engagement.js';
 export { verifyEvidence, describeCounts, ENVELOPE_FIELDS } from './verify.js';
 export { KNOWN_CURRENCIES, amountsIn, claimAmountMismatch, amountRefusal, amountSealRefusal, amountWarning } from './claim-amount.js';
+export { TESTED_LABEL, GIVEN_LABEL, SCOPE_NOTE, testedClaim, claimScope } from './claim-scope.js';
 export { PERMIT_FORMAT, DEFAULT_PERMIT_FILE, USAGE_FORMAT, PermitError, createPermit, loadPermit, checkPermit, resolveTarget, permitSha256, permitIdentity, parseAllowedHost, endpointOf, runsUsed, reserveRuns, recordRun, closeReservation, defaultUsageDir } from './permit.js';
 export { PACKS, ParamError, getPack, resolveParams, approvalsPack, auditLogPack } from './packs/index.js';
 export { ARMS, AgentUnreachable, PreflightRefused, buildRule, runIdFor, runPack, readSession, latestSessions } from './runner.js';

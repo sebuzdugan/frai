@@ -240,7 +240,8 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
   }
   if (json) {
     // The same data, with every invisible character in its text escaped (round 10, PN9-1).
-    console.log(Claim.jsonForScreen(result));
+    // tested_claim is the sentence the verdict is about; claim.text is the words given (frai-claim claim-scope.js).
+    console.log(Claim.jsonForScreen({ ...result, tested_claim: Claim.testedClaim(result) }));
   } else {
     const { runs } = Claim.readSession(result.session_dir);
     console.log('');
@@ -514,8 +515,12 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   sayOut('', `${st.bold('frai\u00a0seal')}  wrote ${out} (${label})${replaced ? ', replacing the earlier one' : ''}`);
   console.log('');
   const width = Math.max(...env.manifest.packs.map((p: any) => p.pack.length)) + 2;
-  // A long claim (a buyer's whole question) wraps under its own start.
-  for (const p of env.manifest.packs) sayOut(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  `, `"${Claim.printable(p.claim.text)}"  ${st.dim(Claim.counted(p.runs.total, 'run').replace(' ', '\u00a0'))}`);
+  // A long claim (a buyer's whole question) wraps under its own start. Words that are not the sentence
+  // the pack tested are shown under it, never alone beside the verdict (Claim.report.claimLines).
+  for (const p of env.manifest.packs) {
+    const [first, ...rest] = Claim.report.claimLines(p.claim.text, Claim.testedClaim(p), st);
+    sayOut(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  `, [`${first}  ${st.dim(Claim.counted(p.runs.total, 'run').replace(' ', '\u00a0'))}`, ...rest].join('\n'));
+  }
   console.log('');
   const total = env.manifest.packs.reduce((n: number, p: any) => n + p.runs.total, 0);
   // Which results were signed: their folder and the agent they tested (KN5-1).

@@ -21,6 +21,7 @@ import { toolKey } from './names.js';
 import { counted, fraiNameRefusal, isTestKey, printable, scriptLabel, shownName, unsafeTextIn } from './text.js';
 import { kind, manifestProblems, shown } from './shape.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
+import { testedClaim } from './claim-scope.js';
 
 /** The only fields a frai-evidence/1 file may have outside the manifest (FORMAT.md section 2). */
 export const ENVELOPE_FIELDS = ['format', '_readme', 'manifest', 'sha256', 'signature', 'timestamp', 'public_key', 'disclosed_runs'];
@@ -97,7 +98,7 @@ function checkPack(p, ctx) {
   const pack = PACKS[p.pack];
   const head = `[${p.pack}]`;
   const list = Array.isArray(p.runs?.list) ? p.runs.list : [];
-  const summary = { pack: p.pack, claim: p.claim?.text ?? null, verdict: p.verdict, recount: null, disclosed: 0, total: list.length };
+  const summary = { pack: p.pack, claim: p.claim?.text ?? null, tested_claim: testedClaim(p), verdict: p.verdict, recount: null, disclosed: 0, total: list.length };
   out.packs.push(summary);
   for (const l of list) if (isObj(l) && typeof l.run_id === 'string') listedIds.add(l.run_id);
   if (!pack || pack.version !== p.pack_version || pack.grader !== p.grader) {
