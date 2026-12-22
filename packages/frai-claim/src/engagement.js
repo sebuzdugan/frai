@@ -181,7 +181,7 @@ export function checkReview(m, add) {
   const seen = new Map();
   for (const d of decisions) {
     if (seen.has(d?.run_id)) problems.push(`two decisions for ${named(d?.run_id, 'a run with no ID')}`);
-    seen.set(d.run_id, d);
+    seen.set(d?.run_id, d);
   }
   let missing = 0;
   for (const x of due) {

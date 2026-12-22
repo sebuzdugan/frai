@@ -74,6 +74,19 @@ describe('KN-4: a manifest without the fields every file has fails in plain word
     expect(all(v)).not.toMatch(NO_VALUE);
   });
 
+  it('a review decision or engagement claim with nothing in it is named in words, not as a malformed file', () => {
+    const env = JSON.parse(read('claim-check.frai'));
+    env.manifest.review.decisions.unshift(null, {});
+    env.manifest.engagement.claims.push(null, {});
+    const keys = JSON.parse(read('frai-test-keys.json'));
+    const v = verifyEvidence({ bytes: Buffer.from(JSON.stringify(env)), fraiKeys: { doc: keys, source: 'k', official: true } });
+    const detail = (start) => v.checks.find((c) => c.text.startsWith(start))?.detail ?? '';
+    expect(v.checks.map((c) => c.text)).not.toContain('File is malformed');
+    expect(detail('Review:')).toContain('a decision with no run ID: no decision (agree or disagree)');
+    expect(detail('Engagement:')).toContain('claim with no question ID: names no pack');
+    expect(all(v)).not.toMatch(NO_VALUE);
+  });
+
   it('no packs list is named in words', () => {
     const v = verifyEvidence({ bytes: resigned((m) => (m.packs = null)), fraiKeys: noKeys });
     expect(v.checks.find((c) => c.text === 'The packs list is valid').detail).toBe('the packs list is not valid: manifest.packs is empty, not a list');
