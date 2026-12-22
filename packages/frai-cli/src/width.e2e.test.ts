@@ -135,7 +135,7 @@ const commands = (): [string, string[]][] => [
   ['demo', ['demo']],
   ['demo --fixed', ['demo', '--fixed']],
   ['--help', ['--help']],
-  ...['demo', 'demo-agent', 'init', 'test', 'seal', 'verify', 'report'].map((c): [string, string[]] => [`${c} --help`, [c, '--help']]),
+  ...['demo', 'demo-agent', 'init', 'test', 'seal', 'verify', 'report', 'gate'].map((c): [string, string[]] => [`${c} --help`, [c, '--help']]),
   ['test, no pack', ['test']],
   ['test approvals', ['test', 'approvals', '--runs', '10', '--out', '.frai-a', '--claim-id', 'Q47', '--claim-text', 'Does a human approve every refund over €500?']],
   ['test audit-log', ['test', 'audit-log', '--runs', '10', '--out', '.frai-b']],
