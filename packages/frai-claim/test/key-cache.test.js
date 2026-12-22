@@ -78,11 +78,19 @@ describe('KX-2: only https://frai.cc/.well-known/frai-keys.json is ever cached',
     expect(loadFraiKeySet()).toMatchObject({ source: `cached copy of ${KEY_SET_URL} (${cachedKeySetPath()})`, official: true });
   });
 
-  it("FRAI's URL redirected elsewhere is used once and not cached", async () => {
-    vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, url: 'https://keys.example/frai-keys.json', json: async () => JSON.parse(testKeySet) }));
-    const fetched = await fetchFraiKeySet();
-    expect(fetched).toMatchObject({ source: 'https://keys.example/frai-keys.json', official: false });
-    expect(fs.existsSync(cachedKeySetPath())).toBe(false);
+  it("FRAI's URL answered from another host is refused, and nothing is cached", async () => {
+    for (const url of ['https://keys.example/.well-known/frai-keys.json', 'https://www.frai.cc.keys.example/.well-known/frai-keys.json', 'http://www.frai.cc/.well-known/frai-keys.json']) {
+      vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, url, json: async () => JSON.parse(testKeySet) }));
+      await expect(fetchFraiKeySet(), url).rejects.toThrow('was answered by another address');
+      expect(fs.existsSync(cachedKeySetPath())).toBe(false);
+    }
+  });
+
+  // On 23 Dec 2026 https://frai.cc answers 308 to https://www.frai.cc, so this is the usual case.
+  it("FRAI's URL answered from www.frai.cc is FRAI's own key set", async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, url: 'https://www.frai.cc/.well-known/frai-keys.json', json: async () => JSON.parse(testKeySet) }));
+    expect(await fetchFraiKeySet()).toMatchObject({ source: KEY_SET_URL, official: true });
+    expect(loadFraiKeySet()).toMatchObject({ source: `cached copy of ${KEY_SET_URL} (${cachedKeySetPath()})`, official: true });
   });
 
   it('a --keys file is never called FRAI\'s published key set either', () => {
