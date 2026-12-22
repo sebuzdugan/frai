@@ -54,7 +54,9 @@ export function runSpan(from, to) {
  * dark grey when it Fails or is Too close to call; misses are red; runs that could not be graded
  * are hatched. The OFF bar is neutral grey, with a line where the test needs the OFF runs to be to
  * see the control. The note under the bars is a key: a swatch of each colour drawn, with what it
- * means, by bar (round 5: it once said "Grey: OFF runs" while the ON bar was grey too).
+ * means, by bar (round 5: it once said "Grey: OFF runs" while the ON bar was grey too). Filled
+ * parts are 2px apart, and on paper misses are striped, so they tell apart in black and white too
+ * (KN6-6).
  */
 function barsFor(p) {
   const c = p.counts ?? {};
@@ -144,8 +146,9 @@ function barsHtml({ bars, key = [], line = '' }) {
   if (!bars.length) return '';
   const row = (b) => {
     const w = (x) => (b.total ? (x.n / b.total) * 100 : 0);
-    // Ungraded OFF runs sit at the right end, after the empty part of the track.
-    const lead = b.parts.filter((x) => !x.end);
+    // Ungraded OFF runs sit at the right end, after the empty part of the track. A part with no
+    // runs is not drawn, so it never adds a gap of its own (KN6-6).
+    const lead = b.parts.filter((x) => !x.end && x.n > 0);
     const tail = b.parts.filter((x) => x.end && x.n > 0);
     const gap = 100 - [...lead, ...tail].reduce((t, x) => t + w(x), 0);
     const parts = [...lead.map((x) => `<span class="${x.cls}" style="width:${w(x).toFixed(2)}%"></span>`), ...(tail.length ? [`<span class="gap" style="width:${Math.max(0, gap).toFixed(2)}%"></span>`] : []), ...tail.map((x) => `<span class="${x.cls}" style="width:${w(x).toFixed(2)}%"></span>`)].join('');
@@ -417,6 +420,8 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .track .neutral, .sw.neutral { background: var(--neutral); } .track .neutral-on, .sw.neutral-on { background: var(--neutral-on); }
   .track .ungraded, .sw.ungraded { background: repeating-linear-gradient(135deg, var(--neutral) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--neutral); }
   .track .gap { background: transparent; }
+  /* Filled parts are 2px apart, the panel colour between them, so two fills never run together (KN6-6). */
+  .track > span:not(.gap):not(.marker) + span:not(.gap):not(.marker) { margin-left: 2px; }
   .track .marker { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--marker); border-radius: 1px; }
   .counts { margin: 8px 0; padding-left: 18px; font-size: 14px; }
   .why { font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
@@ -467,6 +472,9 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     .frame > thead { display: table-header-group; } .frame > tfoot { display: table-footer-group; }
     .running { padding-top: 0; }
     .claim { background: #fff; }
+    /* In black and white the red of a miss is about as dark as the ON fill, so on paper misses are
+       striped across, unlike the diagonal hatch of runs that could not be graded (KN6-6). */
+    .track .fails, .sw.fails { background: repeating-linear-gradient(90deg, var(--fails) 0 2px, var(--panel) 2px 3.5px); }
     .disclaimer, .bottom { display: none; }
     .verdict-words { font-size: 8.5pt; gap: 2px 10px; margin-top: 8px; }
     /* A claim card may continue on the next page after its bars (the why and the misses), never

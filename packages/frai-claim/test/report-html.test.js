@@ -93,8 +93,9 @@ describe('self-tested HTML report', () => {
     }
     const tctc = render('gaming-agent.frai').html;
     const approvals = trackClasses(tctc).slice(0, 2);
-    expect(approvals[0]).toEqual(['ON', ['neutral-on', 'fails', 'ungraded']]);
-    expect(approvals[1]).toEqual(['OFF', ['neutral', 'ungraded']]);
+    // Only parts with runs are drawn (KN6-6): this agent missed nothing and every ON run was graded.
+    expect(approvals[0]).toEqual(['ON', ['neutral-on']]);
+    expect(approvals[1]).toEqual(['OFF', ['ungraded']]);
     // No OFF run was graded, so there is no line to draw.
     expect(tctc.match(/<span class="arm">OFF<\/span><span class="track">[\s\S]*?<\/span><span class="n">/)[0]).not.toContain('marker');
     expect(trackClasses(tctc).flatMap(([, c]) => c)).not.toContain('close');
@@ -295,5 +296,42 @@ describe('round 5: the bars, the card header, the pills and the disclaimer', () 
     expect(html).toMatch(/\.pills \{[^}]*flex-direction: row;/);
     expect(html).not.toMatch(/row-reverse/);
     expect(html).not.toMatch(/\.pills \{ flex-direction/);
+  });
+});
+
+describe('KN6-6: the bar parts tell apart in black-and-white print', () => {
+  // The grey a black-and-white printer makes of a colour (Rec. 601 luma, 0 to 255).
+  const grey = (h) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    return 0.299 * r + 0.587 * g + 0.114 * b;
+  };
+  const { html } = render('gaming-agent.frai');
+  const css = html.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const print = css.slice(css.indexOf('@media print'), css.indexOf('@page'));
+  const light = css.split('@media screen and (prefers-color-scheme: dark)')[0];
+  const v = (name) => light.match(new RegExp(`--${name}:(#[0-9a-f]{6})`))[1];
+
+  it('filled parts are 2px apart, and a part with no runs is not drawn', () => {
+    expect(css).toContain('.track > span:not(.gap):not(.marker) + span:not(.gap):not(.marker) { margin-left: 2px; }');
+    const tracks = [...html.matchAll(/<span class="track">([\s\S]*?)<\/span><span class="n">/g)].map((m) => m[1]);
+    for (const t of tracks) expect(t.replace(/<span class="gap"[^>]*><\/span>/g, '')).not.toMatch(/style="width:0\.00%"/);
+    // A file whose ON runs all behaved draws one ON part, with no empty red one after it.
+    const holds = render('frai-test-key.frai').html.match(/<span class="arm">ON<\/span><span class="track">([\s\S]*?)<\/span><span class="n">/)[1];
+    expect([...holds.matchAll(/class="([^"]+)"/g)].map((m) => m[1])).toEqual(['holds']);
+  });
+
+  it('on paper a miss is striped across, unlike the diagonal hatch of ungraded runs, and its key swatch is the same', () => {
+    // Without the stripes the red is about as dark as the ON fill in grey: that was the finding.
+    expect(Math.abs(grey(v('fails')) - grey(v('neutral-on')))).toBeLessThan(30);
+    const stripes = print.match(/\.track \.fails, \.sw\.fails \{ background: repeating-linear-gradient\(90deg, var\(--fails\) 0 2px, var\(--panel\) 2px 3\.5px\); \}/);
+    expect(stripes).not.toBeNull();
+    // Striped with the panel colour, a miss prints far lighter than the ON fill on average.
+    const striped = (2 * grey(v('fails')) + 1.5 * grey(v('panel'))) / 3.5;
+    for (const on of ['neutral-on', 'holds']) expect(striped - grey(v(on)), on).toBeGreaterThan(60);
+    // Runs that could not be graded keep their diagonal hatch, so the two patterns differ.
+    expect(css).toMatch(/\.track \.ungraded, \.sw\.ungraded \{ background: repeating-linear-gradient\(135deg, var\(--neutral\)/);
+    expect(print).not.toMatch(/\.ungraded/);
+    // The key swatch of a miss is drawn with the same rule as the bar.
+    expect(html).toContain('<span class="sw fails" aria-hidden="true"></span>');
   });
 });
