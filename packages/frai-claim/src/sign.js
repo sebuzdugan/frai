@@ -35,6 +35,12 @@ export function signManifest(manifest, privatePem, { embedPublicKey = true } = {
   return env;
 }
 
+/** The run IDs of `withhold` that none of the results has, each once. */
+export function runsNotFound(results, withhold) {
+  const listed = new Set((results ?? []).flatMap((r) => (r?.runs?.list ?? []).map((l) => l.run_id)));
+  return [...new Set(withhold ?? [])].filter((id) => !listed.has(id));
+}
+
 /**
  * Builds and signs an evidence file from finished test results and their runs.
  *
@@ -43,7 +49,8 @@ export function signManifest(manifest, privatePem, { embedPublicKey = true } = {
  * @param o.privatePem the signing key (PKCS#8 PEM)
  * @param o.label      'self-tested' (developer's key) or 'frai-tested' (an issuer key such as FRAI's)
  * @param o.issuer     { name }
- * @param o.withhold   run IDs to leave out of disclosed_runs (their salted hashes stay in the manifest)
+ * @param o.withhold   run IDs to leave out of disclosed_runs (their salted hashes stay in the manifest);
+ *                     one that is in none of the results is refused, since its run would stay in the file
  * @param o.disclose   false to disclose no runs at all
  * @param o.timestamp  true to ask an RFC 3161 authority to stamp the digest (online, best effort)
  * @param o.engagement, o.review, o.previous  optional signed sections (src/engagement.js)
@@ -71,6 +78,8 @@ export async function sealEvidence({ results, runs, privatePem, label = LABELS.s
       throw new Error(`nothing was signed: ${reason}; ${next.replace(/\u00a0/g, ' ')}`);
     }
   }
+  const unknown = runsNotFound(results, withhold);
+  if (unknown.length) throw new Error(`nothing was signed: these runs to withhold are not in the results: ${unknown.join(', ')}`);
   const keyId = keyIdForPrivateKey(privatePem);
   const manifest = buildManifest({ results, label, issuer, keyId, tool, build, issuedAt, engagement, review, previous });
   // frai verify refuses a manifest without the fields every file has, so it is never signed.

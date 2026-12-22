@@ -504,6 +504,16 @@ async function runSeal(options, cliVersion) {
             return refuse(reason, next);
         }
     }
+    // A run ID that is not found is never ignored: that run would stay in the signed file.
+    if (options.withhold) {
+        const unknown = Claim.runsNotFound(results, options.withhold);
+        if (unknown.length || !options.withhold.length) {
+            const files = want.map((p) => relative(latest[p])).join(' or ');
+            return refuse(unknown.length
+                ? `--withhold names ${Claim.counted(unknown.length, 'run ID')} that ${unknown.length === 1 ? 'is' : 'are'} not in the results to sign: ${unknown.join(', ')}`
+                : '--withhold names no run ID', `${Claim.printable(`copy the run_id of each run to leave out from runs.jsonl in ${files}`)}, then: ${sealAgain(options, { withhold: ['<run ids>'] })}`);
+        }
+    }
     let key;
     try {
         key = options.key ? Claim.loadPrivateKeyFile(options.key) : Claim.loadOrCreateSelfKey();

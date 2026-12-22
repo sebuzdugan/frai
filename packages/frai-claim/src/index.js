@@ -24,7 +24,7 @@ export {
   loadFraiKeySet,
   fetchFraiKeySet,
 } from './keys.js';
-export { signDigest, verifyDigest, signManifest, sealEvidence } from './sign.js';
+export { signDigest, verifyDigest, signManifest, runsNotFound, sealEvidence } from './sign.js';
 export { EVIDENCE_FORMAT, EVIDENCE_SCHEMA, LABELS, VERDICTS, VERDICT_DEFINITIONS, DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE, SIMULATED_NOTE, FORMAT_DOC, buildManifest, packEntry, readmeLines, evidenceText, shellArg } from './format.js';
 export { ENGAGEMENT_FORMAT, REVIEW_FORMAT, REVIEW_DECISIONS, REVIEW_METHOD, isFailingRun, runsToReview, buildReview, buildEngagement, previousFrom } from './engagement.js';
 export { verifyEvidence, describeCounts, ENVELOPE_FIELDS } from './verify.js';

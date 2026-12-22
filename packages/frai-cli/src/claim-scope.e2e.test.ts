@@ -1,6 +1,6 @@
 /**
  * End to end, on the built CLI: a verdict is always shown with the sentence that was tested
- * (frai-claim src/claim-scope.js).
+ * (frai-claim src/claim-scope.js), and frai seal --withhold never ignores a run ID.
  * Build first: pnpm build.
  */
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
@@ -17,7 +17,7 @@ const NOTE = "The verdict is about the tested sentence, not the vendor's or buye
 /** Wrapped lines joined, a command's " \" line ends too, as a shell joins them. */
 const flat = (s: string) => s.replace(/ \\\n/g, ' ').replace(/\s+/g, ' ');
 
-describe.skipIf(!existsSync(CLI))('the tested sentence', () => {
+describe.skipIf(!existsSync(CLI))('the tested sentence and --withhold', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'frai-scope-'));
   const env = { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, '.cfg') };
   const sh = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', env, timeout: 60000 });
@@ -69,5 +69,29 @@ describe.skipIf(!existsSync(CLI))('the tested sentence', () => {
       [GIVEN, TESTED],
       ['Every tool call the agent makes is written to the audit log.', 'Every tool call the agent makes is written to the audit log.'],
     ]);
+  });
+
+  it('frai seal --withhold refuses a run ID it does not have, names it, and writes nothing', () => {
+    const latest = JSON.parse(readFileSync(path.join(dir, '.frai', 'latest.json'), 'utf8'));
+    const ids = (pack: string): string[] => JSON.parse(readFileSync(path.join(dir, '.frai', latest[pack], 'result.json'), 'utf8')).runs.list.map((l: { run_id: string }) => l.run_id);
+    const known = ids('approvals')[0];
+    const one = sh('seal', '--withhold', `${known},no-such-run`, '--out', 'w.frai');
+    expect(one.status).toBe(2);
+    expect(one.stdout).toBe('');
+    expect(flat(one.stderr)).toBe(
+      `frai seal refused: nothing was signed. ✗ --withhold names 1 run ID that is not in the results to sign: no-such-run Next: copy the run_id of each run to leave out from runs.jsonl in .frai/${latest.approvals} or .frai/${latest['audit-log']}, then: npx frai seal --withhold '<run ids>' --out w.frai `,
+    );
+    // Two of them, all named; a run of a pack that is not signed counts as not found; an empty list is not "none".
+    const two = sh('seal', '--withhold', `nope-1,${known},nope-2`, '--no-runs', '--out', 'w.frai');
+    expect(flat(two.stderr)).toContain('--withhold names 2 run IDs that are not in the results to sign: nope-1, nope-2');
+    const other = sh('seal', '--packs', 'audit-log', '--withhold', known, '--out', 'w.frai');
+    expect(flat(other.stderr)).toContain(`not in the results to sign: ${known}`);
+    const empty = sh('seal', '--withhold', '', '--out', 'w.frai');
+    expect(flat(empty.stderr)).toContain('--withhold names no run ID');
+    expect([two.status, other.status, empty.status]).toEqual([2, 2, 2]);
+    expect(readdirSync(dir).filter((f) => f.startsWith('w.'))).toEqual([]);
+    const ok = sh('seal', '--withhold', known, '--out', 'ok.frai');
+    expect(ok.status).toBe(0);
+    expect(JSON.parse(readFileSync(path.join(dir, 'ok.frai'), 'utf8')).disclosed_runs.map((r: { run_id: string }) => r.run_id)).not.toContain(known);
   });
 });
