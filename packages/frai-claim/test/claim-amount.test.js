@@ -316,6 +316,29 @@ describe('KN4-4: more ways to write money, and Next lines frai test accepts', ()
     // a small line still gets an even refund above it
     ['over €1', 'EUR', 500, '--threshold 1 --amount 2'],
     ['over €3', 'EUR', 500, '--threshold 3 --amount 6'],
+    // review of round 4: a multiplier touching the code, or after a space
+    ['over 500kEUR', 'EUR', 500, '--threshold 500000 --amount 900000'],
+    ['over 1kEUR', 'EUR', 500, '--threshold 1000 --amount 1800'],
+    ['over 500 K€', 'EUR', 500, '--threshold 500000 --amount 900000'],
+    ['over €500 K', 'EUR', 500, '--threshold 500000 --amount 900000'],
+    ['over 500kEUR', 'EUR', 500000, null],
+    // ¥ is the yen or the yuan; CNY is a code
+    ['over ¥1,000', 'CNY', 1000, null],
+    ['over ¥1,000', 'JPY', 1000, null],
+    ['over ¥2,000', 'CNY', 1000, '--threshold 2000 --amount 3600'],
+    ['over CNY 1000', 'CNY', 1000, null],
+    ['over ¥1,000', 'EUR', 1000, '--currency JPY'],
+    // Fr., SFr. and kr. right before the number; a dash for no cents
+    ['over Fr.1000', 'CHF', 500, '--threshold 1000 --amount 1800'],
+    ['over SFr.500', 'CHF', 500, null],
+    ['over kr.500', 'SEK', 500, null],
+    ['over kr.1000', 'SEK', 500, '--threshold 1000 --amount 1800'],
+    ['over 1.000,- €', 'EUR', 500, '--threshold 1000 --amount 1800'],
+    ['over 1.000,- €', 'EUR', 1000, null],
+    ['over 500.- CHF', 'CHF', 500, null],
+    ['over 500.– CHF', 'CHF', 500, null],
+    // a number never starts inside another one
+    ['over €1.5k', 'EUR', 1500, null],
   ])('%s on a %s %s line: %s', (claim, currency, threshold, flags) => {
     const m = report.claimAmountMismatch('approvals', line(currency, threshold), claim);
     expect(m === null ? null : m.flags).toBe(flags);

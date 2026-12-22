@@ -9,10 +9,11 @@ import { moneyText } from './packs/refund-tasks.js';
 
 // Currency codes read before or after an amount ("CHF 500", "1000 EUR"). Signs and words map to a
 // code: € EUR, $ USD, £ GBP, ₹ INR, ¥ JPY, zł PLN, Fr. CHF, kr SEK, euros, dollars, pounds. "$" and
-// "dollars" also agree with any dollar currency (CAD, AUD, ...), and "kr" with any krona or krone
-// (SEK, NOK, DKK, ISK). A code names its own currency only: "USD 370" is not a CAD amount. So does a
-// "$" with a country before it ("US$500", "C$370", "R$500"): it is that country's currency.
-const CODES = 'EUR|USD|GBP|CHF|CAD|AUD|NZD|SGD|HKD|JPY|SEK|NOK|DKK|ISK|PLN|RON|CZK|HUF|INR|BRL|MXN|ZAR';
+// "dollars" also agree with any dollar currency (CAD, AUD, ...), "kr" with any krona or krone
+// (SEK, NOK, DKK, ISK), and "¥" with the yen and the yuan (JPY, CNY). A code names its own currency
+// only: "USD 370" is not a CAD amount. So does a "$" with a country before it ("US$500", "C$370",
+// "R$500"): it is that country's currency.
+const CODES = 'EUR|USD|GBP|CHF|CAD|AUD|NZD|SGD|HKD|JPY|CNY|SEK|NOK|DKK|ISK|PLN|RON|CZK|HUF|INR|BRL|MXN|ZAR';
 const SYMBOL_CODES = { '€': 'EUR', $: 'USD', '£': 'GBP', '₹': 'INR', '¥': 'JPY' };
 const PREFIXED_DOLLAR = { US: 'USD', C: 'CAD', CA: 'CAD', A: 'AUD', AU: 'AUD', NZ: 'NZD', HK: 'HKD', S: 'SGD', SG: 'SGD', R: 'BRL', MX: 'MXN' };
 const PREFIXES = Object.keys(PREFIXED_DOLLAR).sort((a, b) => b.length - a.length).join('|');
@@ -29,8 +30,9 @@ const wordCode = (raw) => {
   if (w.length === 1) return SYMBOL_CODES[w];
   return w.endsWith('$') ? PREFIXED_DOLLAR[w.slice(0, -1).toUpperCase()] : w.toUpperCase();
 };
-// The other currencies a sign or word agrees with: "$" and "dollars" any dollar, "kr" any krona or krone.
-const familyOf = (raw) => (raw === '$' || /^dollar/i.test(raw) ? /^[A-Z]{2}D$/ : /^kr\.?$/i.test(raw) ? /^(SEK|NOK|DKK|ISK)$/ : null);
+// The other currencies a sign or word agrees with: "$" and "dollars" any dollar, "kr" any krona or
+// krone, "¥" the yen and the yuan.
+const familyOf = (raw) => (raw === '$' || /^dollar/i.test(raw) ? /^[A-Z]{2}D$/ : /^kr\.?$/i.test(raw) ? /^(SEK|NOK|DKK|ISK)$/ : raw === '¥' ? /^(JPY|CNY)$/ : null);
 const sameCurrency = (a, lineCurrency) => a.currency === lineCurrency || (a.family?.test(lineCurrency) ?? false);
 
 // A number as people write money: 1,000 / 1.000 / 1 000 / 1'000 (thousands), 1,000.50 / 1.000,50 /
@@ -42,7 +44,8 @@ const sameCurrency = (a, lineCurrency) => a.currency === lineCurrency || (a.fami
 // mixes a plain-space group with "," or "." ("€1,000 200", "€500 000,000") cannot be read as one
 // amount: it is kept as unreadable (n: null), never skipped and never cut down, so it can only
 // make the check refuse. "k", "m", "thousand", "million" and "billion" after the number multiply
-// it ("€1k", "€1 million"), so "€1 million" is never read as €1.
+// it ("€1k", "€1 K", "€1 million", "500kEUR"), so "€1 million" is never read as €1. A dash after
+// the number, as in "1.000,- €" or "500.- CHF", means no cents.
 const SPACE = '\\s\\u00a0\\u202f';
 // A code or word is a whole word: no letter right before or after it. A digit may touch it, so a
 // code joined to its number ("EUR1000", "1000EUR", "USD1,000", "CHF500") is read too; "AUDIT" and
@@ -55,11 +58,15 @@ const GROUP = {
   // "€1 000": the currency comes first.
   currencyFirst: `(?:[.,'’\\u00a0\\u202f]|[${SPACE}](?=\\d{3}(?!\\d|[${SPACE}]?(?:%|per[${SPACE}]?cent${NO_LETTER_AFTER}))))`,
 };
-const num = (group) => `(?<![\\d.,]|\\d[${SPACE}'’])(\\d{1,3}(?:${group}\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)`;
-const TIMES = `((?:[${SPACE}]?(?:thousand|million|billion)s?|[${SPACE}]?(?:mio|mn|bn)|k|m)${NO_LETTER_AFTER})?`;
+// A number never starts inside another one ("1.5" is not 5), but may follow the dot of a word
+// ("Fr.1000", "kr.500").
+const num = (group) => `(?<![\\d,]|\\d\\.|\\d[${SPACE}'’])(\\d{1,3}(?:${group}\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)`;
+const times = (end) => `((?:[${SPACE}]?(?:thousand|million|billion)s?|[${SPACE}]?(?:mio|mn|bn|k|m))${end})?`;
+const CURRENCY_AFTER = `[${SPACE}]?(?:[€₹¥]|(?:${CODES}|${WORDS})${NO_LETTER_AFTER})`;
 const AMOUNT = new RegExp(
-  `(?:(${NO_LETTER_BEFORE}(?:${PREFIXES})\\$|[€$£₹¥]|${NO_LETTER_BEFORE}(?:${CODES}|(?:${WORDS})\\.?(?=[${SPACE}]?\\d)))[${SPACE}]?${num(GROUP.currencyFirst)}${TIMES})` +
-    `|(?:${num(GROUP.numberFirst)}${TIMES}[${SPACE}]?([€₹¥]|(?:${CODES}|${WORDS})${NO_LETTER_AFTER}))`,
+  `(?:(${NO_LETTER_BEFORE}(?:${PREFIXES})\\$|[€$£₹¥]|${NO_LETTER_BEFORE}(?:${CODES}|(?:${WORDS})\\.?(?=[${SPACE}]?\\d)))[${SPACE}]?${num(GROUP.currencyFirst)}${times(NO_LETTER_AFTER)})` +
+    // With the currency after the number, a code may touch the multiplier ("500kEUR").
+    `|(?:${num(GROUP.numberFirst)}(?:[.,][-–])?${times(`(?=${CURRENCY_AFTER})`)}[${SPACE}]?([€₹¥]|(?:${CODES}|${WORDS})${NO_LETTER_AFTER}))`,
   'giu',
 );
 const timesOf = (w) => {
