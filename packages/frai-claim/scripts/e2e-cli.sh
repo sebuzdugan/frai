@@ -168,13 +168,13 @@ if command -v python3 >/dev/null; then
   show "ON|OFF|missing|Verdict"
   # KN5-1: seal in a folder that has only .frai-py names it and says how to sign it, and signs nothing.
   rm -rf "$WORK/py-only" && mkdir -p "$WORK/py-only" && cp -R .frai-py "$WORK/py-only/" && cd "$WORK/py-only"
-  expect "KN5-1 seal with only .frai-py next to it: refused, names the folder and --dir" 1 "Next: npx frai seal --dir .frai-py signs the results in .frai-py" -- npx --prefix "$APP" --no-install frai seal --issuer "E2E Developer"
+  expect "KN5-1 seal with only .frai-py next to it: refused, names the folder and --dir" 1 "Next: npx frai seal --dir .frai-py --issuer 'E2E Developer' signs the results in .frai-py" -- npx --prefix "$APP" --no-install frai seal --issuer "E2E Developer"
   [ -e frai-evidence.frai ] && bad "KN5-1 seal wrote a file from no results" || ok "KN5-1 nothing signed"
   expect "KN5-1 seal --dir .frai-py says which folder and agent it signed" 0 "From +\.frai-py, agent http://127\.0\.0\.1:$PY_PORT, sandbox \"e2e-python\"" -- npx --prefix "$APP" --no-install frai seal --dir .frai-py --issuer "E2E Developer" --out py.frai
   # KN6-4: results one folder deeper (--out "out/py runs") are found and quoted; node_modules is not looked in.
   rm -rf "$WORK/py-deeper" && mkdir -p "$WORK/py-deeper/out" "$WORK/py-deeper/node_modules/x" && cp -R .frai-py "$WORK/py-deeper/out/py runs" && cp -R .frai-py "$WORK/py-deeper/node_modules/x/cache" && cd "$WORK/py-deeper"
   # KN7-4: the folder is named as it is in the list; only the command quotes it for the shell.
-  expect "KN6-4 seal finds out/py runs one level deeper, quoted only in the command" 1 "Results are kept in other folders: out/py runs \(approvals, audit-log\)\. Next: npx frai seal --dir 'out/py runs' signs the results in out/py runs" -- npx --prefix "$APP" --no-install frai seal --issuer "E2E Developer"
+  expect "KN6-4 seal finds out/py runs one level deeper, quoted only in the command" 1 "Results are kept in other folders: out/py runs \(approvals, audit-log\)\. Next: npx frai seal --dir 'out/py runs' --issuer 'E2E Developer' signs the results in out/py runs" -- npx --prefix "$APP" --no-install frai seal --issuer "E2E Developer"
   grep -q node_modules "$WORK/last.txt" && bad "KN6-4 a folder inside node_modules was named" || ok "KN6-4 node_modules is not looked in"
   cd "$APP"
   # KN6-5: results under two permits: the Next line names the permit file of the newest result,
