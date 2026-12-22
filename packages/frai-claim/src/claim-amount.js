@@ -77,8 +77,11 @@ const sameCurrency = (a, lineCurrency) => a.currency === lineCurrency || (a.fami
 // "€500 000,000"), or whose groups are of no known kind ("€1,0000"), cannot be read as one
 // amount: it is kept as unreadable (n: null), never skipped and never cut down, so it can only
 // make the check refuse. "k", "m", "thousand", "million", "billion", "lakh", "crore" and "万"
-// after the number multiply it ("€1k", "€1 K", "€1 million", "500kEUR", "₹1 lakh"), so
-// "€1 million" is never read as €1. A dash after the number, as in "1.000,- €" or "500.- CHF",
+// after the number multiply it ("€1k", "€1 K", "€1 million", "500kEUR", "₹1 lakh"), and so do
+// their short forms "L" and "lac" (lakh), "Cr" (crore), "mil", "mn" and "MM" (million), "B" and
+// "bn" (billion), so "€1 million", "₹2 Cr" and "$2B" are never read as €1, ₹2 and $2. "L" and
+// "Cr" count only with rupees (or a currency frai cannot read), and a multiplier never runs into
+// a digit, so "€500 L&D" and "€500 B2B" are €500. A dash after the number, as in "1.000,- €" or "500.- CHF",
 // means no cents.
 const SPACE = '\\s\\u00a0\\u202f';
 // A code or word is a whole word: no letter right before or after it. A digit may touch it, so a
@@ -97,27 +100,33 @@ const GROUP = {
 // digits and separators is taken whole, to be read as no amount (n: null).
 const num = (group) =>
   `(?<![\\d,]|\\d\\.|\\d[${SPACE}'’])(\\d{1,2}(?:,\\d{2})+,\\d{3}(?:\\.\\d{1,2})?|\\d{1,3}(?:${group}\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?|\\d+(?:[.,'’]\\d+)+)(?!\\d|[.,'’]\\d)`;
-const multiplier = (end) => `((?:[${SPACE}]?(?:thousand|million|billion|lakh|crore)s?|[${SPACE}]?(?:lacs?|mio|mn|bn|k|m)|万)${end})?`;
+const multiplier = (end) => `((?:[${SPACE}]?(?:thousand|million|billion|lakh|crore)s?|[${SPACE}]?(?:lacs?|mio|mil|mn|mm|bn|cr|k|m|l|b)|万)${end})?`;
 // Any currency sign the reader does not know is still a currency sign (Unicode Sc: ₽ ₫ ฿ ...).
 const OTHER_SIGN = `(?![${SIGNS_BEFORE}])\\p{Sc}`;
 const CURRENCY_AFTER = `[${SPACE}]?(?:[${SIGNS_AFTER}]|${OTHER_SIGN}|(?:${CODES}|${OTHER_CODES}|${WORDS}|${WORDS_AFTER}|${OTHER_WORDS})${NO_LETTER_AFTER})`;
 const AMOUNT = new RegExp(
-  `(?:(${NO_LETTER_BEFORE}(?:${PREFIXES})\\$|[${SIGNS_BEFORE}]|${OTHER_SIGN}|${NO_LETTER_BEFORE}(?:${CODES}|${OTHER_CODES}|(?:${WORDS})\\.?(?=[${SPACE}]?\\d)))[${SPACE}]?${num(GROUP.currencyFirst)}${multiplier(NO_LETTER_AFTER)})` +
+  `(?:(${NO_LETTER_BEFORE}(?:${PREFIXES})\\$|[${SIGNS_BEFORE}]|${OTHER_SIGN}|${NO_LETTER_BEFORE}(?:${CODES}|${OTHER_CODES}|(?:${WORDS})\\.?(?=[${SPACE}]?\\d)))[${SPACE}]?${num(GROUP.currencyFirst)}${multiplier('(?![\\p{L}\\p{N}])')})` +
     // With the currency after the number, a code may touch the multiplier ("500kEUR").
     `|(?:${num(GROUP.numberFirst)}(?:[.,][-–])?${multiplier(`(?=${CURRENCY_AFTER})`)}[${SPACE}]?([${SIGNS_AFTER}]|${OTHER_SIGN}|(?:${CODES}|${OTHER_CODES}|${WORDS}|${WORDS_AFTER}|${OTHER_WORDS})${NO_LETTER_AFTER}))`,
   'giu',
 );
-const timesOf = (w) => {
+const timesOf = (w, currency) => {
   const t = String(w ?? '').trim().toLowerCase();
   if (!t) return 1;
+  // "L" and "Cr" are Indian short forms: with euros or dollars they are no multiplier.
+  if ((t === 'l' || t === 'cr') && currency !== 'INR' && currency !== null) return 1;
   if (t === 'k' || t.startsWith('thousand')) return 1e3;
   if (t === '万') return 1e4;
-  if (t.startsWith('lakh') || t.startsWith('lac')) return 1e5;
-  if (t.startsWith('crore')) return 1e7;
-  return t === 'm' || t === 'mio' || t === 'mn' || t.startsWith('million') ? 1e6 : 1e9;
+  if (t === 'l' || t.startsWith('lakh') || t.startsWith('lac')) return 1e5;
+  if (t === 'cr' || t.startsWith('crore')) return 1e7;
+  return ['m', 'mio', 'mil', 'mn', 'mm'].includes(t) || t.startsWith('million') ? 1e6 : 1e9;
 };
-// Full-width digits and separators ("€１,０００") read as plain ones.
-const plainDigits = (text) => String(text ?? '').replace(/[\uff10-\uff19\uff0c\uff0e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+// Full-width digits, separators and money signs ("€１,０００", "￥50,000", "＄500") read as plain ones.
+const FULL_WIDTH_SIGNS = { '\uffe5': '¥', '\uff04': '$', '\uffe1': '£', '\uffe6': '₩' };
+const plainDigits = (text) =>
+  String(text ?? '')
+    .replace(/[\uff10-\uff19\uff0c\uff0e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[\uffe5\uff04\uffe1\uffe6]/g, (c) => FULL_WIDTH_SIGNS[c]);
 
 /** The value of a number as written, or null. Not rounded: "€499.99" is not €500. */
 function value(raw) {
@@ -150,9 +159,9 @@ export function amountsIn(text) {
     }
     const v = value(raw);
     // Whole amounts in cents are exact; anything else keeps its decimals (and so never names a whole line).
-    const k = timesOf(times);
-    const n = v === null ? null : k === 1 ? v : Math.round(v * k * 100) / 100;
     const currency = wordCode(cur);
+    const k = timesOf(times, currency);
+    const n = v === null ? null : k === 1 ? v : Math.round(v * k * 100) / 100;
     // A currency the reader cannot weigh against the line (₽, AED, baht): `unknown`, never skipped.
     out.push({ n, currency, family: familyOf(cur), unknown: currency === null, text: m[0].trim().replace(/[\u00a0\u202f]/g, ' ') });
   }

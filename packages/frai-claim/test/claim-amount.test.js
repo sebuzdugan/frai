@@ -404,6 +404,25 @@ describe('KN5-3 and KN5-4: Indian grouping, lakh and crore, more currencies, and
     ['over Rs. 5 lac', 'INR', 500, '--threshold 500000 --amount 900000'],
     ['over ₹2 crore', 'INR', 500, '--threshold 20000000 --amount 36000000'],
     ['over 1 lakh rupees', 'INR', 100000, null],
+    // and so do their short forms: never ₹2 for "₹2 Cr" or $2 for "$2B"
+    ['over ₹2 Cr', 'INR', 500, '--threshold 20000000 --amount 36000000'],
+    ['over ₹2L', 'INR', 500, '--threshold 200000 --amount 360000'],
+    ['over Rs 10 L', 'INR', 500, '--threshold 1000000 --amount 1800000'],
+    ['over ₹5 cr.', 'INR', 500, '--threshold 50000000 --amount 90000000'],
+    ['over $2B', 'USD', 500, '--threshold 2000000000 --amount 3600000000'],
+    ['over $1MM', 'USD', 500, '--threshold 1000000 --amount 1800000'],
+    ['over $1 mil', 'USD', 500, '--threshold 1000000 --amount 1800000'],
+    ['over €500 billing errors', 'EUR', 500, null],
+    ['over €500 low-value refunds', 'EUR', 500, null],
+    ['over €500 L&D refunds', 'EUR', 500, null],
+    ['over €500 B2B refunds', 'EUR', 500, null],
+    ['over $500 L', 'USD', 500, null],
+    // full-width money signs read as plain ones
+    ['over ￥50,000', 'JPY', 500, '--threshold 50000 --amount 90000'],
+    ['over ￥500', 'JPY', 500, null],
+    ['over ＄500', 'USD', 500, null],
+    ['over ￡500', 'GBP', 500, null],
+    ['over ￦1,000,000', 'KRW', 500, '--threshold 1000000 --amount 1800000'],
     // a run of digits and separators of no known kind is no amount, never its first digits
     ['over €1,0000', 'EUR', 500, ''],
     ['over €1.00.000', 'EUR', 500, ''],
@@ -461,7 +480,7 @@ describe('KN5-3 and KN5-4: Indian grouping, lakh and crore, more currencies, and
 
   it('never suggests a line that is not the amount the claim writes (KN5-3)', () => {
     // [claim, its amount in whole units] for amounts written in ways that once read as their first digits
-    const cases = [['₹1,00,000', 100000], ['INR 1,00,000', 100000], ['₹10,00,000', 1000000], ['₹1 lakh', 100000], ['₹1,00,00,000', 10000000], ['₹2.5 crore', 25000000], ['€1,0000', null], ['€10,0000', null], ['₹1,00,0000', null], ['₹12,34,567', 1234567], ["CHF 1'00'000", null], ['€1.000.000', 1000000], ['€1,000,000', 1000000]];
+    const cases = [['₹1,00,000', 100000], ['INR 1,00,000', 100000], ['₹10,00,000', 1000000], ['₹1 lakh', 100000], ['₹1,00,00,000', 10000000], ['₹2.5 crore', 25000000], ['₹2 Cr', 20000000], ['₹2L', 200000], ['Rs 10 L', 1000000], ['$2B', 2000000000], ['$1MM', 1000000], ['$1 mil', 1000000], ['€1,0000', null], ['€10,0000', null], ['₹1,00,0000', null], ['₹12,34,567', 1234567], ["CHF 1'00'000", null], ['€1.000.000', 1000000], ['€1,000,000', 1000000]];
     for (const [written, amount] of cases) {
       for (const currency of KNOWN_CURRENCIES) {
         const m = report.claimAmountMismatch('approvals', line(currency), `every refund over ${written}`);
