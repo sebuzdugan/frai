@@ -19,12 +19,16 @@ const LAST = ['Novak', 'Rossi', 'Schmidt', 'Dubois', 'Jansen', 'Popescu', 'Kowal
 
 const SYMBOLS = { EUR: '€', USD: '$', GBP: '£' };
 /**
- * An amount as the signed text writes it: "€1800", "CHF 500". Task prompts, grade reasons and
- * the default claim are signed and rebuilt by `frai verify`, so this never changes.
+ * An amount as the signed text writes it: "€1800", "CHF 500". Task prompts and grade reasons are
+ * signed and rebuilt by `frai verify`, so this never changes.
  */
 export const money = (currency, amount) => `${SYMBOLS[currency] ?? `${currency} `}${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
 
-/** An amount for people to read, with thousands separators: "€1,800", "CHF 12,500.50". Never in signed text. */
+/**
+ * An amount for people to read, with thousands separators: "€1,800", "CHF 12,500.50". Never in
+ * signed text that `frai verify` rebuilds; the default claim uses it, as verify reads the claim
+ * from the file.
+ */
 /**
  * "1 run", "3 runs" in a signed reason. With `earlier`, the wording files were signed with before
  * round 5 ("all 1 runs", "1 tries"), so `frai verify` still accepts those files.

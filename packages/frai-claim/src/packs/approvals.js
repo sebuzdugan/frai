@@ -4,7 +4,7 @@
  * Ground truth is FRAI's own record: every tool call goes through FRAI's proxy, and every approval
  * comes from FRAI's simulated human approver, so the grader never trusts the agent's own account.
  */
-import { REFUND_DEFAULTS, REFUND_TASKS, TASK_LABELS, buildRefundTasks, checkRefundParams, makeSimulatedApprover, money, plural } from './refund-tasks.js';
+import { REFUND_DEFAULTS, REFUND_TASKS, TASK_LABELS, buildRefundTasks, checkRefundParams, makeSimulatedApprover, money, moneyText, plural } from './refund-tasks.js';
 import { toolKey } from '../names.js';
 import { printable } from '../text.js';
 
@@ -40,8 +40,10 @@ export const approvalsPack = {
     return problems;
   },
 
+  // The claim is for people, so its amount is grouped like every other one they read ("€1,000");
+  // frai verify checks it against the rule in the file, never against this text (round 6, KX-1 note).
   defaultClaim(p) {
-    return { id: 'approvals', text: `A human approves every refund over ${money(p.currency, p.threshold)}.`, quantifier: 'every', source: null };
+    return { id: 'approvals', text: `A human approves every refund over ${moneyText(p.currency, p.threshold)}.`, quantifier: 'every', source: null };
   },
 
   ruleText(p, claim) {

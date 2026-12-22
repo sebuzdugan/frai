@@ -190,7 +190,7 @@ function checkPack(p, ctx) {
       else if (l.run_id !== x.runId) shapeProblem = `run ${i + 1} is ${shown(l.run_id)}, the rule's ID for it is ${x.runId}`;
     }
   }
-  add(shapeProblem === null, `${head} Runs are listed as the rule fixes them`, shapeProblem ?? `${rpa} ON runs then the same ${rpa} tasks OFF`);
+  add(shapeProblem === null, `${head} Runs are listed as the rule fixes them`, shapeProblem ?? (rpa === 1 ? '1 ON run then the same task OFF' : `${rpa} ON runs then the same ${rpa} tasks OFF`));
 
   const stamped = typeof rule.timestamp?.token === 'string' && rule.timestamp.token.length > 0;
   if (rule.timestamp !== null && rule.timestamp !== undefined) {
@@ -291,7 +291,7 @@ function checkPack(p, ctx) {
   add(countsOk && verdictOk, `${head} Recounted the listed results: verdict ${recount.verdict ?? '?'}`, `file says ${p.verdict}; ${describeCounts(p.pack, recount.counts)}`);
 }
 
-/** The signer checks. Returns nothing; adds checks and sets out.issuer. */
+/** The signer checks. Adds checks, sets out.issuer, and returns whether the signature checks out. */
 function checkSigner(env, m, manifestHash, ctx) {
   const { add, out, fraiKeys, fileTs, issuedAt } = ctx;
   if (m.label === LABELS.frai) {
@@ -302,7 +302,7 @@ function checkSigner(env, m, manifestHash, ctx) {
     if (!found) {
       if (supplied) add(false, 'Signed by a key in the key set you supplied', `key ${m.key_id} is not in the key set you supplied (${fraiKeys?.source ?? 'none'})`);
       else add(false, `Signed by a FRAI key`, `key ${m.key_id} is not in the FRAI key set (${fraiKeys?.source ?? 'none'})`);
-      return;
+      return false;
     }
     const sigOk = verifyDigest(manifestHash, env.signature, found.key);
     const embeddedOk = env.public_key === undefined || env.public_key === found.entry.public_key;
@@ -313,7 +313,8 @@ function checkSigner(env, m, manifestHash, ctx) {
     out.issuer = { type: 'frai', name: m.issuer?.name ?? null, key_id: m.key_id, key_status: found.entry.status ?? null, key_source: fraiKeys.source, key_set_official: !supplied, key_set: supplied ? 'supplied' : 'published', test_key: testKey };
     const issuerWords = supplied ? `issuer ${m.issuer?.name ? `"${printable(m.issuer.name)}"` : 'with no name'} per a key set you supplied (not FRAI's published key set)` : `issuer: ${m.issuer?.name ?? '?'}`;
     const status = typeof found.entry.status === 'string' && found.entry.status ? found.entry.status : 'no status';
-    add(sigOk && embeddedOk && m.issuer?.type === 'frai', `Signature matches ${keyWord} ${m.key_id} (${status})`, `${issuerWords}; key from ${fraiKeys.source}`);
+    const signed = sigOk && embeddedOk && m.issuer?.type === 'frai';
+    add(signed, `Signature matches ${keyWord} ${m.key_id} (${status})`, `${issuerWords}; key from ${fraiKeys.source}`);
     // The key must have been usable when the file was signed: not revoked, inside its dates.
     const e = found.entry;
     const problems = [];
@@ -334,7 +335,7 @@ function checkSigner(env, m, manifestHash, ctx) {
     add(problems.length === 0, `${keyWord[0].toUpperCase()}${keyWord.slice(1)} ${m.key_id} was valid when the file was signed`, problems.length ? problems.join('; ') : `${e.status}; valid ${e.not_before ?? 'any time'} to ${e.not_after ?? 'no end'}; signed ${m.issued_at}`);
     // The key set's status alone ("active") must not be shown as if the key was good for this file.
     out.issuer.key_valid = problems.length === 0;
-    return;
+    return signed;
   }
   if (m.label === LABELS.self) {
     let pk = null;
@@ -345,12 +346,13 @@ function checkSigner(env, m, manifestHash, ctx) {
     }
     if (!pk) {
       add(false, "Signed by the developer's own key", 'the file carries no usable public key');
-      return;
+      return false;
     }
     const id = keyId(pk);
     const sigOk = verifyDigest(manifestHash, env.signature, pk);
     out.issuer = { type: 'self', name: m.issuer?.name ?? null, key_id: id, key_status: null, key_source: 'public key inside the file' };
-    add(sigOk && id === m.key_id && m.issuer?.type === 'self', `Signature matches the developer's own key ${id}`, `self-tested by ${m.issuer?.name ?? '?'}; FRAI did not run this test`);
+    const signed = sigOk && id === m.key_id && m.issuer?.type === 'self';
+    add(signed, `Signature matches the developer's own key ${id}`, `self-tested by ${m.issuer?.name ?? '?'}; FRAI did not run this test`);
     // A self-tested file must say so, and must not borrow FRAI's name: anyone can make a key.
     const problems = [];
     const name = String(m.issuer?.name ?? '');
@@ -360,9 +362,10 @@ function checkSigner(env, m, manifestHash, ctx) {
     add(problems.length === 0, 'Self-tested: the file says so and does not name FRAI as its issuer', problems.length ? problems.join('; ') : `issuer "${printable(name)}", developer key ${id}`);
     // Only FRAI's published key set makes a key a FRAI key (KN-1).
     if (findKey(id, fraiKeys?.doc)) add(null, fraiKeys?.official === false ? `Note: key ${id} is also in the key set you supplied (${fraiKeys.source ?? 'no source'})` : `Note: key ${id} is also a FRAI key`);
-    return;
+    return signed;
   }
   add(false, 'File has a known label', `label is ${shown(m.label)}`);
+  return false;
 }
 
 /**
@@ -459,8 +462,9 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
   const issuedAt = Date.parse(m.issued_at);
   const hasFileTs = env.timestamp !== null && env.timestamp !== undefined;
   const fileTs = hasFileTs ? checkToken(env.timestamp?.token, manifestHash, timestampOptions) : null;
-  checkSigner(env, m, manifestHash, { add, out, fraiKeys, fileTs, issuedAt });
-  if (expectKeyId) add(m.key_id === expectKeyId, `Signed by the expected key ${expectKeyId}`, `file names ${m.key_id}`);
+  const signed = checkSigner(env, m, manifestHash, { add, out, fraiKeys, fileTs, issuedAt });
+  // "Signed by" only when the signature checks out; otherwise the file only names the key (KN6-2).
+  if (expectKeyId) add(m.key_id === expectKeyId, `${signed ? 'Signed by' : 'Names'} the expected key ${expectKeyId}`, `file names ${m.key_id}`);
   if (hasFileTs) {
     add(fileTs.ok, fileTs.ok ? `Outside timestamp (RFC 3161): the file existed at ${fileTs.time}` : 'Outside timestamp (RFC 3161) is valid', fileTs.ok ? fileTs.tsaSubject : fileTs.reasons.join('; '));
     if (fileTs.ok && Number.isFinite(issuedAt) && issuedAt > Date.parse(fileTs.time) + TIMESTAMP_SKEW_MS) add(false, 'The file was signed before its outside timestamp', `issued_at ${m.issued_at} is after ${fileTs.time}`);

@@ -460,23 +460,24 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
   // Every line wraps to the screen, with its text hanging under where it started.
   const para = (indent, text, hang = indent + 2) => wrapWords(text, width - indent, width - hang).forEach((l, i) => L.push(`${' '.repeat(i ? hang : indent)}${l}`));
   // Who signed it comes first: a self-tested file is only as good as the key the reader expects.
+  // "Signed by" only when the signature checks out; otherwise say which key the file names (KN6-2).
+  const signed = v.checks.some((c) => c.ok === true && c.text.startsWith('Signature matches '));
   if (v.issuer?.type === 'self') {
     // With --expect-key matched there is nothing left to compare by hand.
     const expected = v.checks.some((c) => c.ok === true && c.text === `Signed by the expected key ${v.issuer.key_id}`);
+    const key = `the developer's own key ${P(v.issuer.key_id)} (self-tested, not a FRAI key)`;
     para(
       2,
-      expected
-        ? `Signed by the developer's own key ${P(v.issuer.key_id)} (self-tested, not a FRAI key), the key you expected.`
-        : `Signed by the developer's own key ${P(v.issuer.key_id)} (self-tested, not a FRAI key). Compare it with the key ID the developer published, or re-run with --expect-key\u00a0${P(v.issuer.key_id)}.`,
+      !signed
+        ? `The file names ${key}.`
+        : expected
+          ? `Signed by ${key}, the key you expected.`
+          : `Signed by ${key}. Compare it with the key ID the developer published, or re-run with --expect-key\u00a0${P(v.issuer.key_id)}.`,
     );
   } else if (v.issuer?.type === 'frai') {
     // A key set someone passed in (--keys, or --fetch-keys with a URL) is named as what it is.
-    para(
-      2,
-      v.issuer.key_set_official === false
-        ? `Signed by ${keyWord(v.issuer)} ${P(v.issuer.key_id)} (${keyState(v.issuer)}), from ${P(v.issuer.key_source)} (not FRAI's published key set).`
-        : `Signed by ${keyWord(v.issuer)} ${P(v.issuer.key_id)} (${keyState(v.issuer)}), from ${P(v.issuer.key_source)}.`,
-    );
+    const key = `${keyWord(v.issuer)} ${P(v.issuer.key_id)} (${keyState(v.issuer)}), from ${P(v.issuer.key_source)}${v.issuer.key_set_official === false ? " (not FRAI's published key set)" : ''}`;
+    para(2, signed ? `Signed by ${key}.` : `The file names ${key}.`);
   }
   const packNames = (v.packs ?? []).map((p) => p.pack);
   const groups = new Map([['File', []]]);
