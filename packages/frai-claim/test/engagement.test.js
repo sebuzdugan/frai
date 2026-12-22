@@ -138,6 +138,13 @@ describe('Claim Check sections', () => {
 
     const dropped = resign(env, (m) => m.review.decisions.pop());
     expect(failed(check(dropped))).toEqual(['Review: Rae Reviewer (test) decided every failing run']);
+    const detail = (v) => check(v).checks.find((c) => c.text.startsWith('Review: Rae')).detail;
+    expect(detail(dropped)).toContain('1 failing run has no decision');
+    expect(detail(resign(env, (m) => m.review.decisions.splice(0, 2)))).toContain('2 failing runs have no decision');
+    // A decision about a run that did not fail: one, then two (website round 4).
+    const extra = (n) => resign(env, (m) => { for (let i = 0; i < n; i++) m.review.decisions.push({ ...m.review.decisions[0], run_id: `not-failing-${i}` }); });
+    expect(detail(extra(1))).toContain('1 decision is about a run that did not fail');
+    expect(detail(extra(2))).toContain('2 decisions are about runs that did not fail');
 
     const otherRun = resign(env, (m) => (m.review.decisions[0].run_sha256 = '0'.repeat(64)));
     expect(failed(check(otherRun))).toEqual(['Review: Rae Reviewer (test) decided every failing run']);

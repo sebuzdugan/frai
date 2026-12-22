@@ -194,10 +194,10 @@ export function checkReview(m, add) {
     }
     if (d.pack !== x.pack || d.run_sha256 !== x.run_sha256 || d.outcome !== x.outcome) problems.push(`the decision for ${x.run_id} is not about the listed run`);
   }
-  if (missing) problems.push(`${missing} failing runs have no decision`);
+  if (missing) problems.push(missing === 1 ? '1 failing run has no decision' : `${missing} failing runs have no decision`);
   const dueIds = new Set(due.map((x) => x.run_id));
   const extra = decisions.filter((d) => !dueIds.has(d?.run_id)).length;
-  if (extra) problems.push(`${extra} decisions are about runs that did not fail`);
+  if (extra) problems.push(extra === 1 ? '1 decision is about a run that did not fail' : `${extra} decisions are about runs that did not fail`);
   for (const d of decisions) {
     const id = named(d?.run_id, 'a decision with no run ID');
     if (!REVIEW_DECISIONS.includes(d?.decision)) problems.push(str(d?.decision) ? `${id}: decision "${d.decision}" is not agree or disagree` : `${id}: no decision (agree or disagree)`);
