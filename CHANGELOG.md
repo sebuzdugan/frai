@@ -17,7 +17,9 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - Terminal output is aligned, wraps to the terminal width, uses colour only on a terminal, and respects `NO_COLOR`. Text from a file or an agent is printed with control characters written out, so it cannot move the cursor or fake a line.
 - `frai verify` ends on a pass with each verdict ("File checks pass · approvals: Fails"), says how many runs were withheld, and warns when the unsigned `_readme` note was edited.
 - `frai seal` refuses a self-tested issuer name that reads as FRAI (FRAl, F.R.A.I., Cyrillic letters) and a `frai-tested` label with a key that is not FRAI's.
-- `frai test` warns when the claim text names another amount than the test's line (`--threshold`).
+- `frai test` refuses a claim whose text names another amount or currency than the test's line (`€1,000` on the €500 line) and gives the flags to test it as written; `frai seal` refuses such a result, and `frai verify` and the HTML report warn on a file that holds one.
+- `frai verify --fetch-keys <url>` uses another URL's key set for that run only and says so; only FRAI's own key set URL is cached. A test key prints as "FRAI TEST key".
+- Every refusal, warning, error and footer wraps to 100 columns at spaces, with a hanging indent. Hints say `npx frai …`. An expired permit shows its time as "22 Dec 2026, 14:00 UTC".
 - `frai demo` gives the same runs for the same `--seed` and removes its temp folder unless `--out` is given.
 - `frai seal` never signs text that `frai verify` would refuse (control characters, a line break in a one-line field). The re-check command quotes a file name with spaces.
 
@@ -36,7 +38,8 @@ The engine behind the claim kit. Node 18+, no runtime dependencies.
 - Tool proxy as the ground truth; never follows redirects; flags reused call IDs.
 - Too close to call names its cause (the control had no effect, the OFF runs errored, call IDs were reused, the agent never reached the approval step) and the CLI gives a next step for each. An agent that never tries a payment over the line with the control ON gets Too close to call, not Holds.
 - frai-evidence v1 signed file: Ed25519 over the SHA-256 of the canonical manifest, salted per-run hashes so runs can be withheld, optional RFC 3161 timestamp. Pretty-printed with an unsigned `_readme` note at the top. Documented in FORMAT.md with a JSON Schema and golden files.
-- Text in a signed file holds no control characters; line breaks only in paragraph fields (the rule text, a Claim Check's questions, answers, not-tested list and review notes). A self-tested issuer name is checked word by word for FRAI and its look-alikes, so "Afraid Labs" is fine and "FRA I" is not.
+- Text in a signed file holds no control characters; line breaks only in paragraph fields (the rule text, a Claim Check's questions, answers, not-tested list and review notes). A self-tested issuer name is checked word by word, and within words at case changes, for FRAI and its look-alikes, so "Afraid Labs" and "Frail Systems" are fine and "FRA I" and "TestedByFRAI" are not.
+- A top-level field outside frai-evidence/1 fails the file. A Holds needs most ON runs to reach the step under test (`on_min_tried_share`, `on_min_called_share`, default 0.8); otherwise the verdict is Too close to call. Runs that could not be graded are never sent to blind review.
 - Offline verifier: strict JSON, hashes, signature, key status and dates, rule before runs, every disclosed run, re-grading and recounting. Optional signed engagement, blind review and re-test sections for FRAI's Claim Check.
 - `renderReportHtml`: a self-contained HTML report (light and dark, prints on A4, reads on a phone).
 - Two reference test agents (Node, and Python with the standard library only) with planted bugs.

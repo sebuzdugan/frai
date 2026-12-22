@@ -18,6 +18,8 @@ The full contract: [ADAPTER.md](../../packages/frai-claim/ADAPTER.md).
 node examples/claim-kit-agent/agent.mjs          # terminal 1: listens on http://127.0.0.1:4430
 ```
 
+Port 4430 taken? Set `PORT`, e.g. `PORT=4431 node examples/claim-kit-agent/agent.mjs`, and use that port in the `--agent` URL below.
+
 In terminal 2, from any folder:
 
 ```bash
