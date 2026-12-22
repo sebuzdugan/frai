@@ -24,12 +24,13 @@ const termWidth = () => screenWidth(process.stdout);
 const errWidth = () => screenWidth(process.stderr);
 /**
  * A message wrapped at spaces only, later lines hanging under the end of `head` (two spaces in
- * when there is none). A path, hash or URL too long for a line gets a line of its own, unbroken.
+ * when there is none). After a head, a path, hash or URL too wide for the text column wraps inside
+ * it; with no head it gets a line of its own, unbroken.
  */
 const msg = (head: string, text = '', width = termWidth()) => Claim.report.messageLines(head, text, width).join('\n');
 const sayErr = (head: string, text = '') => console.error(msg(head, text, errWidth()));
 const sayOut = (head: string, text = '') => console.log(msg(head, text));
-/** A label column, then the text wrapped to the terminal with a hanging indent (paths keep a line of their own). */
+/** A label column, then the text wrapped to the terminal with a hanging indent; a path too wide for the column wraps inside it. */
 const row = (st: any, label: string, text: string) => Claim.report.row(label, text, { st, width: termWidth() }).join('\n');
 const relative = (p: string) => {
   const r = path.relative(process.cwd(), path.resolve(p));

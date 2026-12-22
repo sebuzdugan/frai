@@ -102,12 +102,24 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       const args = ['init', '--permit', '--agent', 'http://127.0.0.1:4410', '--sandbox', 'local-node', '--owner', 'Ana Developer', '--authorised'];
       const r = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, '.cfg') } });
       expect(r.status).toBe(0);
-      const rows = r.stdout.split('\n').filter((l) => /^  \S/.test(l));
-      expect(rows.map((l) => l.slice(2, 18).trim())).toEqual(['Agent', 'Authorised by', 'Run budget', 'Expires', 'Allowed hosts', 'Control switch', 'Log export']);
-      // Every value starts in the same column, and no line is wider than 100, except a line that
-      // is one word too long to break (a path under a long TMPDIR).
-      for (const l of rows) expect(l[18]).not.toBe(' ');
-      fitsIn100(r.stdout);
+      // Every value starts in the same column, every later line of a value too, and no line is
+      // wider than 100, however long the temp path is (KN4-7): a path too wide wraps in its column.
+      const lined = (out: string, width: number) => {
+        const lines = out.split('\n').filter((l) => l.startsWith('  '));
+        const rows = lines.filter((l) => /^  \S/.test(l));
+        expect(rows.map((l) => l.slice(2, 18).trim())).toEqual(['Agent', 'Authorised by', 'Run budget', 'Expires', 'Allowed hosts', 'Control switch', 'Log export']);
+        for (const l of rows) expect(l[18]).not.toBe(' ');
+        for (const l of lines.filter((x) => !/^  \S/.test(x))) expect(l).toMatch(/^ {18}\S/);
+        for (const l of out.split('\n')) expect([...l].length).toBeLessThanOrEqual(width);
+      };
+      lined(r.stdout, 100);
+      // The same with a config folder far longer than a line (52 and 60 columns: width.e2e.test.ts).
+      const deep = path.join(dir, 'deep');
+      mkdirSync(deep);
+      const w = spawnSync(process.execPath, [CLI, ...args], { cwd: deep, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, 'a-config-folder-with-a-long-name'.repeat(4)) } });
+      expect(w.status).toBe(0);
+      expect(w.stdout.split('\n').filter((l) => /^ {18}\S/.test(l)).length).toBeGreaterThan(0);
+      lined(w.stdout, 100);
       const again = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, '.cfg') } });
       expect(again.status).toBe(1);
       expect(again.stderr).toMatch(/already exists, so nothing was written\.\nNext: /);

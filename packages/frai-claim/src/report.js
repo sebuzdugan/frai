@@ -71,26 +71,47 @@ export function wrapWords(text, first, rest = first) {
   return lines.map((l) => l.replace(/ +$/, '').replace(/\u00a0/g, ' '));
 }
 
-/** Lines that start with `head` (already padded) and hang the wrapped `text` under its end. */
+/**
+ * `word` cut into pieces at most `n` columns wide (colour codes take none, a wide character two),
+ * for a column it is too wide for.
+ */
+function pieces(word, n) {
+  const out = [];
+  let cur = '';
+  let w = 0;
+  for (const tok of String(word).match(/\x1b\[[0-9;]*m|[\s\S]/gu) ?? []) {
+    const tw = tok.startsWith('\x1b') ? 0 : visible(tok);
+    if (w > 0 && w + tw > n) {
+      out.push(cur);
+      cur = '';
+      w = 0;
+    }
+    cur += tok;
+    w += tw;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** `text` wrapped to `n` columns; a word wider than that (a path, a hash, a URL) wraps inside the column (KN4-7). */
+const columnLines = (text, n) => wrapWords(text, n).flatMap((l) => (visible(l) > n ? pieces(l, n) : [l]));
+
+/**
+ * Lines that start with `head` (already padded) and hang the wrapped `text` under its end. Every
+ * line stays in the text's column: a word wider than the column wraps there, never moved left or
+ * pushed to the right edge.
+ */
 function hanging(head, text, width, { minText = 30, fallbackIndent = 2 + LABEL + 2 } = {}) {
   const h = visible(head);
   const out = [];
   if (width - h < minText) {
     // Too narrow to hang: the text goes under the head, indented.
     out.push(head.trimEnd());
-    for (const para of String(text).split('\n')) for (const l of wrapWords(para, width - fallbackIndent)) out.push(`${' '.repeat(fallbackIndent)}${l}`);
+    for (const para of String(text).split('\n')) for (const l of columnLines(para, width - fallbackIndent)) out.push(`${' '.repeat(fallbackIndent)}${l}`);
     return out;
   }
   for (const [i, para] of String(text).split('\n').entries()) {
-    wrapWords(para, width - h).forEach((l, j) => {
-      const first = i === 0 && j === 0;
-      // A word wider than the column (a path, a hash, a URL) moves left as far as it needs to
-      // fit, two spaces in at the least; the head then stands on a line of its own.
-      if (visible(l) > width - h) {
-        if (first) out.push(head.trimEnd());
-        out.push(`${' '.repeat(Math.max(2, Math.min(h, width - visible(l))))}${l}`);
-      } else out.push(first ? `${head}${l}` : `${' '.repeat(h)}${l}`);
-    });
+    columnLines(para, width - h).forEach((l, j) => out.push(i === 0 && j === 0 ? `${head}${l}` : `${' '.repeat(h)}${l}`));
   }
   return out;
 }
@@ -98,8 +119,9 @@ function hanging(head, text, width, { minText = 30, fallbackIndent = 2 + LABEL +
 /**
  * A message for the terminal (a refusal, warning, error, next step or footer), wrapped to `width`
  * at spaces only. The text starts after `head` and later lines hang under the end of `head`, or
- * two spaces in when there is no head. A word longer than a line (a path, a hash, a URL, a flag)
- * gets a line of its own and is never broken; no-break spaces keep a command's words together.
+ * two spaces in when there is no head. After a head, a word wider than the text column (a path, a
+ * hash, a URL) wraps inside that column; with no head, a word longer than a line gets a line of
+ * its own and is never broken. No-break spaces keep a command's words together.
  */
 export function messageLines(head, text = '', width = 100) {
   // "npx frai seal" stays on one line.

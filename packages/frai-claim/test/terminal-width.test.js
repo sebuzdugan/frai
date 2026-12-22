@@ -78,10 +78,23 @@ describe('a command and what it does', () => {
 });
 
 describe('an aligned row', () => {
-  it('hangs its text under the label column; a word wider than the column moves left to fit', () => {
+  it('hangs its text under the label column; a word wider than the column wraps inside it (KN4-7)', () => {
     const path = '/Users/someone/projects/agent/.frai/results/approvals/2026-12-22T06-02-11Z/result.json';
-    const lines = row('Saved', `the result is in ${path}`, { width: 100 });
-    expect(widest(lines)).toBeLessThanOrEqual(100);
-    expect(lines.some((l) => l.trim() === path)).toBe(true);
+    for (const width of [52, 60, 100]) {
+      const lines = row('Saved', `the result is in ${path}`, { width });
+      expect(widest(lines)).toBeLessThanOrEqual(width);
+      // Every line after the first starts at the value column (15), never further left or right.
+      expect(lines[0]).toMatch(/^  Saved {8}\S/);
+      for (const l of lines.slice(1)) expect(l).toMatch(/^ {15}\S/);
+      expect(lines.slice(1).map((l) => l.slice(15)).join('')).toBe(path);
+    }
+    // A value that is one long word starts on the label's line, not on a line of its own.
+    const url = 'http://127.0.0.1:4410/frai/control-switch-with-a-long-path';
+    const one = row('Control switch', url, { width: 52, labelWidth: 16 });
+    expect(one).toEqual([`  Control switch  ${url.slice(0, 34)}`, `${' '.repeat(18)}${url.slice(34)}`]);
+    // Colour codes take no room: a dim path wraps at the same place as a plain one.
+    const st = report.makeStyle(true);
+    const dim = row('Saved', st.dim(path), { st, width: 60 }).map((l) => l.replace(/\x1b\[[0-9;]*m/g, ''));
+    expect(dim).toEqual(row('Saved', path, { width: 60 }));
   });
 });

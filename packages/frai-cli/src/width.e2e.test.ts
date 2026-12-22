@@ -173,6 +173,11 @@ const commands = (): [string, string[]][] => [
   ['report', ['report', 'frai-evidence.frai', '--out', 'r.html']],
   ['report, does not check out', ['report', 'tampered.frai', '--out', 'r2.html']],
   ['unknown command', ['chek', 'example.com']],
+  // Round 4: a bad number in an option, demo --runs 0, report with --fetch-keys.
+  ['test --runs abc', ['test', 'approvals', '--runs', 'abc']],
+  ['demo --runs 0', ['demo', '--runs', '0']],
+  ['demo-agent --port abc', ['demo-agent', '--port', 'abc']],
+  ['report --fetch-keys, offline', ['report', 'self-tested.frai', '--fetch-keys', 'http://127.0.0.1:1/frai-keys.json', '--out', 'r3.html']],
 ];
 
 describe.skipIf(!hasPython || !existsSync(CLI))('KX-7: every screen fits the terminal', () => {
@@ -200,6 +205,24 @@ describe.skipIf(!hasPython || !existsSync(CLI))('KX-7: every screen fits the ter
     }
     expect(wide).toEqual([]);
     expect(noValue).toEqual([]);
+    // KN4-7: a value too wide for its column (a URL, a path) wraps in that column: each later line
+    // of the permit summary starts at the value column, never further left or right.
+    const shifted: string[] = [];
+    for (const x of results.filter((r) => r.id === 'init --permit')) {
+      const all = x.lines.map(([, l]) => l);
+      const body = all.slice(all.findIndex((l) => /^  Agent /.test(l)), all.findIndex((l) => l.startsWith('Next: ')));
+      expect(body.length, `${x.cols} cols`).toBeGreaterThan(6);
+      for (const l of body) if (!/^  [A-Z]/.test(l) && !/^ {18}\S/.test(l)) shifted.push(`${x.cols} cols: ${l}`);
+    }
+    for (const x of results.filter((r) => r.id === 'test approvals')) {
+      const at = x.lines.findIndex(([, l]) => /^  Saved /.test(l));
+      expect(at, `${x.cols} cols`).toBeGreaterThan(-1);
+      for (const [, l] of x.lines.slice(at + 1)) {
+        if (!/^ {3}/.test(l)) break;
+        if (!/^ {15}\S/.test(l)) shifted.push(`${x.cols} cols, Saved: ${l}`);
+      }
+    }
+    expect(shifted).toEqual([]);
     // The screens that matter most were seen at each width.
     for (const cols of WIDTHS) expect(results.filter((x) => x.cols === cols).map((x) => x.id)).toEqual(commands().map(([id]) => id));
   }, 300_000);
