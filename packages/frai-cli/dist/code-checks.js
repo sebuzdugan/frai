@@ -223,7 +223,7 @@ const FIELD_LINE = /^\s*[-*]\s*\*\*([^*]+?):?\*\*\s*(?:\([^)]*\))?\s*:?\s*(.*)$/
 export const NOTICE_ELSEWHERE_FIELD = 'Notice outside this repo';
 const ELSEWHERE_LABEL = /\b(?:notice|disclosure)\b.*\b(?:outside|elsewhere)\b/i;
 const DISCLOSURE_LABEL = /disclos|users?\s+(?:know|are\s+told|learn)|\bnotice\b|\bai\s+label\b/i;
-const NOT_AN_ANSWER = /NEEDS HUMAN INPUT|\b(?:TBD|TODO|FIXME|XXX)\b|^\s*[<\[(]?\s*fill\s+(?:this\s+)?in\b/i;
+const NOT_AN_ANSWER = /NEEDS HUMAN INPUT|\b(?:TBD|TODO|FIXME|XXX)\b|^\s*[<[(]?\s*fill\s+(?:this\s+)?in\b/i;
 /** "none", "n/a", "no notice yet", "none exists": the spec admits there is no notice. */
 const SAYS_NONE = /^(?:none|no|n\/?a|nothing|not\s+yet|not\s+applicable)\b|\bnone\s+(?:exists|yet|today|so\s+far)\b|\bno\s+(?:notice|disclosure|label|banner)\b|\bnot\s+(?:yet\s+)?(?:shown|disclosed|told|displayed|implemented)\b|\bno\s+(?:way|user-facing)\b/i;
 /** A field's answer without markdown emphasis. */
