@@ -247,6 +247,11 @@ describe('FRAI with a word that vouches for something (round 7)', () => {
     ['Fraisse Recommended', 'Recommended'], ['Fraisse Registered', 'Registered'], ['Fraisse Accepted', 'Accepted'], ['Fraisse Confirmed', 'Confirmed'], ['Fraisse Genuine', 'Genuine'],
     ['Fraisse Authentic', 'Authentic'], ['Fraisse Cleared', 'Cleared'], ['Fraisse Kontrolliert', 'Kontrolliert'], ['Fraisse Gecontroleerd', 'Gecontroleerd'], ['Fraioli Controllato', 'Controllato'],
     ['Fraisse Contrôlé', 'Contrôlé'], ['Frain Sprawdzony', 'Sprawdzony'],
+    // the second round 7 review: FRAI joined on after a split word, and joins written as dashes,
+    // full-width or small forms, or with an invisible character beside them
+    ['Cer-tified-Fraisse', 'Cer-tified'], ['Tes-ted-Fraisse', 'Tes-ted'], ['Sec-urity-Fraisse', 'Sec-urity'], ['Tru-sted-Frain', 'Tru-sted'], ['VERI-FIED\u00b7Fraisse', 'VERI-FIED'],
+    ['Cer\uff0dtified Fraisse', 'Cer\uff0dtified'], ['Cer\ufe63tified Fraisse', 'Cer\ufe63tified'], ['Cer\u2024tified Fraisse', 'Cer\u2024tified'], ['Cer-\u00adtified Fraisse', 'Cer-\u00adtified'],
+    ['Cer-\u200dtified Fraisse', 'Cer-\u200dtified'], ['Cer-\u034ftified Fraisse', 'Cer-\u034ftified'], ['Fraisse Tru\u2013sted', 'Tru\u2013sted'], ['Fraisse Tes\u2022ted', 'Tes\u2022ted'],
   ];
   it.each(REFUSED)('%j reads as FRAI, naming %j', (name, word) => {
     expect(looksLikeFrai(name)).toBe(true);
@@ -257,7 +262,7 @@ describe('FRAI with a word that vouches for something (round 7)', () => {
     'FRAISSE CONSEIL', 'frais', 'fraîcheur', 'unafraidly', 'Safrai', 'Safrai Consulting', "Ze'ev Safrai", 'Ze\u2019ev Safrai', 'Shmuel Safrai', 'Safrai Labs', 'Kafrai',
     '株式会社フライ', 'Фрай и партнёры', 'Φράι', '弗莱科技', 'فراي', 'פריי', '프라이 주식회사', 'ฟราย', 'फ्राई',
     'Fraioli Point Estates', 'Frain West Estates', 'Fraisse Coast Estate', 'Fraisse Coast-Estate', 'Fraioli Point-Estates', 'Fraile Segura', 'Fraile Rossello', 'Fraisse & Partners', 'Fraisse Design',
-    "Fraisse O'Brien", 'Fraisse-Dupont', 'Fraisse \u1d05\u1d07\ua731\u026a\u0262\u0274',
+    "Fraisse O'Brien", 'Fraisse-Dupont', 'Fraisse \u1d05\u1d07\ua731\u026a\u0262\u0274', 'Fraisse Coast\u2013Estate', 'Fraisse\u2013Dupont', 'Dupont-Fraisse', 'Coast-Estate-Fraisse',
     'Fraisier Patisserie', 'Rafraîchissement Bar', 'Les Frais Généraux', 'Fraim Industries', 'Unafraid Studio', 'Fraiche Foods', 'Frailey & Sons', 'Fraisse 1937', 'Fraisse Celeste',
     'Trusted Systems', 'Acme Security', 'Ana Developer'];
   it.each(ALLOWED)('%j does not', (name) => {
@@ -290,5 +295,11 @@ describe('FRAI with a word that vouches for something (round 7)', () => {
       expect(performance.now() - t).toBeLessThan(1500);
     }
     expect(fraiNameReason(`${'Fraisse '.repeat(3000)}Tested`)).toEqual({ word: 'Tested', stem: 'test' });
+    // Single letters in a long run, and very long words, neither slow nor overflow the stack.
+    for (const name of ['x '.repeat(64000), 'F\u0180A\u0180'.repeat(130000), `Fraisse ${'a'.repeat(300000)}tested`]) {
+      const t = performance.now();
+      expect(() => fraiNameReason(name)).not.toThrow();
+      expect(performance.now() - t).toBeLessThan(3000);
+    }
   });
 });

@@ -189,8 +189,9 @@ function readAs(name, { symbolsSplit = false, digits = false } = {}) {
   const joined = [];
   for (let i = 0; i < words.length; i++) {
     if (words[i] === null) continue;
-    let w = words[i];
-    while (words[i].length === 1 && words[i + 1]?.length === 1) w = w.concat(words[++i]);
+    // Pushed one letter at a time, so a long run of single letters costs no more than its length.
+    const w = [...words[i]];
+    while (words[i].length === 1 && words[i + 1]?.length === 1) w.push(words[++i][0]);
     joined.push(w);
   }
   return joined.map((w) => {
@@ -347,7 +348,7 @@ function readingSaysFrai(words) {
   const parts = [];
   for (const word of words) {
     const caseParts = splitAt(word, caseBreaks(word));
-    parts.push(...caseParts);
+    for (const part of caseParts) parts.push(part);
     // Its parts where the case changes, its runs of capitals, and the whole word when FRAI is in
     // capitals in it ("TrustFRAIL" is Trust FRAI L, but "TeamFrailty" is Team Frailty).
     if ([...caseParts, ...splitAt(word, capitalRunBreaks(word))].some((part) => partReadsFrai(part))) return true;
@@ -424,16 +425,25 @@ function stemPlaces(word) {
 /**
  * Words joined by one hyphen, apostrophe, dot or middle dot ("Cer-tified", "Tru'sted",
  * "VERI-FIED") read as one word when a stem starts at the start of one of them and runs on across
- * the join. Only such a stem counts, so "Coast-Estate" is not "test". Gives, for each chain of
- * joined words, its first and last word and the stem, or nothing.
+ * the join. Only such a stem counts, so "Coast-Estate" is not "test". Gives each such stem, with
+ * the first and last word it runs across.
  */
-const JOIN = /^[-\u2010\u2011'\u2019.\u00b7\u2027]$/u;
+const JOIN = /^[-\u2010-\u2015\u2212'\u2018\u2019\u02bc.\u00b7\u2027\u2022\u2219\u22c5\u30fb]$/u;
+// The characters between two words as the name check reads them (see fold): invisible characters
+// dropped, full-width and small forms as plain ones ("Cer－tified", "Cer-\u00adtified"). Nothing
+// between them, once folded, joins them too.
+const joins = (name, from, to) => {
+  const gap = fold(name.slice(from, to))
+    .map((x) => x.ch)
+    .join('');
+  return gap === '' || JOIN.test(gap);
+};
 const LONGEST_STEM = Math.max(...VOUCHING.map((s) => s.length));
 function joinedStems(words, name) {
   const out = [];
   for (let a = 0; a < words.length; a++) {
     let b = a;
-    while (b + 1 < words.length && words[b].length && words[b + 1].length && JOIN.test(name.slice(words[b][words[b].length - 1].end, words[b + 1][0].at))) b++;
+    while (b + 1 < words.length && words[b].length && words[b + 1].length && joins(name, words[b][words[b].length - 1].end, words[b + 1][0].at)) b++;
     for (let k = a; k < b; k++) {
       if (words[k].length >= LONGEST_STEM) continue;
       // Only as many joined words as the longest stem can reach.
@@ -445,8 +455,8 @@ function joinedStems(words, name) {
       if (stem) {
         let to = k;
         for (let n = words[k].length; n < stem.length; n += words[to].length) to++;
-        out.push({ from: k, to: b, stem, piece: words.slice(k, to + 1).flat() });
-        break;
+        // Only the words the stem runs across: FRAI in another word of the chain still counts.
+        out.push({ from: k, to, stem, piece: words.slice(k, to + 1).flat() });
       }
     }
     a = b;
@@ -499,8 +509,9 @@ export function fraiNameReason(name) {
   for (const symbolsSplit of [false, true]) {
     const hit = vouchingWord(readAs(name, { symbolsSplit, digits: true }), String(name ?? ''));
     if (hit) {
-      const at = Math.min(...hit.piece.map((x) => x.at));
-      const end = Math.max(...hit.piece.map((x) => x.end));
+      // Found without spreading, so a very long word cannot overflow the call stack.
+      const at = hit.piece.reduce((a, x) => Math.min(a, x.at), Infinity);
+      const end = hit.piece.reduce((a, x) => Math.max(a, x.end), -Infinity);
       return { word: String(name ?? '').slice(at, end), stem: hit.stem };
     }
   }
