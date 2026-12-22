@@ -463,7 +463,10 @@ function stemPlaces(word) {
     if (word[q].wild && q + 1 < cs.length) add(wildBefore, letterKey(cs[q + 1]), q);
   }
   const firstIn = (list, stem) => list?.find((q) => stemAt(word, cs, q, stem)) ?? -1;
-  const lastIn = (list, stem) => list?.findLast((q) => stemAt(word, cs, q, stem)) ?? -1;
+  const lastIn = (list, stem) => {
+    for (let k = (list?.length ?? 0) - 1; k >= 0; k--) if (stemAt(word, cs, list[k], stem)) return list[k];
+    return -1;
+  };
   return VOUCHING.map((stem) => {
     const a = byLetter.get(letterKey(stem[0]));
     const b = wildBefore.get(letterKey(stem[1]));
@@ -474,18 +477,19 @@ function stemPlaces(word) {
 }
 
 /**
- * Words joined by one hyphen, apostrophe, dot or middle dot ("Cer-tified", "Tru'sted",
- * "VERI-FIED") read as one word when a stem starts at the start of one of them and runs on across
+ * Words joined by one hyphen, apostrophe, dot, middle dot or stroke ("Cer-tified", "Tru'sted",
+ * "VERI-FIED", "Cer|tified") read as one word when a stem starts at the start of one of them and runs on across
  * the join. Only such a stem counts, so "Coast-Estate" is not "test". Gives each such stem, with
  * the first and last word it runs across.
  */
-const JOIN = /^[-\u2010-\u2015\u2212'\u2018\u2019\u02bc.\u00b7\u2027\u2022\u2219\u22c5\u30fb]$/u;
+const JOIN = /^[-\u2010-\u2015\u2212'\u2018\u2019\u02bc.\u00b7\u2027\u2022\u2219\u22c5\u30fb|]$/u;
 // The characters between two words as the name check reads them (see fold): invisible characters
 // dropped, full-width and small forms as plain ones ("Cer－tified", "Cer-\u00adtified"). Nothing
-// between them, once folded, joins them too.
+// between them, once folded, joins them too. Fold gives a stroke ("Cer|tified", "Cer\u2502tified") as
+// a marker, not a character: it is written as "|" here, which joins (round 8; it threw before).
 const joins = (name, from, to) => {
   const gap = fold(name.slice(from, to))
-    .map((x) => x.ch)
+    .map((x) => (x.ch === STROKE ? '|' : x.ch))
     .join('');
   return gap === '' || JOIN.test(gap);
 };

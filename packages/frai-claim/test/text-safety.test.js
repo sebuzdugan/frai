@@ -396,6 +396,17 @@ describe('round 8: scripts, fillers and letter case', () => {
   it.each(['Fraisse', 'Frain', 'Fraioli', 'Safrai', 'Fraisse-Dupont', "Ze'ev Safrai", 'frais', 'fraîcheur', 'unafraidly', 'FrailSystems', 'Fra1sse', 'Fraisse SA', 'IBM Fraisse'])('%j passes', (name) => {
     expect(fraiNameReason(name)).toBe(null);
   });
+  // A stroke between two words threw a TypeError in the join check (rounds 7 and 8, found by the
+  // site's random names): verify and seal must answer, never throw. A stroke now joins words as a
+  // hyphen does, so "Cer|tified" is the stem "cert".
+  it.each([
+    ['Fraisse Cer|tified', 'Cer|tified'], ['Cer\u2502tified Fraisse', 'Cer\u2502tified'], ['gold reconnu point|fraisse', 'reconnu'], ['Fraioli Estates|Safrai', 'Estates|Safrai'],
+    ['point|safrai', null], ['fraioli|estates', null], ['Fraisse Coast|Estate', null], ['A | B Testing', null],
+  ])('%j gives an answer (%j)', (name, word) => {
+    expect(() => fraiNameRefusal(name)).not.toThrow();
+    expect(fraiNameReason(name)?.word ?? null).toBe(word);
+    expect(() => verifyEvidence({ bytes: resigned((m) => (m.issuer.name = name)), fraiKeys: noKeys })).not.toThrow();
+  });
 });
 
 describe('round 8: refusals name the whole word and lead to a name that passes (KN7-2)', () => {
