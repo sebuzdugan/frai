@@ -1,6 +1,6 @@
 {
   "name": "frai-gate",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Responsible AI Gate for specs - deterministic validator plus a Claude Agent SDK pipeline that drafts and reviews the gate",
   "type": "module",
   "main": "dist/index.js",
@@ -19,7 +19,7 @@
   "scripts": {
     "build": "tsc --project tsconfig.json",
     "dev": "tsx --watch src/cli.ts",
-    "lint": "eslint .",
+    "lint": "eslint --no-error-on-unmatched-pattern . && tsc --noEmit",
     "start": "tsx src/cli.ts",
     "test": "vitest run"
   },

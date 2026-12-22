@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc --project tsconfig.json",
     "dev": "tsx --watch src/cli/run.ts",
-    "lint": "eslint .",
+    "lint": "eslint --no-error-on-unmatched-pattern . && tsc --noEmit",
     "start": "tsx src/cli/run.ts"
   },
   "dependencies": {

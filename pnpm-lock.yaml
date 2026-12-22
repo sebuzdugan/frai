@@ -88,7 +88,7 @@ importers:
         specifier: ^0.0.5
         version: link:../frai-core
       frai-gate:
-        specifier: ^0.0.3
+        specifier: ^0.0.4
         version: link:../frai-gate
       inquirer:
         specifier: ^8.2.6

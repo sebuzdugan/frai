@@ -6,6 +6,10 @@ Changes by package and release. Dates are release dates; "unreleased" means the 
 
 The claim kit: test the Yes answers you gave about your AI agent.
 
+- A verdict is always shown with the sentence that was tested, worked out from the pack and its settings. When `--claim-text` is another sentence, `frai test`, `seal`, `verify` and the HTML report show both, labelled, and `--json` has `tested_claim`. The signed file is unchanged.
+- `frai seal --withhold` refuses a run ID that is not in the results and names it; before, that run stayed in the file.
+- `frai draft` says where the code goes in each case: to Anthropic with your own Claude, or to frai.cc.
+- `frai setup --key` keeps the rest of `.env` and of the global config (frai-core 0.0.5).
 - `frai demo`: tests a bundled test agent with two planted bugs, offline, in under a minute. `--fixed` for the build without them.
 - `frai init --permit`: writes `frai.permit.json` (agent, sandbox, who authorised the test, run budget, expiry, allowed hosts). Nothing runs without it. Plain `frai init` still writes `FRAI-SPEC.md`.
 - `frai test approvals` and `frai test audit-log`: every task with the control ON, then OFF, graded by plain code. The pass rule is hashed before the first run. Prints Holds, Fails or Too close to call, with the runs that missed.
@@ -60,8 +64,14 @@ The engine behind the claim kit. Node 18+, no runtime dependencies.
 - `renderReportHtml`: a self-contained HTML report (light and dark, prints on A4, reads on a phone).
 - Two reference test agents (Node, and Python with the standard library only) with planted bugs.
 
+## frai-gate 0.0.4 (unreleased)
+
+- `frai-gate --help` wraps to the terminal, at most 100 columns, and says that the smart commands send the code they read to Anthropic.
+- Package metadata points at the current repository.
+
 ## frai-core 0.0.5 (unreleased)
 
+- `setLocalApiKey` changes only the `OPENAI_API_KEY` line of `.env`, and `setGlobalApiKey` only that setting of the global config; before, each wiped every other setting. Comments, line ends, `export`, permissions and symlinks stay.
 - Scanner finds raw HTTP calls to AI provider APIs and provider base URLs read from env vars.
 
 ## frai 1.3.4
