@@ -119,7 +119,7 @@ function barsHtml({ bars, note }) {
 /** A note on a claim whose words name another amount than the line it was tested with (KX-1). */
 function amountNote(p) {
   const m = claimAmountMismatch(p.pack, p.rule?.body?.params, typeof p.claim?.text === 'string' ? p.claim.text : '');
-  return m ? `<p class="amount-note" role="note"><b>Note:</b> ${esc(amountWarning(p.pack, m).replace(/^The \S+ claim says/, 'The claim says'))}</p>` : '';
+  return m ? `<p class="amount-note" role="note"><b>Note:</b> ${esc(amountWarning(p.pack, m).replace(/^The \S+ claim (says|names)/, 'The claim $1'))}</p>` : '';
 }
 
 

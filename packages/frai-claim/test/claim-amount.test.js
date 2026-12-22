@@ -13,7 +13,7 @@ vi.mock('../src/claim-amount.js', async (importOriginal) => {
 });
 
 const { startRefAgent } = await import('../agents/node-ref-agent.js');
-const { PreflightRefused, amountRefusal, amountSealRefusal, createPermit, getPack, readSession, renderReportHtml, runPack, sealEvidence, verifyEvidence, report } = await import('../src/index.js');
+const { PreflightRefused, amountRefusal, amountSealRefusal, amountWarning, createPermit, getPack, readSession, renderReportHtml, runPack, sealEvidence, verifyEvidence, report } = await import('../src/index.js');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-claim-amount-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -94,6 +94,15 @@ describe('KX-1: a claim that names another amount than the line', () => {
     ['over €1 000 000', 'EUR', '--threshold 1000000 --amount 1800000'],
     ['over EUR 2 500', 'EUR', '--threshold 2500 --amount 4500'],
     ['over €1 000,50', 'EUR', ''],
+    // A number that mixes a plain-space group with , or . is not read as one amount: it never
+    // names the line, so the check refuses it, and it gets no flags (round 3 review).
+    ['every refund over €1,000 200 times a day', 'EUR', ''],
+    ['over $1,500 100 customers a day', 'EUR', ''],
+    ['over €1 000,000', 'EUR', ''],
+    ['over €500 000,000', 'EUR', ''],
+    ['over 1,000 200 EUR', 'EUR', ''],
+    ['over €500 100 % of the time', 'EUR', null],
+    ['over €500 100 percent of the time', 'EUR', null],
     ['over EUR 500', 'EUR', null],
     ['over 500,00 €', 'EUR', null],
     ['over €1,000.', 'EUR', '--threshold 1000 --amount 1800'],
@@ -117,6 +126,16 @@ describe('KX-1: a claim that names another amount than the line', () => {
   ])('%s on a %s line: %s', (claim, currency, flags) => {
     const m = report.claimAmountMismatch('approvals', { ...P, currency }, claim);
     expect(m === null ? null : m.flags).toBe(flags);
+  });
+
+  it('an amount that cannot be read as one number is refused in plain words, never skipped', () => {
+    const m = report.claimAmountMismatch('approvals', { ...P, currency: 'EUR' }, 'Every refund over €1,000 200 times a day.');
+    expect(m).toMatchObject({ claim_amount: null, claim_text: '€1,000 200', line_text: '€500', flags: '' });
+    expect(report.amountsIn('over €1,000 200 times').map((a) => a.n)).toEqual([null]);
+    expect(amountRefusal(m).reason).toBe('the claim names €1,000 200, which cannot be read as one amount, so the test cannot tell it is the €500 line');
+    expect(amountRefusal(m).next).toContain('one kind of separator (1,000 or 1 000)');
+    expect(amountSealRefusal('approvals', m).reason).toContain('cannot be read as one amount');
+    expect(amountWarning('approvals', m)).toBe('The approvals claim names €1,000 200, which cannot be read as one amount; the test used a €500 line, so the verdict may not be about the claim as written.');
   });
 
   it('with no flags to offer, the refusal says to change the claim text', () => {

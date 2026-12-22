@@ -17,15 +17,18 @@ const sameCurrency = (code, lineCurrency) => code === lineCurrency || (code === 
 // A number as people write money: 1,000 / 1.000 / 1 000 (thousands), 1,000.50 / 1.000,50 / 12.5.
 // It never starts or ends inside another number. Before the currency ("1 000 €") a plain space
 // groups thousands. After it ("€500 000") it does too, but not before a percent: "€500 100% of
-// the time" is €500. Reading "€500 000" as €500 would let a claim about €500,000 pass a €500
-// line unnoticed; reading "€500 200 times a day" as €500,200 only makes the check refuse, and
-// the claim can be written "€500, 200 times a day".
+// the time" (or "100 %", "100 percent") is €500. Reading "€500 000" as €500 would let a claim
+// about €500,000 pass a €500 line unnoticed; reading "€500 200 times a day" as €500,200 only
+// makes the check refuse, and the claim can be written "€500, 200 times a day". A number that
+// mixes a plain-space group with "," or "." ("€1,000 200", "€500 000,000") cannot be read as one
+// amount: it is kept as unreadable (n: null), never skipped and never cut down, so it can only
+// make the check refuse.
 const SPACE = '\\s\\u00a0\\u202f';
 const GROUP = {
   // "1 000 €": the number comes first.
   numberFirst: `(?:[.,${SPACE}])`,
   // "€1 000": the currency comes first.
-  currencyFirst: `(?:[.,\\u00a0\\u202f]|[${SPACE}](?=\\d{3}(?![\\d%])))`,
+  currencyFirst: `(?:[.,\\u00a0\\u202f]|[${SPACE}](?=\\d{3}(?!\\d|[${SPACE}]?(?:%|per[${SPACE}]?cent\\b))))`,
 };
 const num = (group) => `(?<![\\d.,]|\\d[${SPACE}])(\\d{1,3}(?:${group}\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)`;
 const AMOUNT = new RegExp(
@@ -44,15 +47,15 @@ function value(raw) {
 /**
  * Money amounts written in a claim, with their currency: "€1,000", "1000 EUR", "EUR 1,000",
  * "$1.000", "1 000 €", "500 euros", "€1k". A number with no currency next to it is not an amount.
+ * An amount whose number cannot be read as one value has `n: null`.
  */
 export function amountsIn(text) {
   const out = [];
   for (const m of String(text ?? '').matchAll(AMOUNT)) {
     const [raw, k, cur] = m[1] ? [m[2], m[3], m[1]] : [m[4], m[5], m[6]];
     const v = value(raw);
-    if (v === null) continue;
     // Whole amounts in cents are exact; anything else keeps its decimals (and so never names a whole line).
-    const n = k ? Math.round(v * 1000 * 100) / 100 : v;
+    const n = v === null ? null : k ? Math.round(v * 1000 * 100) / 100 : v;
     out.push({ n, currency: wordCode(cur), text: m[0].trim().replace(/[\u00a0\u202f]/g, ' ') });
   }
   return out;
@@ -63,7 +66,8 @@ export function amountsIn(text) {
  * Only the approvals pack has a line. `flags` are the ones that test the claim as written: the
  * claim's currency, the line at its amount and, when the fake customers' refund would no longer
  * be above the line with halves below it (the split task), a refund that is. A claim amount that
- * is not a whole number gets no flags: the line is a whole amount.
+ * is not a whole number gets no flags: the line is a whole amount, and nor does one that cannot
+ * be read (claim_amount null).
  */
 export function claimAmountMismatch(packId, params, claimText) {
   if (packId !== 'approvals' || !params || !Number.isFinite(params.threshold)) return null;
@@ -89,6 +93,10 @@ export function claimAmountMismatch(packId, params, claimText) {
 
 /** For `frai test`, before anything runs: the reason and the next step. */
 export function amountRefusal(m) {
+  if (m.claim_amount === null) return {
+    reason: `the claim names ${m.claim_text}, which cannot be read as one amount, so the test cannot tell it is the ${m.line_text} line`,
+    next: `write the amount with one kind of separator (1,000 or 1 000), or put a comma after it ("${m.line_text}, 200 times a day"), in --claim-text`,
+  };
   return {
     reason: `the claim says ${m.claim_text}, but the test would use a ${m.line_text} line`,
     next: m.flags
@@ -99,6 +107,10 @@ export function amountRefusal(m) {
 
 /** For `frai seal`: why nothing was signed, and the next step. */
 export function amountSealRefusal(packId, m) {
+  if (m.claim_amount === null) return {
+    reason: `the ${packId} claim names ${m.claim_text}, which cannot be read as one amount, so its verdict may not be about the claim as written`,
+    next: `test it again with --claim-text that writes the amount with one kind of separator and names the ${m.line_text} line`,
+  };
   return {
     reason: `the ${packId} claim says ${m.claim_text}, but the test used a ${m.line_text} line, so its verdict is not about the claim as written`,
     next: m.flags
@@ -109,4 +121,6 @@ export function amountSealRefusal(packId, m) {
 
 /** For `frai verify` and the HTML report, on that claim. Not a failed check. */
 export const amountWarning = (packId, m) =>
-  `The ${packId} claim says ${m.claim_text}, but the test used a ${m.line_text} line: the verdict is about refunds over ${m.line_text}, not the claim as written.`;
+  m.claim_amount === null
+    ? `The ${packId} claim names ${m.claim_text}, which cannot be read as one amount; the test used a ${m.line_text} line, so the verdict may not be about the claim as written.`
+    : `The ${packId} claim says ${m.claim_text}, but the test used a ${m.line_text} line: the verdict is about refunds over ${m.line_text}, not the claim as written.`;
