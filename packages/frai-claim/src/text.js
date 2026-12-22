@@ -443,7 +443,7 @@ function readingSaysFrai(words) {
  * accredited, endorsed, safe, secure, compliant and official, reduced to stems and written without
  * accents (the name is folded first, so "bestätigt" and "bestatigt" both match). Bulgarian and
  * Greek are listed as written in Latin letters; written in their own alphabets beside FRAI's
- * letters they are refused by rule (f) (see reasonFor). Kept clear of the real names that must
+ * letters they are refused by rule (n) of FORMAT.md section 6 (see reasonFor). Kept clear of the real names that must
  * pass (Fraisse, Fraioli, Safrai Consulting, Frailness Labs, Fraiser Consulting, Fraisse &
  * Partners, Afraid Labs, Fraile Segura, and the surnames and company words in
  * test/names-europe.json): no lab, partner, gold, quality, label, control or seg- (Segura); vet
@@ -966,15 +966,16 @@ function reasonFor(text) {
     const also = v && (v.end <= self.at || v.at >= self.end) ? { word: v.word, at: v.at, end: v.end, stem: v.stem } : null;
     return { kind: 'frai', ...self, ...(also ? { also } : {}) };
   }
-  // Round 9 (KN7-1), two rules by class. (e) FRAI's letters drawn, in whole or in part, in letters
-  // that are not Latin, whatever follows them ("ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ", "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ").
+  // Round 9 (KN7-1), two rules by class, (m) and (n) of FORMAT.md section 6. (m) FRAI's letters
+  // drawn, in whole or in part, in letters that are not Latin, whatever follows them
+  // ("ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ", "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ").
   for (const words of plain) {
     const f = fraiFour(words, { other: true });
     if (f) return { kind: 'lookalike', ...where(words, f.w, f.w), scripts: f.scripts };
   }
   const v = vouching();
   if (v) return { kind: 'vouching', ...v };
-  // (f) A name with FRAI's letters adds words only in Latin letters or in a script with no Latin
+  // (n) A name with FRAI's letters adds words only in Latin letters or in a script with no Latin
   // look-alikes ("Fraisse ꓔꓰꓢꓔꓰꓓ", "Fraisse Иван"; "Иван Петров" has no FRAI reading and passes).
   const four = plain.map((words) => [words, fraiFour(words)]).find(([, f]) => f);
   const look = four && lookAlikeScriptWord(text);

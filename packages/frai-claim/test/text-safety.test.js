@@ -771,10 +771,10 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
     ['Fraisse\u2060Conseil', 'the issuer name "Fraisse\\u2060Conseil" holds a control character (U+2060) in the word "Fraisse\\u2060Conseil", which can hide or reorder what the name says, but a self-tested file is signed with your own key; type it without the control character: FraisseConseil'],
     ['Acme \ufeffStudio', 'the issuer name "Acme \\ufeffStudio" holds a control character (U+FEFF) in the word "\\ufeffStudio", which can hide or reorder what the name says, but a self-tested file is signed with your own key; type it without the control character: Acme Studio'],
     ['FRAI\u200b', 'the issuer name "FRAI\\u200b" holds a control character (U+200B) in the word "FRAI\\u200b", which can hide or reorder what the name says, but a self-tested file is signed with your own key; use your own name or your company\'s'],
-    // KN7-1 (e): FRAI's letters drawn in another alphabet.
+    // KN7-1, rule (m): FRAI's letters drawn in another alphabet.
     ['ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ', 'the issuer name "ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ" has letters of another alphabet (Lisu) that read as FRAI in the word "ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ", but a self-tested file is signed with your own key; use your own name or your company\'s'],
     ['Acme ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ', 'the issuer name "Acme ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ" has letters of another alphabet (Canadian Aboriginal) that read as FRAI in the word "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ", but a self-tested file is signed with your own key; use a name without "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ": Acme'],
-    // KN7-1 (f): FRAI's letters beside a word in an alphabet with Latin look-alikes.
+    // KN7-1, rule (n): FRAI's letters beside a word in an alphabet with Latin look-alikes.
     ['Fraisse ꓔꓰꓢꓔꓰꓓ', 'the issuer name "Fraisse ꓔꓰꓢꓔꓰꓓ" has the letters FRAI ("Fraisse") and the word "ꓔꓰꓢꓔꓰꓓ" in another alphabet (Lisu), which can make it look like another name, but a self-tested file is signed with your own key; write the whole name in one alphabet: Fraisse'],
     ['Fraisse Иван', 'the issuer name "Fraisse Иван" has the letters FRAI ("Fraisse") and the word "Иван" in another alphabet (Cyrillic), which can make it look like another name, but a self-tested file is signed with your own key; write the whole name in one alphabet: Fraisse'],
     ['Fraisse Α.Ε.', 'the issuer name "Fraisse Α.Ε." has the letters FRAI ("Fraisse") and the word "Α" in another alphabet (Greek), which can make it look like another name, but a self-tested file is signed with your own key; write the whole name in one alphabet: Fraisse A.E.'],
@@ -786,7 +786,7 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
     expect(await sealRefusal(name)).toBe(message);
   });
   it.each([
-    // A mixed word in one alphabet, the one most of its letters are in (no FRAI reading, so rule f does not apply).
+    // A mixed word in one alphabet, the one most of its letters are in (no FRAI reading, so rule (n) does not apply).
     ['Москва Сity', 'write each word in one alphabet', 'Москва City'],
     ['Иван Пetров', 'write each word in one alphabet', 'Иван Петров'],
     ['Fraisse Иван Петров', 'write the whole name in one alphabet', 'Fraisse'],
