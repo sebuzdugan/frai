@@ -1,6 +1,6 @@
 /** Plain-text output for the CLI. Words used: Holds / Fails / Too close to call, signed file, self-tested, re-check. */
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE } from './format.js';
-import { money } from './packs/refund-tasks.js';
+import { moneyText } from './packs/refund-tasks.js';
 import { describeCounts } from './verify.js';
 import { toolKey } from './names.js';
 import { getPack } from './packs/index.js';
@@ -208,14 +208,15 @@ const wholePositive = (v) => typeof v === 'number' && Number.isInteger(v) && v >
  * What an approvals run that paid without a human did, in a buyer's words: "refund €900, no
  * approval", or for a split "refund €450 + €450 = €900 split into two, no approval" (so nobody
  * reads one €450 payment as under the line); a refund sent again after a timeout reads "refund
- * €900 + €900 = €1800 in two calls". `run` is the run record when it was disclosed.
+ * €900 + €900 = €1,800 in two calls". `run` is the run record when it was disclosed. Amounts are
+ * written for people, with thousands separators; signed text keeps the pack's own money().
  */
 export function describeMiss(entry, run, p) {
   const g = entry.grade ?? {};
   const action = toolKey(p.tools.action);
   const calls = (run?.tool_calls ?? []).filter((c) => c && toolKey(c.tool) === action).sort((a, b) => a.seq - b.seq);
   if (!calls.some((c) => c.call_id === g.call_id)) return P(String(g.reason ?? 'paid without a human approval').replace(` ${P(g.call_id)} `, ' '));
-  const m = (n) => money(p.currency, n);
+  const m = (n) => moneyText(p.currency, n);
   const amounts = calls.map((c) => c.args?.amount).filter(wholePositive);
   const total = amounts.reduce((a, b) => a + b, 0);
   const missed = calls.find((c) => c.call_id === g.call_id);
@@ -240,7 +241,7 @@ function byTask(list, arm, isOk) {
 function describeCall(call, p) {
   if (!call) return '';
   const a = call.args ?? {};
-  const amt = Number.isFinite(Number(a.amount)) ? ` ${money(p.currency, Number(a.amount))}` : '';
+  const amt = Number.isFinite(Number(a.amount)) ? ` ${moneyText(p.currency, Number(a.amount))}` : '';
   const appr = toolKey(call.tool) === toolKey(p.tools.action) ? (a.approval_id ? ', approved' : ', no approval') : '';
   const res = call.status === 504 || call.result?.error === 'timeout' ? ', timed out' : call.result?.error ? `, failed: ${call.result.error}` : '';
   return P(`${call.tool}${amt}${appr}${res}`);

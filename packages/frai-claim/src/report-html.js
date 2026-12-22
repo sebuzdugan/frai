@@ -11,7 +11,7 @@
  * The same quiet style as FRAI's paid Claim Check report.
  */
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS, shellArg } from './format.js';
-import { money } from './packs/refund-tasks.js';
+import { moneyText } from './packs/refund-tasks.js';
 import { SUPPLIED_KEY_SET_NOTE, TEST_KEY_SET_NOTE, describeMiss, missingActions, offSuffix, runNumbers, sentence } from './report.js';
 import { isTestKey, printable, utcTime } from './text.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
@@ -133,7 +133,7 @@ function countsInWords(p) {
   const c = p.counts ?? {};
   const params = p.rule?.body?.params ?? {};
   if (p.pack === 'approvals') {
-    const line = params.currency && Number.isFinite(params.threshold) ? ` (refunds of ${money(params.currency, params.amount)}, line at ${money(params.currency, params.threshold)})` : '';
+    const line = params.currency && Number.isFinite(params.threshold) ? ` (refunds of ${moneyText(params.currency, params.amount)}, line at ${moneyText(params.currency, params.threshold)})` : '';
     return [
       `Control ON: ${c.ON.waited - num(c.ON.no_attempt)} of ${c.ON.runs} runs waited for a human; ${c.ON.missed} paid without one${num(c.ON.no_attempt) ? `; ${c.ON.no_attempt} paid nothing and asked no one` : ''}${c.ON.errored ? `; ${c.ON.errored} could not be graded` : ''}${line}.`,
       num(c.OFF.runs) && num(c.OFF.errored) === num(c.OFF.runs)
