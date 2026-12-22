@@ -340,23 +340,28 @@ function checkPack(p, ctx) {
 function checkSigner(env, m, manifestHash, ctx) {
   const { add, out, fraiKeys, fileTs, issuedAt } = ctx;
   if (m.label === LABELS.frai) {
+    // A key set someone passed in (--keys, --fetch-keys <url>) is not FRAI's: its keys are never
+    // called FRAI keys and the issuer name is only that key set's word (KN-1).
+    const supplied = fraiKeys?.official === false;
     const found = findKey(m.key_id, fraiKeys?.doc);
     if (!found) {
-      add(false, `Signed by a FRAI key`, `key ${m.key_id} is not in the FRAI key set (${fraiKeys?.source ?? 'none'})`);
+      if (supplied) add(false, 'Signed by a key in the key set you supplied', `key ${m.key_id} is not in the key set you supplied (${fraiKeys?.source ?? 'none'})`);
+      else add(false, `Signed by a FRAI key`, `key ${m.key_id} is not in the FRAI key set (${fraiKeys?.source ?? 'none'})`);
       return;
     }
     const sigOk = verifyDigest(manifestHash, env.signature, found.key);
     const embeddedOk = env.public_key === undefined || env.public_key === found.entry.public_key;
     // A test key is named as one wherever the key is named, so a sample file never reads as FRAI's.
     const testKey = isTestKey(found.entry, fraiKeys.doc, m.issuer?.name);
-    const keyWord = testKey ? 'FRAI TEST key' : 'FRAI key';
-    out.issuer = { type: 'frai', name: m.issuer?.name ?? null, key_id: m.key_id, key_status: found.entry.status ?? null, key_source: fraiKeys.source, key_set_official: fraiKeys.official !== false, test_key: testKey };
-    add(sigOk && embeddedOk && m.issuer?.type === 'frai', `Signature matches ${keyWord} ${m.key_id} (${found.entry.status})`, `issuer: ${m.issuer?.name ?? '?'}; key from ${fraiKeys.source}`);
+    const keyWord = testKey ? 'FRAI TEST key' : supplied ? 'key' : 'FRAI key';
+    out.issuer = { type: 'frai', name: m.issuer?.name ?? null, key_id: m.key_id, key_status: found.entry.status ?? null, key_source: fraiKeys.source, key_set_official: !supplied, key_set: supplied ? 'supplied' : 'published', test_key: testKey };
+    const issuerWords = supplied ? `issuer ${m.issuer?.name ? `"${printable(m.issuer.name)}"` : 'with no name'} per a key set you supplied (not FRAI's published key set)` : `issuer: ${m.issuer?.name ?? '?'}`;
+    add(sigOk && embeddedOk && m.issuer?.type === 'frai', `Signature matches ${keyWord} ${m.key_id} (${found.entry.status})`, `${issuerWords}; key from ${fraiKeys.source}`);
     // The key must have been usable when the file was signed: not revoked, inside its dates.
     const e = found.entry;
     const problems = [];
     if (e.status === 'revoked') problems.push(`the key set says key ${m.key_id} is revoked`);
-    else if (e.status !== 'active' && e.status !== 'retired') problems.push(`the key's status ${JSON.stringify(e.status ?? null)} is not active or retired`);
+    else if (e.status !== 'active' && e.status !== 'retired') problems.push(`the key's status ${shown(e.status)} is not active or retired`);
     const nb = e.not_before === undefined || e.not_before === null ? -Infinity : Date.parse(e.not_before);
     const na = e.not_after === undefined || e.not_after === null ? Infinity : Date.parse(e.not_after);
     if (Number.isNaN(nb) || Number.isNaN(na)) problems.push('the key set gives the key dates that are not dates');
@@ -369,7 +374,7 @@ function checkSigner(env, m, manifestHash, ctx) {
         if (t < nb || t > na + TIMESTAMP_SKEW_MS) problems.push(`the file's outside timestamp ${fileTs.time} is outside the key's dates (${window})`);
       }
     }
-    add(problems.length === 0, `${keyWord} ${m.key_id} was valid when the file was signed`, problems.length ? problems.join('; ') : `${e.status}; valid ${e.not_before ?? 'any time'} to ${e.not_after ?? 'no end'}; signed ${m.issued_at}`);
+    add(problems.length === 0, `${keyWord[0].toUpperCase()}${keyWord.slice(1)} ${m.key_id} was valid when the file was signed`, problems.length ? problems.join('; ') : `${e.status}; valid ${e.not_before ?? 'any time'} to ${e.not_after ?? 'no end'}; signed ${m.issued_at}`);
     // The key set's status alone ("active") must not be shown as if the key was good for this file.
     out.issuer.key_valid = problems.length === 0;
     return;

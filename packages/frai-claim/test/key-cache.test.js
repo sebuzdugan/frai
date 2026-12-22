@@ -89,6 +89,6 @@ describe('KX-2: only https://frai.cc/.well-known/frai-keys.json is ever cached',
     const v = verifyEvidence({ bytes, fraiKeys: loadFraiKeySet(path.join(FIX, 'frai-test-keys.json')) });
     expect(v.ok).toBe(true);
     const out = formatVerify(v, 'frai-test-key.frai', { width: 400 }).join('\n');
-    expect(out).toMatch(/Signed by TEST key ed25519:[0-9a-f]{16} \(active\), from .*frai-test-keys\.json \(not FRAI's published key set\)\./);
+    expect(out).toMatch(/Signed by FRAI TEST key ed25519:[0-9a-f]{16} \(active\), from .*frai-test-keys\.json \(not FRAI's published key set\)\./);
   });
 });
