@@ -13,6 +13,7 @@
  */
 
 import { isTestKey } from './text.js';
+import { ENGINE, VERSION } from './version.js';
 
 export const EVIDENCE_FORMAT = 'frai-evidence/1';
 export const EVIDENCE_SCHEMA = 'https://frai.cc/schemas/frai-evidence/v1';
@@ -54,7 +55,7 @@ export function packEntry(result) {
  * same permit. `engagement`, `review` and `previous` are the optional signed sections FRAI's paid
  * Claim Check adds (src/engagement.js, FORMAT.md section 7); left out when not given.
  */
-export function buildManifest({ results, label, issuer, keyId, issuedAt = new Date().toISOString(), tool, build, engagement, review, previous }) {
+export function buildManifest({ results, label, issuer, keyId, issuedAt = new Date().toISOString(), tool = { name: 'frai-claim', version: VERSION, engine: ENGINE }, build, engagement, review, previous }) {
   if (!results.length) throw new Error('nothing to sign: no test results');
   if (!Object.values(LABELS).includes(label)) throw new Error(`label must be one of ${Object.values(LABELS).join(', ')}`);
   const first = results[0];

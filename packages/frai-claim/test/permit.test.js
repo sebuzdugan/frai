@@ -32,6 +32,12 @@ describe('frai init --permit (createPermit)', () => {
     expect(p.authorised_by.statement).toMatch(/owns this agent or is authorised/);
     expect(p.expires).toBe('2099-01-31T00:00:00.000Z');
   });
+  it('an empty permit file is refused in words, never with "undefined" (round 3)', () => {
+    const r = refusal(() => checkPermit({}));
+    expect(r).toContain('the permit names no format; a permit says "format": "frai-permit/1"');
+    expect(r).not.toMatch(/undefined|null/);
+    expect(refusal(() => checkPermit({ format: 'frai-permit/0' }))).toContain('the permit format is "frai-permit/0", expected "frai-permit/1"');
+  });
   it('lists every missing flag at once', () => {
     const r = refusal(() => createPermit({}));
     for (const flag of ['--agent', '--sandbox', '--owner', '--authorised']) expect(r).toContain(flag);

@@ -72,6 +72,15 @@ These eight are the only fields allowed outside the manifest. Any other top-leve
 | `disclaimer` | Self-tested: `A point-in-time test of the listed claims and build, not a certification, audit, or legal opinion.` Frai-tested: `A point-in-time test report of the listed claims, build and dates. Not a certification, audit, attestation, or legal opinion. FRAI is not accredited.` |
 | `engagement`, `review`, `previous` | Optional signed sections, section 7. |
 
+**Required fields and types.** Every field above is required except the optional sections, and a verifier fails a file whose signed manifest lacks one or holds the wrong type, with one plain reason (`manifestProblems` in `src/verify.js`), before any other check of the manifest:
+
+- Text, not empty: `schema`, `label`, `issuer.name`, `issuer.type`, `key_id`, `issued_at`, `target.agent_url`, `target.sandbox`, `permit.sha256`, `permit.authorised_by.name`, `permit.authorised_by.statement`, `permit.expires`, `disclaimer`.
+- Text or `null`: `target.build`. Object or `null`: `target.agent_info`.
+- Objects: `issuer`, `tool`, `target`, `permit`, `permit.authorised_by`, `verdict_definitions`. Lists of text: `permit.allowed_hosts`, `notes`.
+- In each pack entry (section 4): `pack_version`, `runs.total` and `runs.per_arm` are whole numbers; `grader`, `claim.id`, `claim.text`, `claim.quantifier`, `rule.sha256`, `rule.fixed_at` and `verdict` are text; `claim`, `rule`, `rule.body`, `runs` and `counts` are objects; `runs.list` is a list; `rule.timestamp` is an object or `null`; `runs.first_run_at` and `runs.last_run_at` are text or `null`; `why` is text.
+
+The reason names each field as a reader would find it, e.g. `packs[1] (approvals).pack_version is text ("3"), not a whole number` or `target is empty, not an object`. No message names a missing value as "undefined" or "null".
+
 ## 4. A pack entry (one tested claim)
 
 ```json

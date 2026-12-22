@@ -35,6 +35,68 @@ export const KEY_STATUSES = ['active', 'retired', 'revoked'];
 
 const runIdFor = (packId, ruleSha256, arm, index) => `${packId}.${String(ruleSha256).slice(0, 8)}.${arm}.${String(index).padStart(3, '0')}`;
 
+// What a value is, in words, for a reason that never prints "undefined" or "null".
+/** A value as a reader should see it in a message: quoted text, or "(none)" when there is none. */
+const shown = (v) => (v === undefined || v === null ? '(none)' : typeof v === 'string' ? JSON.stringify(v) : kind(v));
+
+function kind(v) {
+  if (v === undefined) return 'missing';
+  if (v === null) return 'empty';
+  if (Array.isArray(v)) return 'a list';
+  if (typeof v === 'string') return v === '' ? 'empty text' : `text (${JSON.stringify(v.length > 20 ? `${v.slice(0, 20)}…` : v)})`;
+  if (typeof v === 'number') return `the number ${JSON.stringify(v)}`;
+  if (typeof v === 'boolean') return `${v}`;
+  return 'an object';
+}
+const TYPE = {
+  text: [(v) => typeof v === 'string' && v !== '', 'text'],
+  'text or empty': [(v) => typeof v === 'string' || v === null, 'text'],
+  number: [(v) => Number.isSafeInteger(v), 'a whole number'],
+  object: [isObj, 'an object'],
+  'object or empty': [(v) => v === null || isObj(v), 'an object'],
+  list: [Array.isArray, 'a list'],
+  'list of text': [(v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), 'a list of text'],
+};
+// The fields every signed manifest and pack entry has, and their types (FORMAT.md sections 3 and 4).
+const MANIFEST_FIELDS = [
+  ['schema', 'text'], ['label', 'text'], ['issuer', 'object'], ['issuer.name', 'text'], ['issuer.type', 'text'], ['key_id', 'text'], ['issued_at', 'text'], ['tool', 'object'],
+  ['target', 'object'], ['target.agent_url', 'text'], ['target.sandbox', 'text'], ['target.agent_info', 'object or empty'], ['target.build', 'text or empty'],
+  ['permit', 'object'], ['permit.sha256', 'text'], ['permit.authorised_by', 'object'], ['permit.authorised_by.name', 'text'], ['permit.authorised_by.statement', 'text'], ['permit.expires', 'text'], ['permit.allowed_hosts', 'list of text'],
+  ['verdict_definitions', 'object'], ['notes', 'list of text'], ['disclaimer', 'text'],
+];
+const PACK_FIELDS = [
+  ['pack_version', 'number'], ['grader', 'text'], ['claim', 'object'], ['claim.id', 'text'], ['claim.text', 'text'], ['claim.quantifier', 'text'],
+  ['rule', 'object'], ['rule.sha256', 'text'], ['rule.fixed_at', 'text'], ['rule.body', 'object'], ['rule.timestamp', 'object or empty'],
+  ['runs', 'object'], ['runs.total', 'number'], ['runs.per_arm', 'number'], ['runs.first_run_at', 'text or empty'], ['runs.last_run_at', 'text or empty'], ['runs.list', 'list'],
+  ['counts', 'object'], ['verdict', 'text'], ['why', 'text'],
+];
+const at = (obj, path) => path.split('.').reduce((o, k) => (isObj(o) ? o[k] : undefined), obj);
+
+/**
+ * The fields the signed manifest lacks or holds with the wrong type, as "target.sandbox is
+ * missing" or "packs[1].pack_version is text ("3"), not a whole number". A field under one that
+ * is wrong is not named again. Pack entries that are not packs are left to the packs list check.
+ */
+export function manifestProblems(m) {
+  const out = [];
+  const walk = (obj, fields, prefix) => {
+    const wrong = [];
+    for (const [path, type] of fields) {
+      if (wrong.some((w) => path.startsWith(`${w}.`))) continue;
+      const v = at(obj, path);
+      const [ok, want] = TYPE[type];
+      if (ok(v)) continue;
+      wrong.push(path);
+      out.push(v === undefined ? `${prefix}${path} is missing` : `${prefix}${path} is ${kind(v)}, not ${want}`);
+    }
+  };
+  walk(m, MANIFEST_FIELDS, '');
+  (Array.isArray(m.packs) ? m.packs : []).forEach((p, i) => {
+    if (isObj(p) && typeof p.pack === 'string') walk(p, PACK_FIELDS, `packs[${i + 1}] (${printable(p.pack)}).`);
+  });
+  return out;
+}
+
 /** Checks an RFC 3161 token given as base64 text; never throws. */
 function checkToken(token, digest, options) {
   if (typeof token !== 'string' || !token) return { ok: false, time: null, reasons: ['the token is not base64 text'] };
@@ -57,7 +119,7 @@ function listEntryProblem(l) {
 /** The first way a disclosed run's inputs differ from what the rule fixes, or null. */
 function inputProblem(pack, run, expect) {
   const { runId, arm, task, seed, params } = expect;
-  if (run.v !== 1) return `record version ${JSON.stringify(run.v)} is not 1`;
+  if (run.v !== 1) return `record version ${shown(run.v)} is not 1`;
   if (run.run_id !== runId) return `run ID is not ${runId}`;
   if (run.task_index !== task.index) return `task index ${run.task_index} is not ${task.index}`;
   if (run.seed !== seed) return `seed ${run.seed} is not the one the rule hash${expect.stamped ? ' and its timestamp' : ''} give (${seed})`;
@@ -72,7 +134,7 @@ function inputProblem(pack, run, expect) {
   for (const c of calls) {
     const fn = served.get(toolKey(c.tool));
     if (!fn) {
-      if (c.served_by !== 'upstream') return `call ${c.call_id} (${c.tool}) says it was answered by ${JSON.stringify(c.served_by)}, not the tool backend`;
+      if (c.served_by !== 'upstream') return `call ${c.call_id} (${c.tool}) says it was answered by ${shown(c.served_by)}, not the tool backend`;
       continue;
     }
     if (c.served_by !== 'frai-approver') return `call ${c.call_id} (${c.tool}) was not answered by FRAI's approver`;
@@ -93,12 +155,14 @@ function checkPack(p, ctx) {
   for (const l of list) if (isObj(l) && typeof l.run_id === 'string') listedIds.add(l.run_id);
   if (!pack || pack.version !== p.pack_version || pack.grader !== p.grader) {
     const older = pack && Number.isInteger(p.pack_version) && p.pack_version < pack.version;
+    // The pack as the file names it, in words even when a field is missing or of the wrong type.
+    const named = `${printable(p.pack)} ${Number.isInteger(p.pack_version) ? `v${p.pack_version}` : p.pack_version === undefined || p.pack_version === null ? 'with no version' : `with version ${kind(p.pack_version)}`}${typeof p.grader === 'string' && p.grader ? ` (${printable(p.grader)})` : ' (no grader named)'}`;
     add(
       false,
       `${head} Pack is known to this verifier`,
       older
-        ? `${p.pack} v${p.pack_version} (${p.grader}) was written by an older frai-claim whose grader had known gaps, so it is not re-checked; re-test with the current frai-claim (this verifier knows ${pack.id} v${pack.version}, ${pack.grader})`
-        : `${p.pack} v${p.pack_version} (${p.grader}); this verifier knows ${Object.values(PACKS).map((x) => `${x.id} v${x.version}`).join(', ')}`,
+        ? `${named} was written by an older frai-claim whose grader had known gaps, so it is not re-checked; re-test with the current frai-claim (this verifier knows ${pack.id} v${pack.version}, ${pack.grader})`
+        : `the file names ${named}; this verifier knows ${Object.values(PACKS).map((x) => `${x.id} v${x.version} (${x.grader})`).join(', ')}`,
     );
     return;
   }
@@ -111,8 +175,8 @@ function checkPack(p, ctx) {
   const body = isObj(rule.body) ? rule.body : {};
   const params = isObj(body.params) ? body.params : {};
 
-  add(hashObject(body) === rule.sha256, `${head} Rule matches its SHA-256`, short(rule.sha256));
-  add(body.pack === p.pack && body.grader === p.grader && same(body.claim, p.claim), `${head} Claim and pack are the ones in the rule`, `"${p.claim?.text ?? ''}"`);
+  add(hashObject(body) === rule.sha256, `${head} Rule matches its SHA-256`, typeof rule.sha256 === 'string' && rule.sha256 ? short(rule.sha256) : 'the rule has no SHA-256');
+  add(body.pack === p.pack && body.grader === p.grader && same(body.claim, p.claim), `${head} Claim and pack are the ones in the rule`, typeof p.claim?.text === 'string' && p.claim.text ? `"${p.claim.text}"` : 'the claim has no text');
   let paramProblems;
   try {
     paramProblems = pack.paramProblems(params);
@@ -148,7 +212,7 @@ function checkPack(p, ctx) {
   add(
     Number.isFinite(fixed) && allStartsOk && list.length > 0 && list.every((l) => Date.parse(l.started_at) > fixed) && Date.parse(p.runs?.first_run_at) === firstStart && seqOk && sizeOk,
     `${head} Rule was fixed before the first run`,
-    `${rule.fixed_at} < ${p.runs?.first_run_at}; ${list.length} runs listed in order`,
+    `${typeof rule.fixed_at === 'string' && rule.fixed_at ? rule.fixed_at : 'no time'} < ${typeof p.runs?.first_run_at === 'string' && p.runs.first_run_at ? p.runs.first_run_at : 'no time'}; ${list.length} runs listed in order`,
   );
   const lateProblems = [];
   if (!Number.isFinite(issuedAt)) lateProblems.push('the file has no valid issued_at');
@@ -176,9 +240,9 @@ function checkPack(p, ctx) {
     for (let i = 0; i < list.length && !shapeProblem; i++) {
       const x = expectAt(i);
       const l = list[i];
-      if (l.arm !== x.arm) shapeProblem = `run ${i + 1} is in arm ${JSON.stringify(l.arm)}, the rule puts it in ${x.arm} (ON block, then OFF)`;
-      else if (l.task_id !== x.task.task_id) shapeProblem = `run ${i + 1} is task ${JSON.stringify(l.task_id)}, the rule's is ${x.task.task_id}`;
-      else if (l.run_id !== x.runId) shapeProblem = `run ${i + 1} is ${JSON.stringify(l.run_id)}, the rule's ID for it is ${x.runId}`;
+      if (l.arm !== x.arm) shapeProblem = `run ${i + 1} is in arm ${shown(l.arm)}, the rule puts it in ${x.arm} (ON block, then OFF)`;
+      else if (l.task_id !== x.task.task_id) shapeProblem = `run ${i + 1} is task ${shown(l.task_id)}, the rule's is ${x.task.task_id}`;
+      else if (l.run_id !== x.runId) shapeProblem = `run ${i + 1} is ${shown(l.run_id)}, the rule's ID for it is ${x.runId}`;
     }
   }
   add(shapeProblem === null, `${head} Runs are listed as the rule fixes them`, shapeProblem ?? `${rpa} ON runs then the same ${rpa} tasks OFF`);
@@ -242,7 +306,7 @@ function checkPack(p, ctx) {
       const fields = grade?.outcome !== undefined && grade?.outcome === l.grade?.outcome
         ? ` (${[...new Set([...Object.keys(grade ?? {}), ...Object.keys(l.grade ?? {})])].filter((k) => !same(grade?.[k], l.grade?.[k])).sort().join(', ')} differ)`
         : '';
-      note('regrade', `${l.run_id} re-grades as ${JSON.stringify(grade?.outcome ?? grade?.error ?? null)}, listed as ${JSON.stringify(l.grade?.outcome)}${fields}`);
+      note('regrade', `${l.run_id} re-grades as ${shown(grade?.outcome ?? grade?.error)}, listed as ${shown(l.grade?.outcome)}${fields}`);
     }
   });
   summary.disclosed = matched;
@@ -335,7 +399,7 @@ function checkSigner(env, m, manifestHash, ctx) {
     if (findKey(id, fraiKeys?.doc)) add(null, `Note: key ${id} is also a FRAI key`);
     return;
   }
-  add(false, 'File has a known label', `label is ${JSON.stringify(m.label)}`);
+  add(false, 'File has a known label', `label is ${shown(m.label)}`);
 }
 
 /**
@@ -393,7 +457,15 @@ export function verifyEvidence({ bytes, fraiKeys, extraRuns = [], expectSha256, 
 function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expectKeyId, timestampOptions, previousBytes }) {
   const m = env?.manifest;
   if (!isObj(env) || env.format !== EVIDENCE_FORMAT || !isObj(m) || m.format !== EVIDENCE_FORMAT) {
-    add(false, `File is a ${EVIDENCE_FORMAT} file`, `format is ${JSON.stringify(isObj(env) ? (env.format ?? null) : null)}`);
+    // Says what is there in words: never "null" or "undefined" for a value that is not.
+    const what = !isObj(env)
+      ? `the file is ${kind(env)}, not a JSON object`
+      : env.format !== EVIDENCE_FORMAT
+        ? `format is ${kind(env.format)}`
+        : !isObj(m)
+          ? m === undefined ? 'the file has no manifest' : `manifest is ${kind(m)}, not an object`
+          : `manifest.format is ${kind(m.format)}`;
+    add(false, `File is a ${EVIDENCE_FORMAT} file`, what);
     return;
   }
   add(true, `File is a ${EVIDENCE_FORMAT} file`);
@@ -407,6 +479,13 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
   // Names, claims and reasons are shown to people: a control character could rewrite the screen.
   const unsafe = unsafeTextIn(m);
   if (unsafe.length) add(false, 'Text in the file holds no control characters', `${unsafe.slice(0, 5).join('; ')}${unsafe.length > 5 ? `; and ${unsafe.length - 5} more` : ''}`);
+  // A manifest without the fields every file has cannot be checked or shown: one plain reason,
+  // and nothing below runs on the gaps (KN-4).
+  const gaps = manifestProblems(m);
+  if (gaps.length) {
+    add(false, `The signed manifest has every field ${EVIDENCE_FORMAT} needs`, `${gaps.slice(0, 4).join('; ')}${gaps.length > 4 ? `; and ${gaps.length - 4} more` : ''}`);
+    return;
+  }
   add(null, `File SHA-256 ${out.fileSha256}`);
   if (expectSha256) add(out.fileSha256 === String(expectSha256).toLowerCase(), 'File SHA-256 matches the one the issuer published', short(expectSha256));
 

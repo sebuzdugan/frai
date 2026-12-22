@@ -195,7 +195,8 @@ export const permitSha256 = (permit) => hashObject(permit);
 export function checkPermit(permit, { plannedRuns, used = 0, now = new Date() } = {}) {
   const reasons = [];
   if (!permit || typeof permit !== 'object') throw new PermitError(['the permit is empty']);
-  if (permit.format !== PERMIT_FORMAT) reasons.push(`the permit format is "${permit.format}", expected "${PERMIT_FORMAT}"`);
+  if (permit.format === undefined || permit.format === null || permit.format === '') reasons.push(`the permit names no format; a permit says "format": "${PERMIT_FORMAT}"`);
+  else if (permit.format !== PERMIT_FORMAT) reasons.push(`the permit format is ${JSON.stringify(permit.format)}, expected "${PERMIT_FORMAT}"`);
   const t = permit.target ?? {};
   if (!t.agent_url || !hostOf(t.agent_url)) reasons.push('the permit names no valid target agent URL');
   if (!t.sandbox) reasons.push('the permit names no sandbox or tenant');

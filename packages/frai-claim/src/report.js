@@ -365,8 +365,8 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     const tally = failed ? st.red(`${failed}\u00a0of\u00a0${checks.filter((c) => c.ok !== null).length}\u00a0checks\u00a0fail`) : st.dim(`${checks.filter((c) => c.ok === true).length}\u00a0checks\u00a0pass`);
     L.push('');
     // A verdict is only shown as a result when the whole file checks out; otherwise it is the file's word.
-    const verdict = p ? (v.ok ? verdictStyled(p.verdict, st).replace(/ /g, '\u00a0') : `file\u00a0says\u00a0${P(p.verdict).replace(/ /g, '\u00a0')}`) : '';
-    if (p) para(2, `${st.bold(P(group))}  ${verdict}  "${P(p.claim ?? '')}"  ${st.dim(`${P(p.disclosed)}\u00a0of\u00a0${P(p.total)}\u00a0runs\u00a0disclosed`)}  ${tally}`, 4);
+    const verdict = p ? (v.ok ? verdictStyled(p.verdict, st).replace(/ /g, '\u00a0') : `file\u00a0says\u00a0${P(p.verdict ?? "no verdict").replace(/ /g, '\u00a0')}`) : '';
+    if (p) para(2, `${st.bold(P(group))}  ${verdict}  ${p.claim ? `"${P(p.claim)}"` : st.dim('(no claim text)')}  ${st.dim(`${P(p.disclosed)}\u00a0of\u00a0${P(p.total)}\u00a0runs\u00a0disclosed`)}  ${tally}`, 4);
     else L.push(`  ${st.bold(P(group))}  ${tally}`);
     for (const c of checks) L.push(...hanging(`    ${mark(c.ok)} `, `${P(c.text)}${c.detail ? `  ${st.dim(`(${P(c.detail)})`)}` : ''}`, width, { minText: 20, fallbackIndent: 6 }));
   }
