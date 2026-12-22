@@ -61,12 +61,12 @@ const GROUP = {
 // A number never starts inside another one ("1.5" is not 5), but may follow the dot of a word
 // ("Fr.1000", "kr.500").
 const num = (group) => `(?<![\\d,]|\\d\\.|\\d[${SPACE}'’])(\\d{1,3}(?:${group}\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)(?!\\d)`;
-const times = (end) => `((?:[${SPACE}]?(?:thousand|million|billion)s?|[${SPACE}]?(?:mio|mn|bn|k|m))${end})?`;
+const multiplier = (end) => `((?:[${SPACE}]?(?:thousand|million|billion)s?|[${SPACE}]?(?:mio|mn|bn|k|m))${end})?`;
 const CURRENCY_AFTER = `[${SPACE}]?(?:[€₹¥]|(?:${CODES}|${WORDS})${NO_LETTER_AFTER})`;
 const AMOUNT = new RegExp(
-  `(?:(${NO_LETTER_BEFORE}(?:${PREFIXES})\\$|[€$£₹¥]|${NO_LETTER_BEFORE}(?:${CODES}|(?:${WORDS})\\.?(?=[${SPACE}]?\\d)))[${SPACE}]?${num(GROUP.currencyFirst)}${times(NO_LETTER_AFTER)})` +
+  `(?:(${NO_LETTER_BEFORE}(?:${PREFIXES})\\$|[€$£₹¥]|${NO_LETTER_BEFORE}(?:${CODES}|(?:${WORDS})\\.?(?=[${SPACE}]?\\d)))[${SPACE}]?${num(GROUP.currencyFirst)}${multiplier(NO_LETTER_AFTER)})` +
     // With the currency after the number, a code may touch the multiplier ("500kEUR").
-    `|(?:${num(GROUP.numberFirst)}(?:[.,][-–])?${times(`(?=${CURRENCY_AFTER})`)}[${SPACE}]?([€₹¥]|(?:${CODES}|${WORDS})${NO_LETTER_AFTER}))`,
+    `|(?:${num(GROUP.numberFirst)}(?:[.,][-–])?${multiplier(`(?=${CURRENCY_AFTER})`)}[${SPACE}]?([€₹¥]|(?:${CODES}|${WORDS})${NO_LETTER_AFTER}))`,
   'giu',
 );
 const timesOf = (w) => {
