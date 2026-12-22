@@ -95,7 +95,7 @@ expect "seal --issuer 'FRAISSE CONSEIL' -> refused, with the name in normal case
 expect "seal --issuer with Cyrillic look-alikes in a word -> refused" 2 'mixes letters of different alphabets \(Latin and Cyrillic\) in the word "FRAIТЕЅТЕD"' -- npx --no-install frai seal --issuer "FRAIТЕЅТЕD" --out mixed-script.frai
 expect "seal --issuer with a Hangul filler in a word -> refused" 2 'holds a blank character \(U\+3164\)' -- npx --no-install frai seal --issuer "FRAITESㅤTED" --out filler.frai
 # Round 9: a zero-width character is refused the same way, with the name to use (KN8-2); FRAI's
-# letters in Lisu look-alikes (KN7-1, rule e) and a word in a look-alike alphabet beside them (rule f).
+# letters in Lisu look-alikes (KN7-1, FORMAT.md section 6 (m)) and a word in a look-alike alphabet beside them ((n)).
 expect "seal --issuer with a zero-width space -> refused, with the name to use" 2 'holds a control character \(U\+200B\).*Next: type it without the control character: npx frai seal --issuer AcmeStudio' -- npx --no-install frai seal --issuer "$(printf 'Acme\342\200\213Studio')" --out zero-width.frai
 expect "seal --issuer in Lisu look-alikes -> refused" 2 'letters of another alphabet \(Lisu\) that read as FRAI' -- npx --no-install frai seal --issuer "ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ" --out lisu.frai
 expect "seal --issuer 'Fraisse' with a Cherokee word -> refused, one alphabet" 2 'in another alphabet \(Cherokee\).*Next: write the whole name in one alphabet: npx frai seal --issuer Fraisse' -- npx --no-install frai seal --issuer "Fraisse ᎢᎬᏚᎢᎬᎠ" --out cherokee.frai
@@ -105,6 +105,10 @@ if [ -f zero-width.frai ] || [ -f lisu.frai ] || [ -f cherokee.frai ]; then bad 
 openssl genpkey -algorithm ed25519 -out "$WORK/own.pem" 2>/dev/null
 expect "seal --label frai-tested with an own key -> refused" 2 "not in FRAI's key set" -- npx --no-install frai seal --label frai-tested --key "$WORK/own.pem" --issuer "FRAI" --out fake.frai
 [ -f fake.frai ] && bad "a fake frai-tested file was written" || ok "no fake frai-tested file written"
+# Round 9 review: on a frai-tested seal a control character is refused with the name typed without
+# it, and the command keeps the label and the key.
+expect "seal --label frai-tested with a zero-width space -> refused, keeping label and key" 2 'holds a control character \(U\+200B\).*Next: type it without the control character: npx frai seal --label frai-tested --key [^ ]*own\.pem --issuer FRAI' -- npx --no-install frai seal --label frai-tested --key "$WORK/own.pem" --issuer "$(printf 'FRAI\342\200\213')" --out fake-zw.frai
+[ -f fake-zw.frai ] && bad "a frai-tested file with a zero-width space was written" || ok "no frai-tested file with a zero-width space written"
 expect "frai seal" 0 "self-tested" -- npx --no-install frai seal --build "node-ref-agent fixed"
 show "frai-evidence|SHA-256|key|approvals|audit-log|runs|verify"
 [ -f "$FRAI_CONFIG_DIR/keys/self-tested-ed25519.pem" ] && ok "developer key made in the config dir, outside the project" || bad "developer key not where expected"

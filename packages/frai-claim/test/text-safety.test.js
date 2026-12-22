@@ -695,6 +695,13 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
       const why = fraiNameReason(name);
       expect(why, `${script}: ${name}`).not.toBe(null);
       if (why.kind === 'alphabet') expect(why.word, name).toBe(w);
+      // The name to use passes, and never spells a word of another alphabet in Latin look-alikes:
+      // it is the name without the word, or with initials in Latin (round 9 review: "Нестор" is not "Hectop").
+      const no = fraiNameRefusal(name);
+      if (no.suggestion) {
+        expect(fraiNameReason(no.suggestion), `${name} -> ${no.suggestion}`).toBe(null);
+        if (why.kind === 'alphabet' && [...w].length > 3) expect(no.suggestion, name).toBe(frai);
+      }
     }
   });
   it('a name in one script that is not Latin, with no FRAI reading, always passes (property)', () => {
@@ -755,6 +762,18 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
       expect(fraiNameReason(name), name).not.toBe(null);
     }
   });
+  // Round 9 review: a root inside common English words is a longer stem, so these words pass
+  // while the EU words above are still refused ("Habilité", "Sigillato", "Credenciado", "Minősített").
+  it.each(['Coachability', 'Rehabilitation', 'Sigil', 'Credence', 'Luminosity', 'Motorized', 'Entomology', 'Contraceptives'])('"Fraisse %s" and "Frain %s" pass', (w) => {
+    expect(fraiNameReason(`Fraisse ${w}`)).toBe(null);
+    expect(fraiNameReason(`Frain ${w}`)).toBe(null);
+  });
+  it.each([
+    ['Fraisse Habilité', 'habilite'], ['Fraisse Habilitado', 'habilitad'], ['Fraisse Sigillato', 'sigill'], ['Frain Credenciado', 'credenci'], ['Fraisse Minősített', 'minosite'],
+    ['Fraisse Minősítő', 'minosito'], ['Fraisse Otoriziran', 'otorizir'], ['Fraisse Omologato', 'omologat'], ['Fraisse Omologazione', 'omologaz'], ['Fraisse Aceptado', 'aceptad'],
+  ])('%j is refused by the stem %j', (name, stem) => {
+    expect(fraiNameReason(name)).toMatchObject({ kind: 'vouching', stem });
+  });
   it('the stems keep clear of common European surnames and company words, and of every name the earlier rounds allow', () => {
     const refused = [];
     for (const w of [...EUROPE.surnames, ...EUROPE.companyWords]) {
@@ -795,6 +814,15 @@ describe('round 9: letters of other alphabets, EU vouching words, control charac
     ['Fraisse \u202eConseil', 'type it without the control character', 'Fraisse Conseil'],
     ['Acme\nStudio', 'type it without the control character', 'Acme Studio'],
     ['Ελένη Fraisse', 'write the whole name in one alphabet', 'Fraisse'],
+    // Only initials are written in Latin; a longer word is left out, never spelled in look-alikes (round 9 review).
+    ['Safrai Сасха', 'write the whole name in one alphabet', 'Safrai'],
+    ['Frain Нестор', 'write the whole name in one alphabet', 'Frain'],
+    ['Fraisse СИСТЕМ', 'write the whole name in one alphabet', 'Fraisse'],
+    ['Fraisse ООО', 'write the whole name in one alphabet', 'Fraisse OOO'],
+    ['Fraisse О.О.О.', 'write the whole name in one alphabet', 'Fraisse O.O.O.'],
+    // The word as it is read: a part of a joined word, or letters that only fold into another alphabet.
+    ['Fraisse-Ελλάς', 'write the whole name in one alphabet', 'Fraisse'],
+    ['Fraisse \u{1d6e2}\u{1d6e3}', 'write the whole name in one alphabet', 'Fraisse'],
   ])('%j: %s, %j (round 9)', (name, advice, suggestion) => {
     expect(fraiNameRefusal(name)).toMatchObject({ advice, suggestion });
   });

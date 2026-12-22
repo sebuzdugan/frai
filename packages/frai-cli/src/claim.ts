@@ -419,11 +419,14 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   // Anyone can make a key: a self-tested file must not carry a name that reads as FRAI's.
   // The refusal names the word that does it and gives a name that passes, when there is one (round 8);
   // a control, bidi or zero-width character is refused the same way, on any label (round 9, KN8-2).
-  const no = label === Claim.LABELS.self || Claim.unsafeChars(issuerName).length ? Claim.fraiNameRefusal(issuerName) : null;
+  // On a frai-tested seal the name may read as FRAI: the name to use is the one without the
+  // character, and the command keeps the label and the key (round 9 review).
+  const no = Claim.fraiNameRefusal(issuerName, { controlOnly: label !== Claim.LABELS.self });
   if (no) {
+    const cmd = label === Claim.LABELS.self ? sealCmd : `${sealCmd} --label ${label} --key ${Claim.shellArg(String(options.key))}`;
     return refuse(
       `the issuer name "${Claim.shownName(issuerName)}" ${no.says}${label === Claim.LABELS.self ? ', but a self-tested file is signed with your own key' : ''}`,
-      Claim.printable(no.suggestion ? `${no.advice}: ${sealCmd} --issuer ${Claim.shellArg(no.suggestion)}` : `${no.advice}: ${sealCmd} --issuer "<your name>"`),
+      Claim.printable(no.suggestion ? `${no.advice}: ${cmd} --issuer ${Claim.shellArg(no.suggestion)}` : `${no.advice}: ${cmd} --issuer "<your name>"`),
     );
   }
   // A claim that names another amount than the line it was tested with is not signed (KX-1).

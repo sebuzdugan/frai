@@ -450,8 +450,11 @@ const keyWord = (issuer) => (issuer.test_key ? 'FRAI TEST key' : issuer.key_set_
 export const SUPPLIED_KEY_SET_NOTE = "Checked against a key set you supplied, not FRAI's published key set, so this does not show that FRAI signed the file. Re-check with --fetch-keys to use FRAI's published key set.";
 /** The same for a FRAI TEST key: no published key set lists one, so --fetch-keys is never the next step. */
 export const TEST_KEY_SET_NOTE = "Checked against a key set you supplied, not FRAI's published key set: it lists this key as a FRAI TEST key, which FRAI's published key set never does, so this file is for testing and does not show that FRAI signed it.";
-/** A FRAI key's state for this file: its status in the key set, unless it was not valid when the file was signed. */
-const keyState = (issuer) => (issuer.key_valid === false ? `${P(issuer.key_status)} in the key set, but not valid when this file was signed` : P(issuer.key_status));
+/**
+ * A FRAI key's state for this file: its status in the key set, unless it was not valid when the file
+ * was signed, or issued when the signature does not check out (round 9 review, as PN8-3).
+ */
+const keyState = (issuer, signed) => (issuer.key_valid === false ? `${P(issuer.key_status)} in the key set, but not valid when this file was ${signed ? 'signed' : 'issued'}` : P(issuer.key_status));
 
 /** Lines for a verify result: who signed it, the checks by group, the verdicts, one closing line. */
 export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
@@ -476,7 +479,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     );
   } else if (v.issuer?.type === 'frai') {
     // A key set someone passed in (--keys, or --fetch-keys with a URL) is named as what it is.
-    const key = `${keyWord(v.issuer)} ${P(v.issuer.key_id)} (${keyState(v.issuer)}), from ${P(v.issuer.key_source)}${v.issuer.key_set_official === false ? " (not FRAI's published key set)" : ''}`;
+    const key = `${keyWord(v.issuer)} ${P(v.issuer.key_id)} (${keyState(v.issuer, signed)}), from ${P(v.issuer.key_source)}${v.issuer.key_set_official === false ? " (not FRAI's published key set)" : ''}`;
     para(2, signed ? `Signed by ${key}.` : `The file names ${key}.`);
   }
   const packNames = (v.packs ?? []).map((p) => p.pack);
@@ -507,12 +510,12 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
       2,
       !signed
         ? v.issuer.type === 'frai'
-          ? `The file names the issuer ${named} (${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer)}${v.issuer.key_set_official === false ? ", from a key set you supplied, not FRAI's published key set" : ''})`
+          ? `The file names the issuer ${named} (${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer, signed)}${v.issuer.key_set_official === false ? ", from a key set you supplied, not FRAI's published key set" : ''})`
           : `The file names the issuer ${named}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`
         : v.issuer.type === 'frai'
           ? v.issuer.key_set_official === false
-            ? `Issuer: ${v.issuer.name ? `"${P(v.issuer.name)}"` : 'no name'} per a key set you supplied (not FRAI's published key set); ${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer)}`
-            : `Issuer: ${P(v.issuer.name)} (${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer)})`
+            ? `Issuer: ${v.issuer.name ? `"${P(v.issuer.name)}"` : 'no name'} per a key set you supplied (not FRAI's published key set); ${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer, signed)}`
+            : `Issuer: ${P(v.issuer.name)} (${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer, signed)})`
           : `Issuer: ${P(v.issuer.name)}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`,
     );
   }

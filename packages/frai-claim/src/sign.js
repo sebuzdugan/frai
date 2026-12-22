@@ -55,7 +55,8 @@ export async function sealEvidence({ results, runs, privatePem, label = LABELS.s
   // Anyone can make a key, so a self-tested file must not read as FRAI's (verify rejects it).
   // The refusal says why, names the word that does it and gives a name that passes (round 8); a
   // control, bidi or zero-width character is refused the same way, on any label (round 9, KN8-2).
-  const no = label === LABELS.self || bad.length ? fraiNameRefusal(name) : null;
+  // On a frai-tested seal the name may read as FRAI: the name to use is the one without the character.
+  const no = fraiNameRefusal(name, { controlOnly: label !== LABELS.self });
   if (no) {
     const but = label === LABELS.self ? ', but a self-tested file is signed with your own key' : '';
     throw new Error(`the issuer name "${shownName(name)}" ${no.says}${but}; ${no.suggestion ? `${no.advice}: ${no.suggestion}` : no.advice}`);

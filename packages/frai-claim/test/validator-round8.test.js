@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { LABELS, keyIdForPrivateKey, report, sealEvidence, signManifest, verifyEvidence } from '../src/index.js';
+import { LABELS, fraiNameRefusal, keyIdForPrivateKey, printable, report, sealEvidence, signManifest, verifyEvidence } from '../src/index.js';
 
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
 const read = (f) => fs.readFileSync(path.join(FIX, f), 'utf8');
@@ -57,10 +57,28 @@ describe('KN8-2: seal refuses a control character in the issuer name as it refus
       `the issuer name "${shown}" holds a control character (${code}) in the word "${word}", which can hide or reorder what the name says, but a self-tested file is signed with your own key; type it without the control character: ${suggestion}`,
     );
   });
-  it('on a frai-tested seal too, without the self-tested clause', async () => {
+  it('on a frai-tested seal too, without the self-tested clause, with the name typed without it (round 9 review)', async () => {
     await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), label: LABELS.frai, issuer: { name: 'FRAI\u200b' } })).rejects.toThrow(
-      'the issuer name "FRAI\\u200b" holds a control character (U+200B) in the word "FRAI\\u200b", which can hide or reorder what the name says; use your own name or your company\'s',
+      'the issuer name "FRAI\\u200b" holds a control character (U+200B) in the word "FRAI\\u200b", which can hide or reorder what the name says; type it without the control character: FRAI',
     );
+    await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), label: LABELS.frai, issuer: { name: 'FRAI\nTEST KEY' } })).rejects.toThrow('; type it without the control character: FRAI TEST KEY');
+  });
+  // The bidi marks reorder text too (round 9 review): refused like the other controls, on any label.
+  it.each([
+    ['Acme\u200fCorp', 'U+200F', 'Acme\\u200fCorp', 'AcmeCorp'],
+    ['Fraisse\u200e', 'U+200E', 'Fraisse\\u200e', 'Fraisse'],
+    ['Fraisse\u061c Conseil', 'U+061C', 'Fraisse\\u061c', 'Fraisse Conseil'],
+  ])('%j (a bidi mark) names %s, the word and the name to use', async (name, code, word, suggestion) => {
+    await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), issuer: { name } })).rejects.toThrow(
+      `holds a control character (${code}) in the word "${word}", which can hide or reorder what the name says, but a self-tested file is signed with your own key; type it without the control character: ${suggestion}`,
+    );
+    expect(printable(name)).not.toMatch(/[\u200e\u200f\u061c]/);
+  });
+  it('controlOnly (a frai-tested seal): only a control character is refused, and the name may read as FRAI', () => {
+    expect(fraiNameRefusal('FRAI\u200b', { controlOnly: true })).toMatchObject({ advice: 'type it without the control character', suggestion: 'FRAI' });
+    expect(fraiNameRefusal('FRAI', { controlOnly: true })).toBe(null);
+    expect(fraiNameRefusal('Fraisse \u0418\u0432\u0430\u043d', { controlOnly: true })).toBe(null);
+    expect(fraiNameRefusal('Fraisse \u0418\u0432\u0430\u043d')).toMatchObject({ advice: 'write the whole name in one alphabet', suggestion: 'Fraisse' });
   });
 });
 
@@ -102,6 +120,16 @@ describe('PN8-3: a file is called signed only when its signature checks out', ()
     const dates = v.checks.find((c) => / was valid when the file was /.test(c.text));
     expect(dates.text).toMatch(/was valid when the file was issued$/);
     expect(dates.detail).toMatch(/; issued \d{4}-/);
+  });
+  it('a broken signature with a key outside its dates: the summary names the key, not valid when this file was issued (round 9 review)', () => {
+    const env = JSON.parse(read('frai-test-key.frai'));
+    env.signature = `${env.signature.slice(0, -6)}${env.signature.endsWith('AAAAAA') ? 'BBBBBB' : 'AAAAAA'}`;
+    const k = testKeys.doc.keys[0];
+    const v = verifyEvidence({ bytes: JSON.stringify(env), fraiKeys: { ...testKeys, doc: { ...testKeys.doc, keys: [{ ...k, not_after: '2026-01-01T00:00:00Z' }] } } });
+    expect(v.ok).toBe(false);
+    const text = report.formatVerify(v, 'x.frai', { width: 400 }).join('\n');
+    expect(text).toMatch(/The file names FRAI TEST key \S+ \(active in the key set, but not valid when this file was issued\)/);
+    expect(text).not.toMatch(/when this file was signed|Signed by FRAI/);
   });
   it('a file that checks out still says signed', () => {
     const v = verifyEvidence({ bytes: read('frai-test-key.frai'), fraiKeys: testKeys });

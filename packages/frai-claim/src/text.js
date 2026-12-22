@@ -4,8 +4,10 @@
  */
 
 // C0 controls, DEL and C1 controls; line and paragraph separators; bidi embeddings, overrides and
-// isolates (they reorder the text around them); zero-width and invisible characters.
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200b\u2060-\u2064\ufeff]/gu;
+// isolates, and since the round 9 review the bidi marks LRM, RLM and ALM (they reorder the text
+// around them); zero-width and invisible characters. The zero-width joiner and non-joiner are not
+// here: Persian and Indic names and emoji need them.
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200b\u200e\u200f\u061c\u2060-\u2064\ufeff]/gu;
 
 const hex = (ch) => {
   const c = ch.codePointAt(0);
@@ -434,8 +436,8 @@ function readingSaysFrai(words) {
 }
 
 /**
- * Word stems that say someone vouches for a thing (rounds 7 to 9, KN5-2, KN6-1). A name with
- * FRAI's letters anywhere in it and one of these anywhere else reads as FRAI vouching for the test
+ * Word stems that say someone vouches for a thing (rounds 7 to 9, KN5-2, KN6-1). A name with FRAI's
+ * letters anywhere in it and one of these anywhere else reads as FRAI vouching for the test
  * ("FRAIGUARD", "Guardfrai", "FRAITESTEDAGENT", "Frain Security"), so a self-tested file cannot
  * carry it. A stem, not a word list, so any word built on it counts. Round 9 made the list
  * systematic: for each of the 24 official EU languages, the common words for tested, checked,
@@ -443,13 +445,16 @@ function readingSaysFrai(words) {
  * accredited, endorsed, safe, secure, compliant and official, reduced to stems and written without
  * accents (the name is folded first, so "bestätigt" and "bestatigt" both match). Bulgarian and
  * Greek are listed as written in Latin letters; written in their own alphabets beside FRAI's
- * letters they are refused by rule (n) of FORMAT.md section 6 (see reasonFor). Kept clear of
- * the real names that must pass (Fraisse, Fraioli, Safrai Consulting, Frailness Labs, Fraiser
- * Consulting, Fraisse & Partners, Afraid Labs, Fraile Segura, and the surnames and company words
- * in test/names-europe.json): no lab, partner, gold, quality, label, control or seg- (Segura); vet
+ * letters they are refused by rule (n) of FORMAT.md section 6 (see reasonFor). Kept clear of the
+ * real names that must pass (Fraisse, Fraioli, Safrai Consulting, Frailness Labs, Fraiser
+ * Consulting, Fraisse & Partners, Afraid Labs, Fraile Segura, and the surnames and company words in
+ * test/names-europe.json): no lab, partner, gold, quality, label, control or seg- (Segura); vet
  * only as vetted and vetting (not Yvette, Svetlana, Olivetti, Velvet); sigur only as a whole word
  * (not Sigurd); no sur (Fraisse-sur-Agout), siegel (Siegel), nadezhd (Nadezhda), walid (Walid),
- * asfal (asphalt), trygg (Tryggvason) or prover (Proverbs). Data for the name check, not wording.
+ * asfal (asphalt), trygg (Tryggvason) or prover (Proverbs); and stems longer than the root where
+ * the root is inside common words: habilitad (not Coachability), sigill and sigilat (not Sigil),
+ * credenci (not Credence), minosite (not Luminosity), otorizir (not Motorized), omologat (not
+ * Entomology), aceptad (not Contraceptive). Data for the name check, not wording.
  */
 const VOUCHING = [
   // English
@@ -484,18 +489,18 @@ const VOUCHING = [
   'preverjen', 'preizkus', 'odobren', 'potrjen', 'priporoc', 'zaupanj', 'zagotovl', 'pooblasc', 'varnost', 'kontrolir', 'provjer', 'ovjeren', 'potvrd',
   'preporuc', 'zapecac', 'pouzdan', 'zajamc', 'jamstv', 'ovlast', 'sigurn', 'sluzben',
   // Hungarian
-  'teszt', 'ellenorz', 'jovahagy', 'tanusit', 'hitelesit', 'ajanlo', 'pecset', 'megbizhat', 'engedely', 'biztonsag', 'hivatalos', 'minosit', 'bevizsgal', 'igazol',
+  'teszt', 'ellenorz', 'jovahagy', 'tanusit', 'hitelesit', 'ajanlo', 'pecset', 'megbizhat', 'engedely', 'biztonsag', 'hivatalos', 'minosite', 'minosito', 'minositv', 'bevizsgal', 'igazol',
   // French, Spanish, Italian, Portuguese and Romanian
-  'approuv', 'aprob', 'aprov', 'garant', 'homolog', 'omolog', 'agree', 'autoris', 'autoriz', 'officiel', 'oficial', 'ufficial', 'confian', 'fiduc',
+  'approuv', 'aprob', 'aprov', 'garant', 'homolog', 'omologat', 'omologaz', 'agree', 'autoris', 'autoriz', 'officiel', 'oficial', 'ufficial', 'confian', 'fiduc',
   'sceau', 'sicur', 'collaud', 'ispezion', 'acredit', 'avalad', 'controle', 'controllat', 'reconn', 'riconosc', 'fiable', 'comprob', 'revisad', 'seguro',
-  'confiab', 'confiav', 'affidab', 'siguran', 'recommand', 'eprouv', 'habilit', 'labellis', 'scelle', 'probad', 'recomend', 'evaluad', 'inspecc', 'acept',
-  'asegur', 'sellad', 'raccomand', 'consigliat', 'sigil', 'fidat', 'provat', 'vagliat', 'accettat', 'comprov', 'inspecion', 'fiavel', 'credenc', 'selad',
+  'confiab', 'confiav', 'affidab', 'siguran', 'recommand', 'eprouv', 'habilitad', 'habilite', 'labellis', 'scelle', 'probad', 'recomend', 'evaluad', 'inspecc', 'aceptad',
+  'asegur', 'sellad', 'raccomand', 'consigliat', 'sigill', 'sigilat', 'fidat', 'provat', 'vagliat', 'accettat', 'comprov', 'inspecion', 'fiavel', 'credenci', 'selad',
   'reconhec', 'avaliad', 'recomand', 'incredere',
   // Irish and Maltese
   'tastail', 'seiceail', 'ceadait', 'deimhnit', 'fiorait', 'bailiocht', 'sealait', 'iontaof', 'rathait', 'udarait', 'creidiun', 'formhuin', 'sabhail',
   'oifigiu', 'comhlion', 'rakkomand', 'awtoriz', 'ufficjal', 'sikur', 'kontrollat',
   // Bulgarian and Greek, in Latin letters
-  'preporach', 'zapechat', 'otoriz', 'bezopas', 'ofitsial', 'elegmen', 'pistopoi', 'egekrim', 'epikyr', 'episim', 'engyim', 'axiopist', 'sfragism',
+  'preporach', 'zapechat', 'otorizir', 'bezopas', 'ofitsial', 'elegmen', 'pistopoi', 'egekrim', 'epikyr', 'episim', 'engyim', 'axiopist', 'sfragism',
   'synistom', 'asfales',
 ];
 
@@ -1107,8 +1112,16 @@ function inOneScript(word) {
   return null;
 }
 
-/** A word in Latin letters, each letter of a script with Latin look-alikes as its look-alike ("Α.Ε." as "A.E."), or null when one has none. */
-function inLatin(word) {
+/**
+ * Initials in another alphabet in Latin letters, each letter as its look-alike ("Α.Ε." as "A.E.",
+ * "ООО" as "OOO"): only letters on their own or up to 3 capitals, since a longer word would become
+ * a look-alike spelling, not the word in Latin ("Нестор" is not "Hectop"; round 9 review). Null
+ * when it is not initials or a letter has no look-alike.
+ */
+function initialsInLatin(word) {
+  const runs = word.match(/\p{L}+/gu) ?? [];
+  const initials = runs.length > 0 && (runs.every((r) => [...r].length === 1) || (runs.length === 1 && [...runs[0]].length <= 3 && !/\p{Ll}/u.test(runs[0])));
+  if (!initials) return null;
   let out = '';
   for (const c of word) {
     if (!lookAlikeScriptOf(c)) out += c;
@@ -1134,12 +1147,11 @@ function changesFor(text, why) {
     case 'lookalike':
       return [without];
     case 'alphabet': {
-      // The name in Latin letters where each letter has a look-alike ("Fraisse Α.Ε." as "Fraisse A.E."),
-      // or the name without its words in other alphabets.
+      // Each word in another alphabet as Latin initials ("Fraisse Α.Ε." as "Fraisse A.E.") or left
+      // out; then only the word named left out, as it is read (a part of "Fraisse-Ελλάς", or "𝛢𝛣").
       const advice = 'write the whole name in one alphabet';
-      const latin = inLatin(text);
-      const words = tidy(text.split(/([\s\p{Z}]+)/u).filter((w) => ![...w].some(lookAlikeScriptOf)).join(''));
-      return [...(latin ? [{ name: latin, advice }] : []), { name: words, advice, own: true }];
+      const words = tidy(text.split(/([\s\p{Z}]+)/u).map((w) => ([...w].some(lookAlikeScriptOf) ? (initialsInLatin(w) ?? '') : w)).join(''));
+      return [{ name: words, advice, own: true }, { ...without, advice }];
     }
     case 'script': {
       const one = inOneScript(why.word);
@@ -1196,10 +1208,11 @@ const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', '
  * Why a self-tested file cannot carry a name, in words, or null when it can: `says` (what the name
  * does, naming the word as written, for "the issuer name ... <says>"), `advice` and `suggestion`
  * (a name that passes, or null; then the advice is to use your own name or your company's).
+ * `controlOnly`: only a control, bidi or zero-width character is refused, as on a frai-tested seal.
  */
-export function fraiNameRefusal(name) {
+export function fraiNameRefusal(name, { controlOnly = false } = {}) {
   const why = fraiNameReason(name);
-  if (!why) return null;
+  if (!why || (controlOnly && why.kind !== 'control')) return null;
   const word = shownName(why.word);
   const text = String(name ?? '');
   const whole = why.word.trim() === text.trim();
@@ -1234,7 +1247,10 @@ export function fraiNameRefusal(name) {
     default:
       says = `has the letters FRAI where the letter case changes inside the word "${word}", so it can read as FRAI and another word`;
   }
-  const found = suggestionFor(text, why);
+  // With controlOnly (a frai-tested seal, where the name may read as FRAI) the name to use is the
+  // name typed without the control character, as it is (round 9 review).
+  const plain = controlOnly ? changesFor(text, why)[0] : null;
+  const found = plain ? (plain.name && [...plain.name].length <= SHOWN ? { suggestion: plain.name, advice: plain.advice } : null) : suggestionFor(text, why);
   const otherwise = why.kind === 'alphabet' ? 'write the whole name in one alphabet' : "use your own name or your company's";
   return { reason: why, says, advice: found ? found.advice : otherwise, suggestion: found ? found.suggestion : null };
 }
