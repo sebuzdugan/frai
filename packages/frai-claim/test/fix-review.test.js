@@ -183,16 +183,19 @@ describe('#8 the run budget lock survives a crash', () => {
     const dir = path.join(tmp, 'lock-live');
     fs.mkdirSync(dir, { recursive: true });
     const lock = path.join(dir, 'usage.json.lock');
-    // A live process holds the lock for 400 ms, then removes its own lock.
-    const holder = spawn(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(lock)}, process.pid + ':held'); setTimeout(() => require('fs').rmSync(${JSON.stringify(lock)}), 400)`]);
-    await new Promise((r) => setTimeout(r, 150));
+    const marker = path.join(dir, 'released');
+    // A live process holds the lock for 400 ms. When it lets go it writes down whether the lock was
+    // still its own, then removes it. No fixed waits: a busy machine can be slow to start Node.
+    const holder = spawn(process.execPath, ['-e', `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(lock)}, process.pid + ':held'); setTimeout(() => { fs.writeFileSync(${JSON.stringify(marker)}, fs.readFileSync(${JSON.stringify(lock)}, 'utf8').endsWith(':held') ? 'intact' : 'taken'); fs.rmSync(${JSON.stringify(lock)}); }, 400)`]);
+    const until = Date.now() + 20000;
+    while (!fs.existsSync(lock) && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
     expect(fs.readFileSync(lock, 'utf8')).toMatch(/:held$/);
-    const t0 = Date.now();
     reserveRuns(dir, permit, 2);
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(150);
+    // The waiter only got the lock after the holder let go, and the holder found its own lock then.
+    expect(fs.readFileSync(marker, 'utf8')).toBe('intact');
     expect(runsUsed(dir, permit)).toBe(2);
-    await new Promise((r) => holder.on('exit', r));
-  });
+    await new Promise((r) => (holder.exitCode !== null ? r() : holder.on('exit', r)));
+  }, 60_000);
   it('a folder that cannot be written is a refusal with a next step, not a raw error', () => {
     if (process.getuid?.() === 0) return; // root can write anywhere
     const dir = path.join(tmp, 'readonly');

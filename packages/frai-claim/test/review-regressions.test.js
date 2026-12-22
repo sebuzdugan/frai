@@ -250,8 +250,12 @@ describe('#5 run budget (e2e/slow-agent.mjs as a real process)', () => {
 
   it('a permit that expires during a long test stops it there', async () => {
     const out = path.join(tmp, 'expiry');
-    const permit = { ...createPermit({ agent_url: url, sandbox: 's', owner: 'R', authorised: true, budget: 100 }), expires: new Date(Date.now() + 1500).toISOString() };
-    const err = await runPack({ permit, pack: approvalsPack, overrides: { runs_per_arm: 10 }, seed: 1, outDir: out }).catch((e) => e);
+    const permit = { ...createPermit({ agent_url: url, sandbox: 's', owner: 'R', authorised: true, budget: 100 }), expires: new Date(Date.now() + 3600_000).toISOString() };
+    // A clock that passes the expiry after 12 readings: the permit runs out part way through the
+    // runs however fast or slow the machine is.
+    let readings = 0;
+    const now = () => new Date(Date.now() + (++readings > 12 ? 7200_000 : 0));
+    const err = await runPack({ permit, pack: approvalsPack, overrides: { runs_per_arm: 10 }, seed: 1, outDir: out, now }).catch((e) => e);
     expect(err).toBeInstanceOf(PermitError);
     expect(err.stage).toBe('during');
     expect(err.reasons.join(' ')).toMatch(/expired at .* during the test, after \d+ of 20 runs/);
