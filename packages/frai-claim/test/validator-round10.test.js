@@ -24,6 +24,7 @@ import {
   fraiNameRefusal,
   issuerShown,
   keyIdForPrivateKey,
+  PACKS,
   printable,
   renderReportHtml,
   report,
@@ -220,7 +221,7 @@ describe('PN9-4: one plural rule for every count', () => {
   it('counted', () => {
     expect([counted(0, 'run'), counted(1, 'run'), counted(2, 'run'), counted(1, 'entry', 'entries'), counted(3, 'entry', 'entries')]).toEqual(['0 runs', '1 run', '2 runs', '1 entry', '3 entries']);
   });
-  const ONE = /\b1 (runs|checks|calls|claims|entries|decisions|questions|tasks|packs|keys|duplicates|failing runs|fail\b|pass\b)/;
+  const ONE = /\b1 (runs|checks|calls|claims|entries|decisions|questions|tasks|packs|keys|duplicates|failing runs|run IDs|engagement claims|fail\b|pass\b|are\b|do not|differ\b|appear\b)/;
   it('frai verify, the engagement and review rows and the HTML report with counts at 1 never say "1 <noun>s"', () => {
     const files = [
       read('self-tested.frai'),
@@ -233,11 +234,32 @@ describe('PN9-4: one plural rule for every count', () => {
         m.packs = m.packs.slice(0, 1);
         m.engagement.claims = m.engagement.claims.slice(0, 1);
       }),
+      // One run each way: one disclosed run is no longer chained ("1 is not").
+      resigned('self-tested.frai', (m) => {
+        for (const p of m.packs) p.runs.list = ['ON', 'OFF'].map((arm) => p.runs.list.find((l) => l.arm === arm));
+      }),
+      // One failing run in the file, with its one decision ("1 failing run").
+      resigned('claim-check.frai', (m) => {
+        let kept = null;
+        for (const p of m.packs) {
+          const fail = PACKS[p.pack].failOutcome;
+          const good = p.runs.list.find((l) => l.arm === 'ON' && l.grade.outcome !== fail);
+          for (const l of p.runs.list) if (l.arm === 'ON' && l.grade.outcome === fail) (kept ? (l.grade = { ...good.grade }) : (kept = l));
+        }
+        m.review.decisions = m.review.decisions.filter((d) => d.run_id === kept.run_id);
+        m.review.runs_to_review = 1;
+        m.review.agreed = m.review.decisions.filter((d) => d.decision === 'agree').length;
+        m.review.disagreed = 1 - m.review.agreed;
+      }),
     ];
+    const review = verifyEvidence({ bytes: files[6], fraiKeys: noKeys }).checks.find((c) => c.text.startsWith('Review: '));
+    expect(review.detail).toMatch(/^1 failing run; agreed with [01], disagreed with [01]$/);
+    expect(verifyEvidence({ bytes: files[5], fraiKeys: noKeys }).checks.find((c) => c.text.includes('is chained to the rule'))?.detail).toMatch(/^1 is not: /);
     for (const bytes of files) {
       for (const keys of [noKeys, testKeys]) {
         const v = verifyEvidence({ bytes, fraiKeys: keys });
         for (const l of lines(text(v, 400))) expect(l).not.toMatch(ONE);
+        for (const c of v.checks) expect(`${c.text} ${c.detail ?? ''}`).not.toMatch(ONE);
       }
       expect(renderReportHtml(JSON.parse(bytes)).replace(/<[^>]+>/g, ' ')).not.toMatch(ONE);
     }

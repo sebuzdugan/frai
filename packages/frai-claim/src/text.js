@@ -1642,11 +1642,6 @@ export function isTestKey(entry, keySet, issuerName) {
 }
 
 /**
- * A count and its noun, singular for 1 ("1 failing run", "2 failing runs"; round 10, PN9-4). Every
- * count the kit prints goes through this, and the site uses the same words. `plural` for a noun
- * that does not just add "s" ("1 entry", "3 entries").
- */
-/**
  * `value` as JSON for a screen or a pipe (frai verify --json, frai test --json): the same data, with
  * every control, bidi, zero-width and other invisible character written as a \\u escape, which
  * JSON reads back as the same character (round 10, PN9-1). A name in the file can then never
@@ -1673,6 +1668,11 @@ export function jsonForScreen(value, space = 2) {
  */
 export const command = (cmd) => String(cmd).replace(/ /g, '\u00a0');
 
+/**
+ * A count and its noun, singular for 1 ("1 failing run", "2 failing runs"; round 10, PN9-4). Every
+ * count the kit prints goes through this, and the site uses the same words. `plural` for a noun
+ * that does not just add "s" ("1 entry", "3 entries").
+ */
 export function counted(n, noun, plural = `${noun}s`) {
   return `${n} ${n === 1 ? noun : plural}`;
 }

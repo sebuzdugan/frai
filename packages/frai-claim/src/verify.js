@@ -262,7 +262,7 @@ function checkPack(p, ctx) {
   const withheld = list.length - matched - badHash;
   add(badHash === 0, `${head} Disclosed runs match their salted hashes`, `${matched} of ${list.length} disclosed${withheld ? `, ${withheld} withheld` : ''}${badHash ? `, ${badHash} ${badHash === 1 ? 'does' : 'do'} not match` : ''}${why('hash')}`);
   if (matched) {
-    add(chainBad === 0, `${head} Every disclosed run is chained to the rule and the run before it`, chainBad ? `${chainBad} are not${why('chain')}` : null);
+    add(chainBad === 0, `${head} Every disclosed run is chained to the rule and the run before it`, chainBad ? `${chainBad} ${chainBad === 1 ? 'is' : 'are'} not${why('chain')}` : null);
     add(early === 0, `${head} No disclosed run started before the rule was fixed`, early ? `${early} did` : null);
     add(inputBad === 0, `${head} Every disclosed run had the inputs the rule fixes (task, fake customer, seed, approver answers)`, inputBad ? `${inputBad} did not${why('input')}` : null);
     add(regradeBad === 0, `${head} Re-graded ${matched} disclosed ${matched === 1 ? 'run' : 'runs'}: same results as listed`, regradeBad ? `${regradeBad} ${regradeBad === 1 ? 'differs' : 'differ'}${why('regrade')}` : null);
