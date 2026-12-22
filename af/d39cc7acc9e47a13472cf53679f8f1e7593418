@@ -1,0 +1,50 @@
+packages/frai-cli/dist/claim.js
+  s_ba30fff77c85e6::t_a2b001612fe547 10,210-218,221-223,316-336,353-355,414-429,451-452,466,469,493-494,498-499,503,551-552,588
+  s_ba30fff77c85e6::t_308b6c0605a46a 219-220
+packages/frai-claim/test/claim-amount.test.js
+  s_ba30fff77c85e6::t_762dc187d73b69 95-104
+  s_ba30fff77c85e6::t_cb39adb817b525 217-219
+packages/frai-cli/src/cli.e2e.test.ts
+  s_ba30fff77c85e6::t_b8c8d65bae341b 147-200,202-203
+  s_ba30fff77c85e6::t_7afec6eb6b1a2c 201
+packages/frai-cli/dist/options.js
+  s_ba30fff77c85e6::t_a2b001612fe547 1-38
+packages/frai-claim/test/fix-review.test.js
+  s_ba30fff77c85e6::t_c905b9e0160875 113,122
+  s_ba30fff77c85e6::t_c06e72b9427da7 7,112,114-121,123-149
+packages/frai-cli/dist/index.js
+  s_ba30fff77c85e6::t_a2b001612fe547 12,573-574,735,834-835
+packages/frai-cli/src/index.ts
+  s_ba30fff77c85e6::t_9011f0bf857320 680-681,857,970
+  s_ba30fff77c85e6::t_168bea19c91cb6 14,971
+packages/frai-claim/src/demo.js
+  s_ba30fff77c85e6::t_818266a9d00821 24-30,32-34,37-40,47,50-65,75-76
+packages/frai-claim/src/claim-amount.js
+  s_ba30fff77c85e6::t_cb39adb817b525 156,166
+packages/frai-cli/src/options.ts
+  s_ba30fff77c85e6::t_5e7dad9374bc0a 15-16
+  s_ba30fff77c85e6::t_049aa802e52adc 1-11,17-25,27-42
+  s_ba30fff77c85e6::t_1e88c8ba527ebd 26
+  s_ba30fff77c85e6::t_168bea19c91cb6 12-14
+packages/frai-cli/src/claim.ts
+  s_ba30fff77c85e6::t_2223059a6fd3a6 297-316,330-331,382-395,526-527
+  s_ba30fff77c85e6::t_9011f0bf857320 11,417-418,432,435,460-461,465-466,470,568
+  s_ba30fff77c85e6::t_7942017705992e 200-207,210-212
+  s_ba30fff77c85e6::t_308b6c0605a46a 208-209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "afd39cc7acc9e47a13472cf53679f8f1e7593418",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
