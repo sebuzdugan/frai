@@ -1,7 +1,7 @@
 {
   "name": "frai-gate",
   "version": "0.0.3",
-  "description": "Responsible AI Gate for specs - deterministic validator plus a Claude Agent SDK pipeline that drafts and reviews the gate",
+  "description": "Fails your pull request until seven questions about your AI feature are answered in the spec: risk, data, oversight and more.",
   "type": "module",
   "main": "dist/index.js",
   "exports": {
@@ -14,6 +14,7 @@
   "files": [
     "dist/",
     "src/",
+    "!src/**/*.test.ts",
     "assets/"
   ],
   "scripts": {
@@ -34,8 +35,9 @@
     "responsible-ai",
     "eu-ai-act",
     "spec",
-    "gate",
-    "claude-agent-sdk"
+    "ci",
+    "pull-request",
+    "cli"
   ],
   "author": "Sebastian Buzdugan",
   "license": "MIT",

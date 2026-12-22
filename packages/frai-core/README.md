@@ -1,235 +1,36 @@
-<div align="center">
+# frai-core
 
-<pre>
+**The scanners and document helpers that the [`frai`](https://www.npmjs.com/package/frai) command line tool is built on.**
 
- ███████████ ███████████     █████████   █████
-░░███░░░░░░█░░███░░░░░███   ███░░░░░███ ░░███ 
- ░███   █ ░  ░███    ░███  ░███    ░███  ░███ 
- ░███████    ░██████████   ░███████████  ░███ 
- ░███░░░█    ░███░░░░░███  ░███░░░░░███  ░███ 
- ░███  ░     ░███    ░███  ░███    ░███  ░███ 
- █████       █████   █████ █████   █████ █████
-░░░░░       ░░░░░   ░░░░░ ░░░░░   ░░░░░ ░░░░░ 
-                                 
-</pre>
+Want the tool? Run `npx frai`. Install this package only if you want the same functions in your own Node code.
 
-</div>
-
-# FRAI · Framework of Responsible Artificial Intelligence
-
-![npm version](https://img.shields.io/npm/v/frai)
-![npm downloads](https://img.shields.io/npm/dt/frai)
-
-
-FRAI is an open-source toolkit that helps teams launch AI features responsibly. It guides you through evidence gathering, scans your code, and assembles documentation you can hand to reviewers: implementation checklists, model cards, risk files, evaluation reports, and compliance-aware RAG indexes. The toolkit ships as two packages that work together:
-
-- `frai` – the command-line app with ready-to-run workflows.
-- `frai-core` – the reusable SDK that powers the CLI and any custom integrations.
-
-### Short Answer
-- `frai-core` is the library/SDK. Use it when you are embedding FRAI capabilities into your own tools, servers, automations, or extensions.
-- `frai` is the CLI. It wraps `frai-core` to deliver an end-user experience with no coding required.
-
-### Why Keep Both?
-- Independent versioning and stability  
-  - `frai-core` can evolve APIs for integrators without forcing a CLI release.  
-  - `frai` can improve UX/commands without breaking programmatic users.
-- Reuse across surfaces  
-  - `frai-core` powers the CLI today and future VS Code/Chrome extensions, GitHub Actions, internal CLIs, services, or SDKs.
-- Smaller, focused installs  
-  - Operators install the CLI.  
-  - Builders install only the core library they need.
-
-### When to Use Each
-- Choose **`frai` (CLI)** when you want interactive prompts, one-command scans, RAG indexing, evaluation reports, or CI-friendly automation without writing code.
-- Choose **`frai-core` (SDK)** when you want API access to FRAI capabilities from Node scripts, services, custom CLIs, extensions, or unusual I/O flows.
-
-### Concrete Examples
-- CLI user: run `frai --scan` and `frai eval` in a repository to generate governance docs and audit reports.
-- Library user: call `Documents.generateDocuments` from an internal portal to produce standardized docs, use `Scanners.scanCodebase` inside a GitHub Action, or embed `Rag.indexDocuments` inside a VS Code extension for grounded hints.
-
-In short: CLI = product; Core = platform. They overlap in capability on purpose but target different audiences and distribution needs.
-
----
-
-## Getting Started with the CLI
-
-1. Install the published CLI:
-   ```bash
-   npm install -g frai
-   ```
-2. Configure your OpenAI API key (needed for AI-generated tips and evaluations):
-   ```bash
-   frai --setup
-   ```
-   Keys can be stored per-project (`.env`) or globally (`~/.config/frai/config`). You can also provide a one-off key using `frai --key sk-...`.
-3. Run the interactive workflow:
-   ```bash
-   frai
-   ```
-   FRAI walks you through feature discovery, writes `checklist.md`, `model_card.md`, and `risk_file.md`, and optionally exports PDFs.
-
-Generated artefacts live in your current working directory. Supplementary commands cover scanning, evaluation, RAG indexing, and fine-tuning governance.
-
----
-
-## CLI Command Reference
-
-| Command | Purpose |
-|---------|---------|
-| `frai [options]` | Interactive documentation workflow with backward-compatible shortcut flags. |
-| `frai generate [options]` | Explicit interactive workflow command. |
-| `frai scan [--ci] [--json]` | Scan the repository for AI/ML indicators. |
-| `frai setup [--key <apiKey>] [--global]` | Store an OpenAI API key locally or globally. |
-| `frai config` | Show key configuration status. |
-| `frai docs list` / `frai docs clean` / `frai docs export` | Manage generated documentation. |
-| `frai rag index [options]` | Build a local compliance-aware vector index. |
-| `frai eval --outputs <file> [...]` | Run baseline evaluation metrics and write reports. |
-| `frai finetune template` / `frai finetune validate <plan>` | Create or validate fine-tuning governance plans. |
-| `frai update` | Check npm for the latest CLI release. |
-
-### Default Command: `frai [options]`
-Runs the interactive documentation flow. Optional flags add shortcuts:
-- `--scan` – run code scanning before questions.
-- `--ci` – exit after scanning when no AI indicators are detected.
-- `--setup` – jump directly into key configuration.
-- `--key <apiKey>` / `--global` – provide a key and optionally persist it globally.
-- `--list-docs` / `--clean` – list or remove generated docs.
-- `--export-pdf` – convert generated markdown to PDFs (requires `markdown-pdf`).
-- `--show-config` – display key storage status.
-- `--update` – check npm for a newer CLI version.
-
-### `frai generate [options]`
-Same workflow as the default command, but scoped to documentation only. Options mirror the defaults: `--scan`, `--ci`, `--key`, `--global`, `--export-pdf`, and `--show-config`.
-
-### `frai scan`
-Scans the repository for AI-related libraries, functions, and files. Use `--ci` for non-interactive mode or `--json` to emit raw JSON.
-
-### `frai setup`
-Guided API key storage. Supply `--key <apiKey>` for headless use and `--global` to persist at `~/.config/frai/config`.
-
-### `frai config`
-Prints whether local (`.env`) or global configuration holds an API key.
-
-### `frai docs`
-Utilities for generated artefacts:
-- `frai docs list` – list detected `checklist.md`, `model_card.md`, and `risk_file.md`.
-- `frai docs clean` – delete generated docs.
-- `frai docs export` – export docs to PDF via `markdown-pdf`.
-
-### `frai rag index [options]`
-Create a lightweight JSON vector store for compliance policies.
-- `--input <path>` – file or directory to index (defaults to cwd).
-- `--output <path>` – target JSON file (defaults to `frai-index.json`).
-- `--chunk-size <words>` – words per chunk (default 800).
-- `--extensions <a,b,c>` – allowlisted extensions (default `.md,.markdown,.txt,.json,.yaml,.yml`).
-
-### `frai eval`
-Generate evaluation reports for model outputs.
-- `--outputs <file>` *(required)* – JSON file with model outputs.
-- `--references <file>` – JSON file with reference answers.
-- `--report <path>` – output location (`frai-eval-report.json` by default).
-- `--format <json|markdown>` – output format (defaults to JSON). Markdown reports include human-readable summaries for review boards.
-
-### `frai finetune`
-Fine-tuning governance helpers:
-- `frai finetune template [--output <path>]` – write a governance template JSON (`frai-finetune-plan.json` by default).
-- `frai finetune validate <plan> [--readiness]` – validate a plan and optionally print readiness checkpoints and summaries.
-
-### `frai update`
-Check npm for the latest `frai` release and print upgrade instructions.
-
----
-
-## Using `frai-core` (SDK)
-
-Install from npm:
 ```bash
-pnpm add frai-core
+npm install frai-core
 ```
 
-`frai-core` exposes modular helpers that the CLI uses under the hood:
-- `Questionnaire` – interactive question flows.
-- `Documents` – generate checklists, model cards, and risk files.
-- `Scanners` – static analysis for AI indicators.
-- `Rag` – policy-grounded indexing utilities.
-- `Eval` – baseline evaluation metrics and report writers.
-- `Finetune` – governance templates, validation, and readiness scoring.
-- `Config` & `Providers` – key management and LLM provider wiring.
+```js
+import { Scanners } from 'frai-core';
 
-Example: generate documentation programmatically.
-
-```ts
-import fs from 'fs/promises';
-import inquirer from 'inquirer';
-import { Documents, Questionnaire, Scanners } from 'frai-core';
-
-const answers = await Questionnaire.runQuestionnaire({
-  prompt: (questions) => inquirer.prompt(questions)
-});
-
-const { checklist, modelCard, riskFile } = Documents.generateDocuments({ answers });
 const scan = Scanners.scanCodebase({ root: process.cwd() });
-const aiContext = Documents.buildContextForAITips(answers);
-
-await fs.writeFile('checklist.md', checklist);
-await fs.writeFile('model_card.md', modelCard);
-await fs.writeFile('risk_file.md', riskFile);
-await fs.writeFile('scan-summary.json', JSON.stringify(scan, null, 2));
-await fs.writeFile('ai-context.txt', aiContext);
+console.log(`${scan.aiFiles.length} of ${scan.totalFiles} files use AI`);
+console.log(scan.aiLibraryMatches); // which AI libraries, by file
 ```
 
-Because `frai-core` is a regular ESM package, you can import only the modules you need and embed FRAI capabilities inside automation pipelines, CI jobs, or custom products.
+The scan reads files on your machine and sends nothing. Node 18 or newer, ES modules only.
 
----
+## What is in it
 
-## Local Development
+| Export | What it does |
+|---|---|
+| `Scanners` | Finds AI libraries, model calls and AI provider URLs in a codebase. |
+| `Documents` | Turns answers about an AI feature into a checklist, a model card and a risk file. |
+| `Questionnaire` | Asks those questions, with a prompt function you pass in. |
+| `Config` | Reads an OpenAI key from `.env` or your home folder, and can store one. Storing it in `.env` replaces the whole file. |
+| `Providers` | A small wrapper for calling OpenAI. This one uses the network and your key. |
+| `Rag`, `Eval`, `Finetune` | Experiments: a local text index, simple output checks and a fine-tuning plan template. |
 
-Clone the repository and work from source:
-```bash
-pnpm install
-pnpm --filter frai run build
-node packages/frai-cli/dist/index.js --help
-```
+The version is below 0.1, so functions can change between releases. Pin the version you use.
 
-During development you can install the CLI locally without publishing:
-```bash
-pnpm install --global ./packages/frai-cli
-# then
-frai --setup
-```
+To test the claims you made about an AI agent, see [`frai`](https://www.npmjs.com/package/frai) and [`frai-claim`](https://www.npmjs.com/package/frai-claim). This package has no part in those tests.
 
-Store your OpenAI key by running the CLI setup flow or setting `OPENAI_API_KEY` in `.env`.
-
----
-
-## Publishing (Maintainers)
-
-FRAI ships as two npm packages and they must be published independently.
-
-1. Bump versions in `packages/frai-core/package.json` and `packages/frai-cli/package.json`. Update the CLI dependency to match the published `frai-core` version (drop `workspace:*`).
-2. Build the CLI:  
-   ```bash
-   pnpm --filter frai run build
-   ```
-3. Publish `frai-core` first, then `frai`:  
-   ```bash
-   cd packages/frai-core && npm publish
-   cd ../frai-cli   && npm publish
-   ```
-4. Verify on npm:  
-   ```bash
-   npm view frai versions --json
-   npm view frai-core versions --json
-   ```
-
----
-
-## Learn More
-- Website: [frai.cc](https://frai.cc)
-- NPM package: [frai](https://www.npmjs.com/package/frai)
-- docs/ai_feature_backlog.md – roadmap for AI capabilities.
-- docs/eval_harness_design.md – evaluation harness design notes.
-- docs/architecture-target.md – monorepo architecture.
-
-*Framework of Responsible Artificial Intelligence*
+MIT · [frai.cc](https://frai.cc) · [Source](https://github.com/sebuzdugan/frai/tree/main/packages/frai-core) · [Issues](https://github.com/sebuzdugan/frai/issues)

@@ -1,7 +1,7 @@
 {
   "name": "frai-core",
   "version": "0.0.5",
-  "description": "Shared core services for FRAI tooling",
+  "description": "The code scanners and document helpers that the frai command line tool is built on.",
   "type": "module",
   "main": "src/index.js",
   "exports": {
@@ -25,7 +25,9 @@
   "keywords": [
     "frai",
     "responsible-ai",
-    "governance"
+    "code-scanner",
+    "llm",
+    "model-card"
   ],
   "author": "Sebastian Buzdugan",
   "license": "MIT",

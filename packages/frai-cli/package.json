@@ -1,7 +1,7 @@
 {
   "name": "frai",
   "version": "1.4.0",
-  "description": "Test the Yes answers you gave about your AI agent: the control ON and OFF, signed, re-checkable offline. Also checks that your product tells people it uses AI.",
+  "description": "Test the Yes answers you gave about your AI agent: run each claim with the control ON, then OFF, and sign a result anyone can re-check offline.",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -29,11 +29,14 @@
   "keywords": [
     "ai-agents",
     "agent-testing",
+    "ai-agent",
+    "llm",
+    "testing",
     "security-questionnaire",
-    "evidence",
-    "ed25519",
     "human-in-the-loop",
+    "guardrails",
     "audit-log",
+    "evidence",
     "ai-disclosure",
     "eu-ai-act",
     "responsible-ai",
@@ -51,7 +54,7 @@
     "url": "git+https://github.com/sebuzdugan/frai.git",
     "directory": "packages/frai-cli"
   },
-  "homepage": "https://github.com/sebuzdugan/frai#readme",
+  "homepage": "https://frai.cc",
   "engines": {
     "node": ">=18.0.0"
   },
