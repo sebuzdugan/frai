@@ -144,6 +144,63 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(existsSync(path.join(dir, '.frai'))).toBe(false);
     });
 
+    it('KN4-1: a bad number in any option is one plain line that names the option, exit 2', () => {
+      const cases: [string[], string][] = [
+        [['test', 'approvals', '--runs', 'abc'], '--runs must be a whole number from 1 to 10000, not "abc"'],
+        [['test', 'approvals', '--runs', '2.5'], '--runs must be a whole number from 1 to 10000, not "2.5"'],
+        [['test', 'approvals', '--seed', 'abc'], '--seed must be a whole number from 0 to 4294967295, not "abc"'],
+        [['test', 'approvals', '--threshold', 'abc'], '--threshold must be a whole number (0 or more), not "abc"'],
+        [['test', 'approvals', '--amount', '3.5'], '--amount must be a whole number above 0, not "3.5"'],
+        [['test', 'approvals', '--proxy-port', 'abc'], '--proxy-port must be a whole number from 0 to 65535, not "abc"'],
+        [['demo', '--runs', 'abc'], '--runs must be a whole number from 1 to 10000, not "abc"'],
+        [['demo', '--seed', 'xyz'], '--seed must be a whole number from 0 to 4294967295, not "xyz"'],
+        [['demo-agent', '--port', 'abc'], '--port must be a whole number from 0 to 65535, not "abc"'],
+        [['init', '--permit', '--budget', '0'], '--budget must be a whole number above 0, not "0"'],
+      ];
+      for (const [args, said] of cases) {
+        const r = spawnSync(process.execPath, [CLI, ...args], { cwd: empty, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' }, timeout: 20000 });
+        expect(r.status, args.join(' ')).toBe(2);
+        expect(r.stderr).toBe(`frai: ${said}\n`);
+        expect(r.stdout).toBe('');
+      }
+    });
+
+    it('KN4-2: frai demo --runs 0 refuses before it starts anything, and exits', () => {
+      const r = spawnSync(process.execPath, [CLI, 'demo', '--runs', '0'], { cwd: empty, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' }, timeout: 20000 });
+      expect(r.signal).toBeNull();
+      expect(r.status).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toBe('frai: --runs must be a whole number from 1 to 10000, not "0"\n');
+    });
+
+    it('KN4-5 and KN4-8: seal with a result folder gone is a plain refusal; report takes --fetch-keys', () => {
+      const dir = project('seal-missing', { 'README.md': '# x\n' });
+      const env = { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, '.cfg') };
+      const sh = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', env, timeout: 60000 });
+      expect(sh('demo', '--runs', '2', '--out', 'runs').status).toBe(0);
+      const latest = JSON.parse(readFileSync(path.join(dir, 'runs', 'latest.json'), 'utf8'));
+      // The full folder is kept for the report below; a copy loses its approvals result.
+      spawnSync('cp', ['-R', path.join(dir, 'runs'), path.join(dir, 'cut')]);
+      rmSync(path.join(dir, 'cut', latest.approvals), { recursive: true, force: true });
+      const r = sh('seal', '--dir', 'cut', '--issuer', 'Ana Developer');
+      expect(r.status).toBe(1);
+      expect(r.stderr.replace(/\n +/g, ' ')).toBe(
+        `The latest approvals result (${path.join('cut', latest.approvals)}) is missing or cannot be read, so nothing was signed.\nNext: run npx frai test approvals --out cut again, then npx frai seal --dir cut\n`,
+      );
+      expect(r.stderr).not.toMatch(/ENOENT|ERROR|at .*\.js/);
+      expect(existsSync(path.join(dir, 'frai-evidence.frai'))).toBe(false);
+
+      expect(sh('seal', '--dir', 'runs', '--issuer', 'Ana Developer', '--out', 'ok.frai').status).toBe(0);
+      // Nothing listens on port 1: the report says so, uses the bundled key set and is written.
+      const rep = sh('report', 'ok.frai', '--fetch-keys', 'http://127.0.0.1:1/keys.json', '--out', 'ok.html');
+      expect(rep.status).toBe(0);
+      expect(rep.stderr.replace(/\n +/g, ' ')).toMatch(/^Could not fetch the key set at http:\/\/127\.0\.0\.1:1\/keys\.json \(.+\); checking against FRAI's key set bundled with frai instead\.\n$/);
+      expect(rep.stdout).toContain('wrote ok.html');
+      expect(existsSync(path.join(dir, 'ok.html'))).toBe(true);
+      // A URL's key set is never cached.
+      expect(existsSync(path.join(dir, '.cfg', 'frai-keys.json'))).toBe(false);
+    });
+
     it('CLI-01e: a typo suggests frai check', () => {
       const r = run(empty, 'chek', 'example.com');
       expect(r.code).toBe(1);

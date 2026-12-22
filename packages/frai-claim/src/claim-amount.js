@@ -153,6 +153,7 @@ export function claimAmountMismatch(packId, params, claimText) {
 }
 
 // "a €500 line", "a CHF 500 line", "an SEK 500 line": a code is read out letter by letter.
+// A quoted example is joined by no-break spaces, so a narrow screen never splits it.
 const aLine = (lineText) => `${/^[AEFHILMNORSX][A-Z]{2} /.test(lineText) ? 'an' : 'a'} ${lineText} line`;
 
 /** "€500 and €5,000", "€500, €1,000 and €5,000". */
@@ -162,7 +163,7 @@ const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(',
 export function amountRefusal(m) {
   if (m.claim_amount === null) return {
     reason: `the claim names ${m.claim_text}, which cannot be read as one amount, so the test cannot tell it is the ${m.line_text} line`,
-    next: `write the amount with one kind of separator (1,000 or 1 000), or put a comma after it ("${m.line_text}, 200 times a day"), in --claim-text`,
+    next: `write the amount with one kind of separator (1,000 or 1 000), or put a comma after it ("${m.line_text},\u00a0200\u00a0times\u00a0a\u00a0day"), in --claim-text`,
   };
   return {
     reason: `the claim says ${m.claim_text}, but the test would use ${aLine(m.line_text)}`,

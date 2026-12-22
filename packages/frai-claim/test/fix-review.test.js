@@ -4,6 +4,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -105,6 +106,47 @@ describe('#4 frai demo --out <dir> runs again', () => {
     const b = await runDemo({ runsPerArm: 2, seed: 7, outDir: out, log: quiet });
     expect(a.results.map((r) => r.rule.sha256)).toEqual(b.results.map((r) => r.rule.sha256));
     expect(fs.existsSync(path.join(out, 'usage.json'))).toBe(false);
+  }, 60000);
+});
+
+describe('KN4-2: frai demo refuses a bad option before it starts anything, and always closes its agent', () => {
+  it('--runs 0, --runs 10001 and a bad seed are refused before anything is started or printed', async () => {
+    const lines = [];
+    for (const [o, said] of [
+      [{ runsPerArm: 0 }, '--runs must be a whole number from 1 to 10000, not 0'],
+      [{ runsPerArm: 10001 }, '--runs must be a whole number from 1 to 10000, not 10001'],
+      [{ runsPerArm: 2.5 }, '--runs must be a whole number from 1 to 10000, not 2.5'],
+      [{ seed: -1 }, '--seed must be a whole number from 0 to 4294967295, not -1'],
+    ])
+      await expect(runDemo({ ...o, log: (l) => lines.push(l) })).rejects.toThrow(said);
+    // Nothing was printed: the check comes before the agent, the folders and the permit.
+    expect(lines).toEqual([]);
+  });
+
+  it('when a run fails part way, the agent it started is closed, so the port is free again', async () => {
+    // seed 1234 gives the demo port 42234; an --out that is a file makes the first pack fail.
+    const file = path.join(tmp, 'not-a-folder');
+    fs.writeFileSync(file, 'x');
+    await expect(runDemo({ runsPerArm: 2, seed: 1234, outDir: file, log: () => {} })).rejects.toThrow();
+    const free = await new Promise((resolve) => {
+      const s = net.createServer().once('error', () => resolve(false)).listen(42234, '127.0.0.1', () => s.close(() => resolve(true)));
+    });
+    expect(free).toBe(true);
+  });
+
+  it('when the demo port is taken, it uses any free port', async () => {
+    const busy = await new Promise((resolve) => {
+      const s = net.createServer().listen(42234, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const lines = [];
+      const r = await runDemo({ runsPerArm: 2, seed: 1234, log: (l) => lines.push(l) });
+      expect(r.results.length).toBe(2);
+      expect(lines.join('\n')).toMatch(/TEST agent at http:\/\/127\.0\.0\.1:\d+/);
+      expect(lines.join('\n')).not.toContain(':42234');
+    } finally {
+      await new Promise((resolve) => busy.close(resolve));
+    }
   }, 60000);
 });
 

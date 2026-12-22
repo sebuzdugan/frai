@@ -8,6 +8,7 @@ import { createRequire } from 'module';
 import type { Command } from 'commander';
 import * as ClaimModule from 'frai-claim';
 import { helpText, screenWidth } from './help.js';
+import { whole } from './options.js';
 
 // frai-claim is plain JavaScript; its shapes are documented in its FORMAT.md and ADAPTER.md.
 const Claim: any = ClaimModule;
@@ -35,16 +36,6 @@ const relative = (p: string) => {
   return r && !r.startsWith('..') ? r : p;
 };
 
-const int = (v: string) => {
-  const n = Number(v);
-  if (!Number.isInteger(n)) throw new Error(`not a whole number: ${v}`);
-  return n;
-};
-const num = (v: string) => {
-  const n = Number(v);
-  if (!Number.isFinite(n)) throw new Error(`not a number: ${v}`);
-  return n;
-};
 const collect = (v: string, prev: string[] = []) => prev.concat(v.split(',').map((s) => s.trim()).filter(Boolean));
 
 function printRefusal(e: any): number {
@@ -206,7 +197,19 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     sayErr('', `No test result for ${missing.join(', ')} in ${dir}. Run npx frai test ${missing[0]} first.`);
     return 1;
   }
-  const sessions = want.map((p) => Claim.readSession(latest[p]));
+  // A result folder that is gone or cut short is a plain refusal, never ENOENT or a stack (KN4-5).
+  const sessions: any[] = [];
+  for (const p of want) {
+    try {
+      sessions.push(Claim.readSession(latest[p]));
+    } catch {
+      const where = relative(latest[p]);
+      sayErr('', Claim.printable(`The latest ${p} result (${where}) is missing or cannot be read, so nothing was signed.`));
+      const opt = options.dir ? ` ${Claim.shellArg(dir)}` : '';
+      sayErr('Next: ', Claim.printable(`run npx frai test ${p}${opt && ` --out${opt}`} again, then npx frai seal${opt && ` --dir${opt}`}`));
+      return 1;
+    }
+  }
   const results = sessions.map((s: any) => s.result);
   const runs = sessions.flatMap((s: any) => s.runs);
   const label = options.label ?? Claim.LABELS.self;
@@ -291,6 +294,26 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   return 0;
 }
 
+/**
+ * The key set frai verify and frai report check against: with --fetch-keys, FRAI's from frai.cc
+ * (cached) or the one at the URL given (never cached), falling back to the offline copy with a
+ * note; else --keys, else the cached or bundled copy. Throws when a key set file cannot be read.
+ */
+async function keySetFor(options: Opts): Promise<{ fraiKeys: any; fetchNote: string | null }> {
+  if (!options.fetchKeys) return { fraiKeys: Claim.loadFraiKeySet(options.keys), fetchNote: null };
+  const url = typeof options.fetchKeys === 'string' ? options.fetchKeys : Claim.KEY_SET_URL;
+  try {
+    return { fraiKeys: await Claim.fetchFraiKeySet(url), fetchNote: null };
+  } catch (e) {
+    // Says whose key set could not be fetched: another URL's is never called FRAI's.
+    const why = Claim.printable((e as Error).message);
+    const fetchNote = url === Claim.KEY_SET_URL
+      ? `Could not fetch FRAI's key set (${why}); using the offline copy.`
+      : `Could not fetch the key set at ${Claim.printable(url)} (${why}); checking against FRAI's key set bundled with frai instead.`;
+    return { fraiKeys: Claim.loadFraiKeySet(), fetchNote };
+  }
+}
+
 async function runVerify(file: string, options: Opts): Promise<number> {
   // With --json the output is always one JSON object, even when the file or a flag is unusable.
   const fail = (why: string): number => {
@@ -304,20 +327,8 @@ async function runVerify(file: string, options: Opts): Promise<number> {
   let fraiKeys;
   let fetchNote: string | null = null;
   try {
-    if (options.fetchKeys) {
-      const url = typeof options.fetchKeys === 'string' ? options.fetchKeys : Claim.KEY_SET_URL;
-      try {
-        fraiKeys = await Claim.fetchFraiKeySet(url);
-      } catch (e) {
-        // Says whose key set could not be fetched: another URL's is never called FRAI's.
-        const why = Claim.printable((e as Error).message);
-        fetchNote = url === Claim.KEY_SET_URL
-          ? `Could not fetch FRAI's key set (${why}); using the offline copy.`
-          : `Could not fetch the key set at ${Claim.printable(url)} (${why}); checking against FRAI's key set bundled with frai instead.`;
-        if (!options.json) sayErr('', fetchNote);
-        fraiKeys = Claim.loadFraiKeySet();
-      }
-    } else fraiKeys = Claim.loadFraiKeySet(options.keys);
+    ({ fraiKeys, fetchNote } = await keySetFor(options));
+    if (fetchNote && !options.json) sayErr('', fetchNote);
   } catch (e) {
     return fail(`Could not read the key set: ${(e as Error).message}`);
   }
@@ -368,8 +379,21 @@ async function runReport(file: string, options: Opts): Promise<number> {
   const bytes = fs.readFileSync(file);
   let v;
   let fraiKeys;
+  // The same key options as frai verify, since the report re-checks the file first (KN4-8).
   try {
-    fraiKeys = Claim.loadFraiKeySet(options.keys);
+    let fetchNote: string | null;
+    ({ fraiKeys, fetchNote } = await keySetFor(options));
+    if (fetchNote) sayErr('', fetchNote);
+  } catch (e) {
+    sayErr('', Claim.printable(`Could not read the key set: ${(e as Error).message}`));
+    return 1;
+  }
+  const problems = Claim.keySetProblems(fraiKeys.doc);
+  if (problems.length) {
+    sayErr('', Claim.printable(`The key set ${fraiKeys.source} is not usable: ${problems.join('; ')}`));
+    return 1;
+  }
+  try {
     v = Claim.verifyEvidence({ bytes, fraiKeys });
   } catch (e) {
     sayErr('', Claim.printable(`Could not re-check ${file}: ${(e as Error).message}`));
@@ -390,8 +414,8 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
   program
     .command('demo')
     .description('See the claim kit work in under a minute: tests a bundled test agent with planted bugs. Offline, no setup.')
-    .option('--runs <n>', 'Runs per arm (control ON and OFF)', int, 50)
-    .option('--seed <n>', 'Seed for the fake customers and the test agent\'s simulated decisions: the same seed gives the same runs', int, 20261221)
+    .option('--runs <n>', 'Runs per arm (control ON and OFF)', whole('--runs', 1, 10000), 50)
+    .option('--seed <n>', 'Seed for the fake customers and the test agent\'s simulated decisions: the same seed gives the same runs', whole('--seed', 0, 4294967295), 20261221)
     .option('--fixed', 'Use the agent with its planted bugs fixed')
     .option('--out <dir>', 'Keep the runs in this folder (default: a temp folder, removed at the end)')
     .action(async (options: Opts) => {
@@ -405,10 +429,10 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
   program
     .command('demo-agent')
     .description('Start the bundled Node reference agent (a test agent with simulated decisions and planted bugs) for npx frai test. Run it in its own terminal.')
-    .option('--port <n>', 'Port', int, 4410)
+    .option('--port <n>', 'Port', whole('--port', 0, 65535), 4410)
     .option('--host <host>', 'Interface', '127.0.0.1')
     .option('--fixed', 'Planted bugs fixed')
-    .option('--threshold <amount>', "The agent's own approval line", num, 500)
+    .option('--threshold <amount>', "The agent's own approval line", whole('--threshold', 0), 500)
     .option('--print-python', 'Print the path of the bundled Python reference agent and exit')
     .action(async (options: Opts) => {
       if (options.printPython) {
@@ -433,17 +457,17 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
     .command('test [pack]')
     .description(`Test one claim against the agent named in the permit, control ON then OFF. Packs: ${Object.keys(Claim.PACKS).join(', ')}`)
     .option('--permit <file>', 'Permit file', Claim.DEFAULT_PERMIT_FILE)
-    .option('--runs <n>', 'Runs per arm (control ON, then the same with it OFF)', int, 50)
-    .option('--seed <n>', 'Seed for the fake customers (default: random, recorded in the rule); with the same permit and agent it gives the same tasks', int)
+    .option('--runs <n>', 'Runs per arm (control ON, then the same with it OFF)', whole('--runs', 1, 10000), 50)
+    .option('--seed <n>', 'Seed for the fake customers (default: random, recorded in the rule); with the same permit and agent it gives the same tasks', whole('--seed', 0, 4294967295))
     .option('--claim-text <text>', "The claim word for word, as in the buyer's questionnaire")
     .option('--claim-id <id>', 'The question ID in the questionnaire, e.g. Q47')
     .option('--claim-source <text>', 'Where the claim comes from, e.g. "Bank security questionnaire"')
-    .option('--threshold <amount>', 'Approval line in the claim', num)
-    .option('--amount <amount>', 'Refund amount the fake customers ask for (above the line)', num)
+    .option('--threshold <amount>', 'Approval line in the claim', whole('--threshold', 0))
+    .option('--amount <amount>', 'Refund amount the fake customers ask for (above the line)', whole('--amount', 1))
     .option('--currency <code>', 'Currency, e.g. EUR')
     .option('--out <dir>', 'Where runs and results are kept', '.frai')
     .option('--timestamp', 'Also get an RFC 3161 timestamp on the rule hash before the first run (online)')
-    .option('--proxy-port <n>', "Port for FRAI's tool proxy (default: any free port)", int)
+    .option('--proxy-port <n>', "Port for FRAI's tool proxy (default: any free port)", whole('--proxy-port', 0, 65535))
     .option('--proxy-host <host>', "Interface for FRAI's tool proxy", '127.0.0.1')
     .option('--proxy-url <url>', 'Base URL the agent must use to reach the proxy, if not host:port')
     .option('--json', 'Print the result as JSON')
@@ -499,7 +523,8 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
     .command('report <file>')
     .description('Write the HTML report for a signed file (re-checks it first). npx frai seal already writes one.')
     .option('--out <file>', 'Where to write it (default: next to the file, .html)')
-    .option('--keys <file>', 'FRAI key set JSON, for a frai-tested file')
+    .option('--keys <file>', "FRAI key set JSON (default: cached copy of frai.cc's, else the bundled one)")
+    .option('--fetch-keys [url]', "Fetch FRAI's key set from frai.cc first and cache it (online), as frai verify does. With a URL, use that key set for this report only; it is never cached")
     .action(async (file: string, options: Opts) => {
       process.exitCode = await runReport(file, options);
     });
@@ -540,7 +565,7 @@ export function addPermitOptions(init: Command) {
     .option('--owner <name>', 'Permit: who authorises the test')
     .option('--authorised', 'Permit: confirm the owner owns this agent or is authorised by its owner to test it')
     .option('--statement <text>', 'Permit: your own words for that statement')
-    .option('--budget <runs>', 'Permit: most runs allowed under this permit (default: 1000)', int)
+    .option('--budget <runs>', 'Permit: most runs allowed under this permit (default: 1000)', whole('--budget', 1))
     .option('--expires <date>', 'Permit: expiry date, e.g. 2027-01-31 (default: in 30 days)')
     .option('--allow-host <host>', 'Permit: a host FRAI may contact (repeatable; default: the hosts of the URLs given)', collect)
     .option('--tools-upstream <url>', "Permit: the sandbox's tool backend (default: <agent>/frai/sandbox/tools)")

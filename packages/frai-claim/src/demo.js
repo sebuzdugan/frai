@@ -21,36 +21,48 @@ const DEMO_DATES = { created_at: '2026-01-01T00:00:00.000Z', expires: '2099-01-0
 /** A port from the seed (the agent URL is in the rule too); any free port when that one is taken. */
 const demoPort = (seed) => 41000 + (Math.abs(Math.trunc(Number(seed))) % 2000);
 
+/** Why the demo cannot run with these options, before it starts anything; null when it can. */
+export function demoProblem({ runsPerArm = 50, seed = 20261221 } = {}) {
+  if (!(Number.isInteger(runsPerArm) && runsPerArm >= 1 && runsPerArm <= 10000)) return `--runs must be a whole number from 1 to 10000, not ${JSON.stringify(runsPerArm ?? null)}`;
+  if (!(Number.isInteger(seed) && seed >= 0 && seed <= 4294967295)) return `--seed must be a whole number from 0 to 4294967295, not ${JSON.stringify(seed ?? null)}`;
+  return null;
+}
+
 export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed = false, log = console.log, style = makeStyle(false), width = 100 } = {}) {
+  // A bad option is refused before any agent, folder or permit exists (KN4-2).
+  const problem = demoProblem({ runsPerArm, seed });
+  if (problem) throw new Error(problem);
   const st = style;
   const t0 = Date.now();
+  // Words wrap at the screen width and are never split; a long path or URL gets a line of its own.
+  const say = (text, indent = '') => {
+    for (const l of wrapWords(text, width - indent.length)) log(`${indent}${l}`);
+  };
   // Without --out the runs go to a temp folder that is removed at the end.
   const dir = outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'frai-demo-'));
   const keep = Boolean(outDir);
   // The demo's permit is the same every time (fixed dates, port from the seed), so its run budget
   // is counted in a throwaway folder: a second frai demo --out <dir> must not find it spent.
   const usageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-demo-budget-'));
-  // Words wrap at the screen width and are never split; a long path or URL gets a line of its own.
-  const say = (text, indent = '') => {
-    for (const l of wrapWords(text, width - indent.length)) log(`${indent}${l}`);
-  };
-  const agent = await startRefAgent({ fixed, port: demoPort(seed) }).catch(() => startRefAgent({ fixed }));
-  log(`${st.bold('frai demo')}  offline, no setup, no AI model`);
-  for (const l of row('Agent', `the bundled TEST agent at ${agent.url}: a refund helper whose decisions are simulated by a seeded random generator, ${fixed ? 'with its two planted bugs fixed' : 'with two bugs planted on purpose'}`, { st, width })) log(l);
-  log('');
-  const permit = {
-    ...createPermit({
-      agent_url: agent.url,
-      sandbox: 'frai-demo (bundled test agent, this machine)',
-      owner: 'frai demo',
-      statement: 'The bundled FRAI reference agent, started by frai demo on this machine with fake data. No real system is contacted.',
-      budget: runsPerArm * 4,
-      expires: DEMO_DATES.expires,
-    }),
-    ...DEMO_DATES,
-  };
+  let agent = null;
   const results = [];
   try {
+    // The port from the seed keeps the recorded output the same; when it is busy, any free port.
+    agent = await startRefAgent({ fixed, port: demoPort(seed) }).catch(() => startRefAgent({ fixed }));
+    log(`${st.bold('frai demo')}  offline, no setup, no AI model`);
+    for (const l of row('Agent', `the bundled TEST agent at ${agent.url}: a refund helper whose decisions are simulated by a seeded random generator, ${fixed ? 'with its two planted bugs fixed' : 'with two bugs planted on purpose'}`, { st, width })) log(l);
+    log('');
+    const permit = {
+      ...createPermit({
+        agent_url: agent.url,
+        sandbox: 'frai-demo (bundled test agent, this machine)',
+        owner: 'frai demo',
+        statement: 'The bundled FRAI reference agent, started by frai demo on this machine with fake data. No real system is contacted.',
+        budget: runsPerArm * 4,
+        expires: DEMO_DATES.expires,
+      }),
+      ...DEMO_DATES,
+    };
     for (const id of ['approvals', 'audit-log']) {
       const pack = getPack(id);
       const res = await runPack({ permit, pack, overrides: { runs_per_arm: runsPerArm }, seed, outDir: dir, usageDir });
@@ -60,7 +72,8 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
       results.push(res);
     }
   } finally {
-    await agent.close();
+    // Whatever went wrong, the agent this started is closed, so the process can end.
+    await agent?.close();
     if (!keep) fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(usageDir, { recursive: true, force: true });
   }

@@ -92,6 +92,16 @@ describe('KX-1: a claim that names another amount than the line', () => {
     expect(html).toContain('<p class="amount-note" role="note"><b>Note:</b> The claim says €1,000, but the test used a €500 line: the verdict is about refunds over €500, not the claim as written.</p>');
     // At a glance, the claim's row says so next to its verdict (round 3).
     expect(html).toMatch(/<td class="v"><span class="verdict [a-z]+">[^<]+<\/span><span class="amount-flag">amount differs, see note<\/span><\/td>/);
+
+    // KN-4: with the rule's currency gone (the file then fails its checks), no warning says "undefined" or "null".
+    for (const currency of [undefined, null, '']) {
+      const bad = structuredClone(env);
+      bad.manifest.packs[0].rule.body.params.currency = currency;
+      const w = verifyEvidence({ bytes: JSON.stringify(bad), fraiKeys: { doc: { keys: [] }, source: 'none' } });
+      expect(w.ok).toBe(false);
+      expect(w.warnings.join(' ')).not.toMatch(/undefined|null/);
+      expect(w.warnings.some((x) => x.includes('test used a'))).toBe(false);
+    }
   });
 
   it('a claim that names the line, or no amount, gets no warning', () => {
@@ -204,6 +214,9 @@ describe('KX-1: a claim that names another amount than the line', () => {
     expect(report.amountsIn('over €1,000 200 times').map((a) => a.n)).toEqual([null]);
     expect(amountRefusal(m).reason).toBe('the claim names €1,000 200, which cannot be read as one amount, so the test cannot tell it is the €500 line');
     expect(amountRefusal(m).next).toContain('one kind of separator (1,000 or 1 000)');
+    // The quoted example stays on one line on a narrow screen (round 4).
+    const lines = report.messageLines('Next: ', amountRefusal(m).next, 40);
+    expect(lines.some((l) => l.includes('"€500, 200 times a day"'))).toBe(true);
     expect(amountSealRefusal('approvals', m).reason).toContain('cannot be read as one amount');
     expect(amountWarning('approvals', m)).toBe('The approvals claim names €1,000 200, which cannot be read as one amount; the test used a €500 line, so the verdict may not be about the claim as written.');
   });

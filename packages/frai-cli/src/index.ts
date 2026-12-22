@@ -11,6 +11,7 @@ import { runReview } from './review.js';
 import { runDraft } from './draft.js';
 import { addPermitOptions, registerClaimCommands, runInitPermit } from './claim.js';
 import { helpText, sayErr, screenWidth, wrapHelp } from './help.js';
+import { printable, whole, writeCommanderError } from './options.js';
 import inquirer from 'inquirer';
 
 import {
@@ -676,6 +677,8 @@ async function main() {
   // Help wraps to the terminal, at most 100 columns, also in narrow terminals (set before the
   // commands are added, so each of them inherits it).
   program.configureHelp({ helpWidth: screenWidth(), wrap: wrapHelp });
+  // Commander's errors (a bad number, an unknown option) in plain words, wrapped to stderr.
+  program.configureOutput({ outputError: writeCommanderError });
 
   program
     .name('frai')
@@ -851,7 +854,7 @@ async function main() {
     .description('Create a vector index for documents.')
     .option('--input <path>', 'Input file or directory (default: cwd)')
     .option('--output <path>', 'Output vector store JSON (default: frai-index.json)')
-    .option('--chunk-size <words>', 'Words per chunk (default: 800)', (value) => Number.parseInt(value, 10))
+    .option('--chunk-size <words>', 'Words per chunk (default: 800)', whole('--chunk-size', 1))
     .option('--extensions <list>', 'Comma-separated list of allowed file extensions', (value) =>
       value.split(',').map((ext) => ext.trim().toLowerCase())
     )
@@ -964,9 +967,8 @@ async function main() {
   try {
     await program.parseAsync(process.argv);
   } catch (error) {
-    log.error('CLI execution failed.', {
-      error: error instanceof Error ? error.message : String(error)
-    });
+    // A plain line, never a log line with a timestamp and JSON (KN4-1).
+    sayErr('frai: ', printable(error instanceof Error ? error.message : String(error)));
     process.exit(1);
   }
 }
