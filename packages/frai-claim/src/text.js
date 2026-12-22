@@ -74,16 +74,31 @@ const CONFUSABLE = {
   Ƒ: 'F', ƒ: 'f', Ⅎ: 'F', ⅎ: 'f', Ꞙ: 'F', ꞙ: 'f', ᵮ: 'f', ᶂ: 'f', ꟻ: 'F', ꜰ: 'F', ſ: 'f',
   Ɍ: 'R', ɍ: 'r', Ʀ: 'R', ʀ: 'R', ʁ: 'R', ɼ: 'r', ɽ: 'r', ɾ: 'r', ɿ: 'r', ᵲ: 'r', ᵳ: 'r', ᶉ: 'r', Ꞧ: 'R', ꞧ: 'r', Ꝛ: 'R', ꝛ: 'r',
   ɑ: 'a', Ɑ: 'A', ɐ: 'a', Ⱥ: 'A', ⱥ: 'a', Ʌ: 'A', ʌ: 'a', ᴀ: 'A', Ꞻ: 'A', ꞻ: 'a', '∀': 'A', '∆': 'A', '∧': 'A', '⋀': 'A', '⍺': 'a',
-  Ɨ: 'I', ɨ: 'i', '\ua7ae': 'I', ɪ: 'I', ɩ: 'i', Ɩ: 'I', ᵻ: 'i', ı: 'i', ꟾ: 'I', ǀ: 'I', ℓ: 'l', '∣': 'I', '│': 'I', '⏐': 'I', '❘': 'I',
-  // Letters, digits and marks of other scripts drawn like F, R or I. Without this they would only
-  // separate words: Runic, Hebrew, Arabic, Arabic-Indic digits, Tifinagh, Hangul, CJK, Devanagari.
-  '\u16a0': 'F', '\u16b1': 'R', '\u16c1': 'I', '\u05d5': 'i', '\u05df': 'i', '\u05c0': 'I', '\u0627': 'I', '\u0661': 'I', '\u06f1': 'I',
-  '\u2d4f': 'I', '\u1175': 'I', '\u3163': 'I', '\u4e28': 'I', '\u31d1': 'I', '\u0964': 'I',
+  Ɨ: 'I', ɨ: 'i', '\ua7ae': 'I', ɪ: 'I', ɩ: 'i', Ɩ: 'I', ᵻ: 'i', ı: 'i', ꟾ: 'I', ǀ: 'I', ǃ: 'I', ℓ: 'l',
+  // Letters and digits of other scripts drawn like F, R or I. Without this they would only
+  // separate words: Runic, Hebrew, Arabic, Arabic-Indic digits, NKo, Tifinagh, Hangul, CJK.
+  '\u16a0': 'F', '\u16b1': 'R', '\u16c1': 'I', '\u05d5': 'i', '\u05df': 'i', '\u0627': 'I', '\u0661': 'I', '\u06f1': 'I', '\u07c1': 'I',
+  '\u2d4f': 'I', '\u1175': 'I', '\u3163': 'I', '\u4e28': 'I', '\u31d1': 'I', '\u3021': 'I',
   // Digits and ASCII symbols drawn like the letters
-  '1': 'i', '4': 'a', '|': 'i', '!': 'i', '¡': 'i', '@': 'a',
+  '1': 'i', '4': 'a', '!': 'i', '¡': 'i', '@': 'a',
   // Latin letters read as plain ones
   ß: 'ss', ẞ: 'SS', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', þ: 'th', Þ: 'Th', ħ: 'h', Ħ: 'H', ŧ: 't', Ŧ: 'T', ŋ: 'n', Ŋ: 'N', ĸ: 'k',
 };
+
+// Symbols and punctuation drawn as one upright stroke. Next to a letter they read as I ("FRA|",
+// "FRA〡", "FRA‖"); anywhere else they only separate words. Read before NFKD, which turns some of
+// them into dashes.
+const BAR = new Set([...'|\u2223\u2225\u2502\u2503\u2506\u2507\u250a\u250b\u2551\u254e\u254f\u257d\u257f\u239c\u239f\u23a2\u23a5\u23aa\u23d0\u23fd\u2758\u2759\u275a\ufe31\ufe33\uff5c\uffe8\u2016\u0964\u0965\u0f0d\u0f0e\u05c0']);
+const STROKE = Symbol('stroke');
+
+/**
+ * Letters drawn in a box or circle that NFKD leaves alone: negative circled and negative squared
+ * letters (🅕, 🅵) and regional indicator letters (🇫). Squared letters (🄵) are here too.
+ */
+function boxedLetter(cp) {
+  for (const from of [0x1f130, 0x1f150, 0x1f170, 0x1f1e6]) if (cp >= from && cp < from + 26) return String.fromCharCode(65 + cp - from);
+  return null;
+}
 
 // After folding, a character that is not plain Latin can still stand for a letter of FRAI: any
 // other Latin letter, a symbol, or a Greek, Cyrillic, Armenian, Coptic, Cherokee, Lisu or Canadian
@@ -95,34 +110,69 @@ const MIXED_SCRIPT = /^[\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Armenian}\p
 const LETTER = /^\p{L}$/u;
 const PICTOGRAPH = /^\p{Extended_Pictographic}$/u;
 
+/** The name folded to single characters: no format characters, no marks, NFKD, boxed letters as letters, strokes marked. */
+function fold(name) {
+  const out = [];
+  for (const ch of String(name ?? '').replace(/\p{Cf}/gu, '').replace(UNSAFE, ' ')) {
+    const boxed = boxedLetter(ch.codePointAt(0));
+    if (BAR.has(ch)) out.push(STROKE);
+    else if (boxed) out.push(boxed);
+    else for (const d of ch.normalize('NFKD')) if (!/\p{M}/u.test(d)) out.push(BAR.has(d) ? STROKE : d);
+  }
+  return out;
+}
+
 /**
  * The name as words, the way a reader takes it in: each word a list of characters, each one a
- * plain Latin letter or digit, or a wildcard (`wild`) that may stand for any letter.
+ * plain Latin letter or digit, or a wildcard (`wild`) that may stand for any letter. Two readings:
+ * with `symbolsSplit` false a symbol inside a word is a wildcard ("FR★I") and a stroke next to a
+ * letter is I ("FRA|"); with it true every symbol and punctuation mark only separates words
+ * ("F✓R✓A✓I" is F R A I). Single letters in a row, with only spaces, symbols or punctuation
+ * between them, join into one word ("F R A I", "F.R.A.I", "F→R→A→I" read as FRAI).
  */
-function readAs(name) {
-  const t = String(name ?? '').replace(/\p{Cf}/gu, '').replace(UNSAFE, ' ').normalize('NFKD').replace(/\p{M}/gu, '');
+function readAs(name, { symbolsSplit = false } = {}) {
+  const t = fold(name);
+  const inWord = (ch) => typeof ch === 'string' && (CONFUSABLE[ch] !== undefined || /[\p{L}\p{N}]/u.test(ch));
   const words = [];
   let word = [];
-  const end = () => {
+  // `hard`: the word ended at a digit or a letter of another script, which single letters do not join across.
+  const end = (hard = false) => {
     if (word.length) words.push(word);
+    if (hard) words.push(null);
     word = [];
   };
-  for (const ch of t) {
+  t.forEach((ch, i) => {
+    if (ch === STROKE) {
+      if (!symbolsSplit && (inWord(t[i - 1]) || inWord(t[i + 1]))) word.push({ c: 'I', wild: false });
+      else end();
+      return;
+    }
     const mapped = CONFUSABLE[ch];
-    if (mapped) for (const c of mapped) word.push({ c, wild: false });
-    else if (/^[A-Za-z0-9]$/.test(ch)) word.push({ c: ch, wild: false, latin: /[A-Za-z]/.test(ch) });
-    else if (ch.codePointAt(0) > 0x7f && ((LETTER.test(ch) && OTHER_LATIN.test(ch)) || (SYMBOL.test(ch) && !PICTOGRAPH.test(ch)))) word.push({ c: ch, wild: true });
-    else if (ch.codePointAt(0) > 0x7f && LETTER.test(ch) && MIXED_SCRIPT.test(ch)) word.push({ c: ch, wild: 'mixed' });
-    else end();
-  }
+    const cp = ch.codePointAt(0);
+    if (mapped && !(symbolsSplit && !/[\p{L}\p{N}]/u.test(ch))) for (const c of mapped) word.push({ c, wild: false, digit: /\p{N}/u.test(ch) });
+    else if (/^[A-Za-z]$/.test(ch)) word.push({ c: ch, wild: false, latin: true });
+    else if (cp > 0x7f && LETTER.test(ch) && OTHER_LATIN.test(ch)) word.push({ c: ch, wild: true });
+    else if (!symbolsSplit && cp > 0x7f && SYMBOL.test(ch) && !PICTOGRAPH.test(ch)) word.push({ c: ch, wild: true });
+    else if (cp > 0x7f && LETTER.test(ch) && MIXED_SCRIPT.test(ch)) word.push({ c: ch, wild: 'mixed' });
+    else end(/[\p{L}\p{N}]/u.test(ch));
+  });
   end();
-  return words.map((w) => {
+  // Single letters in a row join into one word.
+  const joined = [];
+  for (let i = 0; i < words.length; i++) {
+    if (words[i] === null) continue;
+    let w = words[i];
+    while (words[i].length === 1 && words[i + 1]?.length === 1) w = w.concat(words[++i]);
+    joined.push(w);
+  }
+  return joined.map((w) => {
     const latin = w.some((x) => x.latin);
     // "FRAl": in a word with two or more capitals, a lowercase l right after a capital reads as I.
     const caps = w.filter((x) => /\p{Lu}/u.test(x.c)).length;
     return w.map((x, i) => ({
       c: caps >= 2 && x.c === 'l' && i > 0 && /\p{Lu}/u.test(w[i - 1].c) ? 'I' : x.c,
       wild: x.wild === 'mixed' ? latin : x.wild,
+      digit: x.digit === true,
     }));
   });
 }
@@ -144,6 +194,28 @@ function caseBreaks(word) {
   return at;
 }
 
+/** The other way to read a run of capitals: it ends where the lowercase letters start ("FRAIcheck" is FRAI check, "FRAIs" is FRAI s). */
+function capitalRunBreaks(word) {
+  const at = new Set();
+  for (let i = 1; i < word.length; i++) {
+    if (lower(word[i - 1]) && upper(word[i])) at.add(i);
+    if (i >= 2 && upper(word[i - 2]) && upper(word[i - 1]) && lower(word[i])) at.add(i);
+  }
+  return at;
+}
+
+const splitAt = (word, breaks) => {
+  const out = [];
+  let from = 0;
+  for (let i = 1; i <= word.length; i++) {
+    if (i === word.length || breaks.has(i)) {
+      out.push(word.slice(from, i));
+      from = i;
+    }
+  }
+  return out;
+};
+
 /** Whether 4 characters read as FRAI: each is the letter (any case) or a wildcard, and 2 or more are the letter. */
 function readsFrai(chars) {
   if (chars.length !== 4) return false;
@@ -155,53 +227,75 @@ function readsFrai(chars) {
   return real >= 2;
 }
 
-/** Real words with "frai" in them that are not FRAI. */
-const NOT_FRAI = new Set(['frail', 'frailty', 'frailties', 'frailer', 'frailest', 'frailness', 'frailly', 'fraise', 'fraises', 'fraiche', 'fraisier', 'fraisiers', 'fraiser', 'frailey', 'afraid', 'unafraid', 'frails', 'fraile', 'frailes', 'fraichement', 'frais', 'fraiches', 'fraicheur', 'rafraichir', 'rafraichi', 'rafraichie', 'rafraichissant', 'rafraichissante', 'rafraichissement', 'effraie', 'unafraidly']);
+/**
+ * Words people put next to a brand ("FRAI Labs", "TrustFRAI", "FRAIVERIFIED"), the trade mark
+ * letters and FRAI itself ("FRAIFRAIL"). Data for the name check, not wording.
+ */
+const NEXT_TO_A_BRAND = ['test', 'tested', 'testing', 'check', 'checked', 'checks', 'lab', 'labs', 'ai', 'verified', 'verify', 'seal', 'sealed', 'sign', 'signed', 'cert', 'certified', 'approved', 'trust', 'trusted', 'official', 'team', 'report', 'reports', 'score', 'inc', 'ltd', 'io', 'hq', 'app', 'safe', 'secure', 'audit', 'audited', 'compliance', 'compliant', 'ok', 'tm', 'sm', 'frai'];
+const BRAND_WORD = new Set(NEXT_TO_A_BRAND);
+
+// The letters of a piece of a word, lowercase; '' when it is only digits ("FRAI2" ends with FRAI).
+const lettersOf = (chars) => (chars.every((x) => x.digit) ? '' : chars.map((x) => x.c).join('').toLowerCase());
 
 /**
- * True when a name reads as FRAI: "FRAI", "Tested by FRAI", "TestedByFRAI", "TESTEDBYFRAI",
- * "TrustFRAI", "FraiCheck", "frai.cc", "F.R.A.I.", "F R A I", "FRA I", "FRAl", Cyrillic "FRАI",
- * "ƑRAI", "FR∀I", "Fraì", "FRAI-tested". The rule (FORMAT.md section 6): after folding, the name
- * is split into words at every character that is not a letter, digit or symbol, and each word
- * into parts where its letter case changes. It reads as FRAI when a part holds "frai" in any case
- * (a look-alike the table does not know counts as any letter, but 2 of the 4 letters must be
- * F, R, A or I), unless the whole part is a real word such as frail, fraise, fraiser or afraid;
- * when a run of capitals across a case change spells it ("FRAIcheck"); or when parts next to each
- * other spell it ("F.R.A.I.", "FR AI", "fRAI"). "Afraid Labs", "Crème Fraîche", "Frail Systems",
- * "FRAILCare", "Fraiser Consulting" and names in other scripts pass. A self-tested file must not
- * carry such a name, since anyone can make a key.
+ * Whether one word or part reads as FRAI: it is FRAI or ends with it (TrustFRAI, SFRAI); it
+ * starts with FRAI and the rest is a word people put next to a brand (FRAILABS, FRAIVERIFIED);
+ * or FRAI sits inside it next to such a word (TrustFRAIL). Any other word that starts with or
+ * holds the letters is an ordinary word or name: Fraisse, Fraioli, frail, unafraid, rafraichir.
+ * With `capitals`, only FRAI written in capitals counts.
  */
-export function looksLikeFrai(name) {
-  const parts = [];
-  for (const word of readAs(name)) {
-    const breaks = caseBreaks(word);
-    let from = 0;
-    for (let i = 1; i <= word.length; i++) {
-      if (i === word.length || breaks.has(i)) {
-        parts.push(word.slice(from, i));
-        from = i;
-      }
-    }
-    // A run of capitals across a case change: "FRAIcheck" (FRA Icheck) and "TrustFRAIcheck".
-    for (let p = 0; p + 4 <= word.length; p++) {
-      const window = word.slice(p, p + 4);
-      const crosses = [p + 1, p + 2, p + 3].some((b) => breaks.has(b));
-      if (crosses && !window.some((x) => /[a-z]/.test(x.c)) && readsFrai(window)) return true;
-    }
+function partReadsFrai(part, { capitals = false } = {}) {
+  for (let p = 0; p + 4 <= part.length; p++) {
+    const four = part.slice(p, p + 4);
+    if (!readsFrai(four) || (capitals && four.some(lower))) continue;
+    const before = lettersOf(part.slice(0, p));
+    const after = lettersOf(part.slice(p + 4));
+    if (!after) return true;
+    if (!before) {
+      if (BRAND_WORD.has(after)) return true;
+    } else if (NEXT_TO_A_BRAND.some((w) => before.endsWith(w) || after.startsWith(w))) return true;
   }
+  return false;
+}
+
+/** Whether one reading of the name (see `readAs`) reads as FRAI. */
+function readingSaysFrai(words) {
+  const parts = [];
+  for (const word of words) {
+    const caseParts = splitAt(word, caseBreaks(word));
+    parts.push(...caseParts);
+    // Its parts where the case changes, its runs of capitals, and the whole word when FRAI is in
+    // capitals in it ("TrustFRAIL" is Trust FRAI L, but "TeamFrailty" is Team Frailty).
+    if ([...caseParts, ...splitAt(word, capitalRunBreaks(word))].some((part) => partReadsFrai(part))) return true;
+    if (partReadsFrai(word, { capitals: true })) return true;
+  }
+  // Letters split across parts ("FRA I", "FR AI", "Fra-i", "fRAI") read as one word.
   for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    if (!NOT_FRAI.has(part.map((x) => x.c).join('').toLowerCase())) {
-      for (let p = 0; p + 4 <= part.length; p++) if (readsFrai(part.slice(p, p + 4))) return true;
-    }
-    // Letters split across parts ("F.R.A.I.", "FRA I", "FR AI", "fRAI") read as one word.
-    let run = [...part];
+    let run = [...parts[i]];
     for (let j = i + 1; j < parts.length && run.length < 4; j++) {
       run = run.concat(parts[j]);
       if (readsFrai(run)) return true;
     }
   }
   return false;
+}
+
+/**
+ * True when a name reads as FRAI: "FRAI", "Tested by FRAI", "TestedByFRAI", "TESTEDBYFRAI",
+ * "TrustFRAI", "FraiCheck", "FRAIVERIFIED", "frai.cc", "F.R.A.I.", "F R A I", "F→R→A→I", "FR AI",
+ * "FRAl", "FRA|", Cyrillic "FRАI", "ƑRAI", "FR∀I", "🅕🅡🅐🅘", "Fraì", "FRAI-tested". The rule
+ * (FORMAT.md section 6): after folding, the name is split into words at every character that is
+ * not a letter, digit or symbol, single letters in a row join into one word, and each word is
+ * also read in parts where its letter case changes. It reads as FRAI when a word or part is
+ * FRAI, ends with it, starts with it and goes on with a word people put next to a brand (labs,
+ * test, verified, ...), or holds it next to such a word; or when parts next to each other spell
+ * it ("FR AI", "fRAI"). A look-alike the table does not know counts as any letter, but 2 of the
+ * 4 letters must be F, R, A or I. "Afraid Labs", "Crème Fraîche", "Frail Systems", "FRAILCare",
+ * "Fraisse Conseil", "Fraioli & Co" and names in other scripts pass. A self-tested file must not
+ * carry such a name, since anyone can make a key.
+ */
+export function looksLikeFrai(name) {
+  return readingSaysFrai(readAs(name)) || readingSaysFrai(readAs(name, { symbolsSplit: true }));
 }
 
 /**

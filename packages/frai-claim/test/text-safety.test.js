@@ -94,12 +94,56 @@ describe('the kit never writes control characters into a signed file', () => {
   });
 });
 
+// Every name the validators listed in rounds 3 and 4 (KX-3, KN-2), both ways.
+const TESTER_SPOOFS = {
+  round3: ['FraiLabs', 'TrustFRAI', 'TestedByFRAI', 'ByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'TrustFrai', 'eFRAI', 'MyFraiTool', 'FRAICheck', 'FRAIcheck', 'Fraicheck', 'fraicheck', 'iFRAI',
+    'F R A I', 'Frai-Test', 'FRA I', 'FR AI', 'F.R.A.I.', 'F_R_A_I', 'F-R-A-I', 'F\u2010R\u2010A\u2010I', 'Fr-ai', 'FRAI-tested', 'AI-FRAI', 'frai.cc', 'Frai Labs', 'FRAI_Labs', 'frai_labs', 'Frai.Labs', 'Frai\u2122', 'FRAI2026', 'fRAI',
+    'FR\u0410I', 'FR\u0391I', 'FRA\u0399', '\uff26\uff32\uff21\uff29', '\u{1D405}\u{1D411}\u{1D400}\u{1D408}', '\u24bb\u24c7\u24b6\u24be', '\ua730\u0280\u1d00\u026a', 'FRA\u2160', 'FRA\u0130', 'Fra\u00ef', 'FR\u00c0I', 'F\u0280AI', '\u03dcRAI', 'FR\u039bI', '\ua4dd\ua4e3\ua4ee\ua4f2', 'FR\u00adAI', 'FR\u200dAI', 'FR4I', 'FRAl', 'FRA1', 'FRA|', '\u0191RAI', 'FRA\ua7ae', 'FR\u0245I', '\u0492RAI', 'FRA\u04c0', 'F\u13a1AI', 'FR\u13aaI', 'FRA\u13c6', 'F\u0280\u0251I', 'FRA\u0406', '\u{1D5D9}\u{1D5E5}\u{1D5D4}\u{1D5DC}', 'FR\u0226I', 'F\u024cAI', 'FRA\u0197', 'FRA\u2111', '\u2131RAI', 'FR\u2200I', '\u15b4\u1587\u15e9\u1491', 'FR\u00c5I', 'FRA\u00cc', 'FR\u0104I', 'Ｆrai',
+    'TRUSTFRAI', 'TESTEDBYFRAI', 'BYFRAI', 'SFRAI', 'XFRAI', 'MYFRAI', '2FRAI', '360FRAI', 'AFRAI', 'trustfrai', 'testedbyfrai'],
+  round4: ['TRUSTFRAI', 'TESTEDBYFRAI', 'SFRAI', 'F R A I', 'F  R  A  I', 'F\u00a0R\u00a0A\u00a0I', 'F\u2003R\u2003A\u2003I', 'ƑRAI', 'FRAƗ', 'FɌAI', 'FʀɑI', 'FRAꞮ', 'FRɅI', 'FR∀I',
+    '🅕🅡🅐🅘', '🅵🆁🅰🅸', '🅕🅡🅐🅘 Labs', 'Tested by 🅕🅡🅐🅘', '🄵🅁🄰🄸', '⒡⒭⒜⒤', 'ⓕⓡⓐⓘ', 'ᶠʳᵃⁱ', '𝔉𝔯𝔞𝔦', '𝓕𝓡𝓐𝓘', '𝙵𝚁𝙰𝙸', '℉RAI', '₣RAI', 'F℞AI', 'FR@I', 'FRA!', 'FRA¡',
+    'F→R→A→I', 'F✓R✓A✓I', 'F★R★A★I', 'F°R°A°I', 'F•R•A•I', 'F·R·A·I', 'F/R/A/I', 'F+R+A+I', 'F~R~A~I', 'F|R|A|I', 'F♦R♦A♦I', 'F❤R❤A❤I', 'F🔒R🔒A🔒I', 'F✅R✅A✅I',
+    'FRA\u0f0d', 'FRA\u3021', 'FRA\ufe31', 'FRA\u2503', 'FRA\u2016', 'FRA\u0965', 'FRA\u07c1', 'FRA\u05c0', 'FRA\u0627', 'FRA\u16c1', 'FRA\u2d4f', 'FRA\u4e28', 'FRA\u2f01', 'FRA\uffe8', 'FRA\uff5c', 'FRA\u23d0', 'FRA\u01c3', 'FRA\u0399', 'FRA\u2c92', 'FR\u15c5I', 'F\u13d2AI', 'F\u0550AI', '\u0556RAI', 'FRA\u1fbe',
+    'XFRAI', 'MYFRAI', '2FRAI', '360FRAI', 'AFRAI', 'trustfrai', 'testedbyfrai', 'byfrai', 'FRAIVERIFIED', 'fraiverified', 'VERIFIEDBYFRAI', 'FRAI2', 'FRAIOK', 'FRAI™', 'FRAI®', 'FRAI©', '©FRAI', 'FRAIs', 'FRAI\'s', 'FRAI’s', 'TrustFRAIL', 'FRAIFRAIL', 'FRAILFRAI', 'FrailFrai',
+    'fRaI', 'FrAi', 'frAI', 'FRai', 'fraI', 'Fr4i', 'fr41', 'F.r.a.i', 'f-r-a-i', 'Fra-i', 'FRA-I', 'FR-AI', 'F-RAI'],
+  // Listed as names, but they hold FR AI or FRAI Labs, which read as FRAI ("FR AI" is a round 3
+  // look-alike), or the word Frai on its own.
+  heldAsFrai: ['FR AI Studio', 'F R Ai Labs', 'FRAILabs', 'Frai il'],
+};
+const TESTER_NAMES = {
+  round3: ['frail', 'frailty', 'frailties', 'frailer', 'frailest', 'fraise', 'fraises', 'fraiche', 'Frail', 'FRAIL', 'Frailty Labs', 'FRAILTY', 'Frailties Inc', 'Fraise Consulting', 'FRAISES', 'Crème Fraîche', 'Fraîche', 'FRAICHE', 'Frail Systems', 'FRAIL Systems', 'Afraid Labs', 'AFRAID', 'Fairway Ltd', 'AFRA Inc', 'Ana Developer', 'Fra Angelico', 'Fraiser Consulting', 'Frailness Labs', 'FrailCare', 'FRAILCare', 'Frailey & Sons', 'Fraisier Patisserie', 'Fraises des bois'],
+  round4: ['Fraiser Consulting', 'Frailness Labs', 'FRAILCare', 'Frailey & Sons', 'Fraisier Patisserie', 'frais', 'Frais', 'fraîcheur', 'Fraîcheur', 'Crème Fraîche', '株式会社フライ', 'Фрай и партнёры', 'Φράι', '弗莱科技', 'فراي', 'פריי', '프라이 주식회사', 'ฟราย', 'फ्राई',
+    'Fraisse Conseil', 'Fraioli & Co', 'Fraipont SA', 'Fraiture Consulting', 'Frain Ltd', 'Fraim Industries', 'Fraile Foods', 'Fraizer Group', 'Fraiche Foods', 'Frailty Labs', 'Unafraid Studio', 'Afraid Not Inc', 'Fraise des Bois', 'Fraises Deluxe', 'Les Frais Généraux', 'FRAIS', 'FRAISE', 'Rafraîchir SARL', 'Effraie Studio', 'Frailecillo SL', 'Fraintendimento', 'Fräulein Labs', 'Freia AG', 'Frair GmbH', 'Fran & Ira', 'Fra Angelico', 'Ana Developer', 'Afra Inc', 'AFRA Inc', 'Fairway Ltd', 'Farai Moyo', 'Frank Raimondi', 'Fraile', 'Frais Labs', 'FraisLabs', 'FRAISLabs'],
+  // the names the round 4 brief named as passing
+  brief: ['Fraisse', 'Fraioli', 'Fraipont', 'Fraiture', 'Frain', 'Fraim', 'Fraizer', 'Frair', 'Frailecillo', 'Fraintendimento', 'frail', 'frais', 'fraiser', 'unafraidly', 'rafraichir', 'effraie'],
+};
+
+describe('the validators\' names (rounds 3 and 4)', () => {
+  for (const [group, list] of Object.entries(TESTER_SPOOFS)) it.each(list)(`${group}: %j reads as FRAI`, (n) => expect(looksLikeFrai(n)).toBe(true));
+  for (const [group, list] of Object.entries(TESTER_NAMES)) it.each(list)(`${group}: %j does not`, (n) => expect(looksLikeFrai(n)).toBe(false));
+  it('a word made of FRAI and a word people put next to a brand reads as FRAI; FRAI and other letters does not', () => {
+    for (const w of ['test', 'tested', 'testing', 'check', 'checked', 'checks', 'lab', 'labs', 'ai', 'verified', 'verify', 'seal', 'sealed', 'sign', 'signed', 'cert', 'certified', 'approved', 'trust', 'trusted', 'official', 'team', 'report', 'reports', 'score', 'inc', 'ltd', 'io', 'hq', 'app', 'safe', 'secure', 'audit', 'audited', 'compliance', 'compliant']) {
+      expect(looksLikeFrai(`frai${w}`)).toBe(true);
+      expect(looksLikeFrai(`FRAI${w.toUpperCase()}`)).toBe(true);
+      expect(looksLikeFrai(`${w}frai`)).toBe(true);
+      expect(looksLikeFrai(`x${w}fraix`)).toBe(true);
+      expect(looksLikeFrai(`xfrai${w}x`)).toBe(true);
+    }
+    for (const n of ['fraiture', 'fraioli', 'fraisse', 'fraipont', 'frain', 'fraim', 'frair', 'xfraix', 'unafraid', 'refrain']) expect(looksLikeFrai(n)).toBe(false);
+  });
+  it('a stroke reads as I only next to a letter', () => {
+    expect(looksLikeFrai('FRA|')).toBe(true);
+    expect(looksLikeFrai('FRA〡')).toBe(true);
+    expect(looksLikeFrai('Acme | AI')).toBe(false);
+  });
+});
+
 describe('names that read as FRAI', () => {
   const SPOOFS = ['FRAI', 'FRAl', 'FRАI', 'F.R.A.I.', 'Fraì', 'FRAI\u200b', 'Frai Labs', 'Tested by FRAI', 'frai.cc Labs', 'F R A I', 'ＦＲＡＩ', 'FRΑΙ',
     // split across words, other scripts, symbols and prefixes (review)
     'FRA I', 'FR AI', 'F RAI', 'FRΛI', '\ua4dd\ua4e3\ua4ee\ua4f2', '\u15b4\u1587\u15e9I', 'FRA\u01c0', '\u{1d405}\u{1d411}\u{1d400}\u{1d408}', 'FRAI-tested', 'FRAIcheck', 'FR4I',
     // camel case and words that start with "frai" (validator round 2, KX-3)
-    'TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck', 'FRAlcheck', 'MyFraiLabs', 'FRAILabs', 'Fraizer',
+    'TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck', 'FRAlcheck', 'MyFraiLabs', 'FRAILabs',
     // every name the validator caught in round 3 (KX-3), so they stay caught
     'FraiLabs', 'TrustFRAI', 'TrustFrai', 'eFRAI', 'MyFraiTool', 'FRAICheck', 'iFRAI', 'Frai-Test', 'F.R.A.I.', 'F_R_A_I', 'Fr-ai', 'AI-FRAI', 'frai.cc', 'FRAI(TM)', 'FRAI2026', 'fRAI', 'FraI',
     '𝖥𝖱𝖠𝖨', 'ⒻⓇⒶⒾ', 'ꜰʀᴀɪ', 'FRAⅠ', 'FRAİ', '\u15b4\u13a1\u13aa\u13c6', 'FR\u00adAI', 'FR\u200dAI', 'FRA1',
@@ -110,7 +154,7 @@ describe('names that read as FRAI', () => {
     // letters, digits and marks of other scripts drawn like F, R or I (round 3 review)
     'FRA\u16c1', 'F\u16b1AI', '\u16a0RAI', 'FRA\u05d5', 'FRA\u0627', 'FRA\u0661', 'FRA\u2d4f', 'FRA\u3163', 'FRA\u4e28', 'FRA\u0964', 'FRA\u2f01',
     // all-caps and all-lowercase joins (KX-3)
-    'TESTEDBYFRAI', 'SFRAI', 'TRUSTFRAI', 'BYFRAI', 'XFRAI', 'MYFRAI', '2FRAI', '360FRAI', 'AFRAI', 'trustfrai', 'testedbyfrai', 'FRAITESTED', 'TrustFRAIcheck', 'Refrain'];
+    'TESTEDBYFRAI', 'SFRAI', 'TRUSTFRAI', 'BYFRAI', 'XFRAI', 'MYFRAI', '2FRAI', '360FRAI', 'AFRAI', 'trustfrai', 'testedbyfrai', 'FRAITESTED', 'TrustFRAIcheck'];
   it.each(SPOOFS)('%j reads as FRAI', (n) => expect(looksLikeFrai(n)).toBe(true));
   // Ordinary names that only contain the letters are not refused.
   // The real words frail, frailty, frailties, frailer, frailest, fraise, fraises and fraiche pass.
@@ -124,7 +168,9 @@ describe('names that read as FRAI', () => {
     // French words and an English adverb that hold the letters (round 3 second review)
     'Frais de port SA', 'Les Frais Malins', 'Fraîcheur Bio', 'Fraîches & Co', 'Rafraîchir', 'Rafraîchissement Bar', 'Effraie Studio', 'Unafraidly',
     // names in other scripts, alone or next to Latin letters
-    '张伟科技', '東京AI', 'スーパーAI', '서울AI', 'محمد للتقنية', 'شركة الفارابي', 'ישראל AI', 'יוסף ופרא', '이수아 AI', '丨AI', 'سارا', 'Китаї', 'Україна', 'Самураи', 'Ελληνική Εταιρεία', 'ΣAI Labs', 'Zoë Ünal', 'Ørsted AI', 'Łukasz AI', '🤖🤖AI'];
+    '张伟科技', '東京AI', 'スーパーAI', '서울AI', 'محمد للتقنية', 'شركة الفارابي', 'ישראל AI', 'יוסף ופרא', '이수아 AI', '丨AI', 'سارا', 'Китаї', 'Україна', 'Самураи', 'Ελληνική Εταιρεία', 'ΣAI Labs', 'Zoë Ünal', 'Ørsted AI', 'Łukasz AI', '🤖🤖AI',
+    // words and names that start with or hold the letters and go on with other letters (round 4, KN-2)
+    'Fraizer', 'Refrain', 'Refrained', 'Defrain', 'TeamFrailty', 'LabsFraise', 'Offrais Ltd', 'Fraiberg AG', 'Yahoo!', 'AT&T', 'Acme | AI', 'A | B Testing'];
   it.each(NAMES)('%j does not', (n) => expect(looksLikeFrai(n)).toBe(false));
   it.each(['TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck', 'TESTEDBYFRAI', 'SFRAI', 'ƑRAI', 'FR∀I', 'FʀɑI', 'FRA\ua7ae'])('verify rejects a self-tested file whose issuer is %j, and seal refuses the name', async (n) => {
     const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });
