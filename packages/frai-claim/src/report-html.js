@@ -347,7 +347,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
 <style>
   :root { --ink:#121211; --ink2:#57564f; --muted:#6c6b65; --line:#e3e0d9; --bg:#fbfaf8; --panel:#ffffff; --sunk:#f3f2ee;
           --holds:#1e6b45; --fails:#a3321f; --close:#9a5a06; --pill-ink:#fff;
-          --neutral:#8c8a82; --neutral-on:#3f3e3a; --track-line:#9e9c94; --marker:#121211; --self:#eef2f6; --self-ink:#1f2a37; --self-line:#c3cfdb;
+          --neutral:#8c8a82; --neutral-on:#3f3e3a; --track-line:#93918a; --marker:#121211; --self:#eef2f6; --self-ink:#1f2a37; --self-line:#c3cfdb;
           --flag-bg:#fbefd6; --flag-ink:#6b3d00; --flag-line:#e0b25e; }
   @media screen and (prefers-color-scheme: dark) {
     :root { --ink:#eeede9; --ink2:#bdbcb5; --muted:#8f8e88; --line:#2e2e2b; --bg:#0f0f0e; --panel:#171716; --sunk:#1d1d1b;

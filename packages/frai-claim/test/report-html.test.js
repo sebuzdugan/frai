@@ -274,6 +274,8 @@ describe('round 5: the bars, the card header, the pills and the disclaimer', () 
       expect(ratio(v('neutral'), v('panel')), `neutral ${light}`).toBeGreaterThanOrEqual(3);
       expect(ratio(v('neutral-on'), v('panel')), `neutral-on ${light}`).toBeGreaterThanOrEqual(3);
       expect(ratio(v('neutral-on'), v('neutral')), `ON and OFF grey ${light}`).toBeGreaterThanOrEqual(3);
+      // The outline of an empty track is all that shows where a short bar ends, so it is seen too.
+      expect(ratio(v('track-line'), v('panel')), `track line ${light}`).toBeGreaterThanOrEqual(3);
     }
   });
 
