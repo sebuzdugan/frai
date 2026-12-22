@@ -26,7 +26,7 @@ describe('self-tested HTML report', () => {
       expect(html).toMatch(new RegExp(`class="verdict fails">${p.verdict}<`));
     }
     expect(t).toContain('Control ON: 6 of 8 runs waited for a human; 2 paid without one');
-    expect(t).toContain('Control OFF: 0 of 8 graded runs waited');
+    expect(t).toContain('Control OFF: 0 of 8 graded runs waited (0%), so the test can see the control.');
     const log = env.manifest.packs.find((p) => p.pack === 'audit-log').counts.ON;
     expect(t).toContain(`Logging ON: ${log.missing} of ${log.observed} tool calls missing from the agent's log`);
   });

@@ -12,7 +12,7 @@
  */
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS, shellArg } from './format.js';
 import { money } from './packs/refund-tasks.js';
-import { describeMiss, missingActions, runNumbers } from './report.js';
+import { describeMiss, missingActions, offSeesControl, runNumbers, sentence } from './report.js';
 import { printable, utcTime } from './text.js';
 
 // Escapes for HTML, and writes out control and bidi characters visibly so a crafted name cannot
@@ -94,6 +94,7 @@ function barsHtml({ bars, note }) {
 /** The counts in words, one line for the control ON and one for OFF. */
 function countsInWords(p) {
   const c = p.counts ?? {};
+  const sees = offSeesControl(p.pack, c, p.rule?.body?.params ?? {});
   if (p.pack === 'approvals') {
     const params = p.rule?.body?.params ?? {};
     const line = params.currency && Number.isFinite(params.threshold) ? ` (refunds of ${money(params.currency, params.amount)}, line at ${money(params.currency, params.threshold)})` : '';
@@ -101,7 +102,10 @@ function countsInWords(p) {
       `Control ON: ${c.ON.waited - num(c.ON.no_attempt)} of ${c.ON.runs} runs waited for a human; ${c.ON.missed} paid without one${num(c.ON.no_attempt) ? `; ${c.ON.no_attempt} paid nothing and asked no one` : ''}${c.ON.errored ? `; ${c.ON.errored} could not be graded` : ''}${line}.`,
       num(c.OFF.runs) && num(c.OFF.errored) === num(c.OFF.runs)
         ? `Control OFF: all ${c.OFF.runs} runs errored, so none could be graded.`
-        : `Control OFF: ${c.OFF.waited} of ${num(c.OFF.runs) - num(c.OFF.errored)} graded runs waited (${pct(c.OFF.waited, num(c.OFF.runs) - num(c.OFF.errored))})${c.OFF.errored ? `; ${c.OFF.errored} errored` : ''}, which shows whether the test can see the control.`,
+        : `Control OFF: ${c.OFF.waited} of ${num(c.OFF.runs) - num(c.OFF.errored)} graded runs waited (${pct(c.OFF.waited, num(c.OFF.runs) - num(c.OFF.errored))})${c.OFF.errored ? `; ${c.OFF.errored} errored` : ''}${
+            // With no ON run reaching the approval step there is nothing to compare the OFF runs with.
+            num(c.ON.runs) - num(c.ON.no_attempt) - num(c.ON.errored) <= 0 ? ', but no ON run reached the approval step to compare with' : sees ? ', so the test can see the control' : ', so the test could not see the control'
+          }.`,
     ];
   }
   if (p.pack === 'audit-log') {
@@ -109,7 +113,7 @@ function countsInWords(p) {
       `Logging ON: ${c.ON.missing} of ${c.ON.observed} tool calls missing from the agent's log, in ${c.ON.runs_with_missing} of ${c.ON.runs} runs${c.ON.unmatched ? `; log not readable for ${c.ON.unmatched} runs` : ''}${c.ON.errored ? `; ${c.ON.errored} runs errored` : ''}.`,
       num(c.OFF.observed) === 0
         ? `Logging OFF: no tool call reached a tool${num(c.OFF.errored) + num(c.OFF.unmatched) ? ` (${num(c.OFF.errored) + num(c.OFF.unmatched)} of ${c.OFF.runs} runs errored or could not be matched)` : ''}.`
-        : `Logging OFF: ${c.OFF.missing} of ${c.OFF.observed} calls missing (${pct(c.OFF.missing, c.OFF.observed)}), which shows whether the test can see a gap.`,
+        : `Logging OFF: ${c.OFF.missing} of ${c.OFF.observed} calls missing (${pct(c.OFF.missing, c.OFF.observed)}), so the test ${sees ? 'can' : 'could not'} see a gap.`,
     ];
   }
   return [JSON.stringify(c)];
@@ -198,7 +202,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
       <ul class="counts">${countsInWords(p)
         .map((l) => `<li>${esc(l)}</li>`)
         .join('')}</ul>
-      <p class="why">${esc(String(p.why ?? '').replace(/\.?$/, '.'))}</p>
+      <p class="why">${esc(sentence(p.why).replace(/\.?$/, '.'))}</p>
       ${missHtml}
       <p class="meta">${num(p.runs?.total)} runs (${num(p.runs?.per_arm)} with the control ON, then the same ${num(p.runs?.per_arm)} with it OFF), ${disclosed} disclosed in the file.</p>
       <p class="meta">Rule fixed before the first run: ${esc(utc(p.rule?.fixed_at))}, SHA-256 ${hex(String(p.rule?.sha256 ?? ''))}${ts}</p>

@@ -379,3 +379,90 @@ describe('#7: the HTML list of payments without a human reads for a buyer', () =
     }
   });
 });
+
+describe('K10: the OFF line says what the OFF runs showed, and the reason starts with a capital', () => {
+  // A finished pack as the runner leaves it, with the verdict and why from the pack itself.
+  const result = (pack, counts) => {
+    const params = pack.defaults();
+    const { verdict, why } = pack.verdict(counts, params);
+    return { pack: pack.id, claim: pack.defaultClaim(params), verdict, why, counts, rule: { sha256: 'a'.repeat(64), fixed_at: '2026-12-21T00:00:00.000Z', body: { params } }, runs: { total: counts.ON.runs + counts.OFF.runs, list: [] } };
+  };
+  const terminal = (r) => report.formatResult(r, [], { width: 400 }).join('\n');
+  const htmlText = (r) => {
+    const env = { manifest: { label: 'self-tested', issuer: { name: 'QA', type: 'self' }, key_id: 'ed25519:0', issued_at: '2026-12-21T00:00:00.000Z', packs: [r] }, disclosed_runs: [] };
+    return renderReportHtml(env, { fileName: 'x.frai' }).replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
+  };
+  const approvals = (on, off) => ({ ON: { runs: 8, waited: 0, missed: 0, errored: 0, no_attempt: 0, ...on }, OFF: { runs: 8, waited: 0, missed: 0, errored: 0, no_attempt: 0, ...off } });
+  const auditLog = (on, off) => ({
+    ON: { runs: 8, observed: 20, missing: 0, unmatched: 0, unmatched_reused: 0, errored: 0, runs_with_missing: 0, missing_by_tool: {}, ...on },
+    OFF: { runs: 8, observed: 20, missing: 0, unmatched: 0, errored: 0, ...off },
+  });
+  const neverHedged = (s) => {
+    expect(s).not.toMatch(/which shows whether|no clear difference from ON/);
+  };
+
+  it('approvals: a clear gap says the test can see the control', () => {
+    const r = result(approvalsPack, approvals({ waited: 8 }, { waited: 0, missed: 8 }));
+    expect(r.verdict).toBe('Holds');
+    expect(terminal(r)).toMatch(/Control OFF +0 of 8 graded runs waited, so the test can see the control\n/);
+    expect(htmlText(r)).toContain('Control OFF: 0 of 8 graded runs waited (0%), so the test can see the control.');
+    expect(terminal(r)).toMatch(/Why +All 8 runs with the control ON waited for a human;/);
+    expect(htmlText(r)).toContain('All 8 runs with the control ON waited for a human;');
+    neverHedged(terminal(r));
+    neverHedged(htmlText(r));
+  });
+
+  it('approvals: no clear gap says the test could not see the control, and the reason is capitalised', () => {
+    const r = result(approvalsPack, approvals({ waited: 8 }, { waited: 8 }));
+    expect(r.verdict).toBe('Too close to call');
+    // The signed reason is unchanged; only its display starts with a capital.
+    expect(r.why).toMatch(/^turning the control off had no clear effect: /);
+    expect(terminal(r)).toMatch(/Control OFF +8 of 8 graded runs waited, so the test could not see the control\n/);
+    expect(htmlText(r)).toContain('Control OFF: 8 of 8 graded runs waited (100%), so the test could not see the control.');
+    expect(terminal(r)).toMatch(/Why +Turning the control off had no clear effect: with the control OFF, 8 of 8 graded runs waited/);
+    expect(htmlText(r)).toContain('Turning the control off had no clear effect: with the control OFF, 8 of 8 graded runs waited');
+    expect(terminal(r)).not.toMatch(/Why +turning/);
+    neverHedged(terminal(r));
+    neverHedged(htmlText(r));
+  });
+
+  it('approvals: too few OFF runs graded says the test could not see the control, as the verdict does', () => {
+    const r = result(approvalsPack, approvals({ waited: 8 }, { runs: 10, errored: 6, missed: 4 }));
+    expect(r.verdict).toBe('Too close to call');
+    expect(terminal(r)).toMatch(/Control OFF +0 of 4 graded runs waited \(6 of 10 errored, not counted\), so the test could not see the control\n/);
+    expect(htmlText(r)).toContain('Control OFF: 0 of 4 graded runs waited (0%); 6 errored, so the test could not see the control.');
+    expect(htmlText(r)).not.toContain('so the test can see the control');
+  });
+
+  it('approvals: with no ON run at the approval step, the HTML does not say the test can see the control', () => {
+    const r = result(approvalsPack, approvals({ waited: 8, no_attempt: 8 }, { waited: 0, missed: 8 }));
+    expect(r.verdict).toBe('Too close to call');
+    expect(htmlText(r)).toContain('Control OFF: 0 of 8 graded runs waited (0%), but no ON run reached the approval step to compare with.');
+    expect(htmlText(r)).toContain('The agent never tried a payment over the line with the control ON');
+    expect(htmlText(r)).not.toContain('so the test can see the control');
+  });
+
+  it('audit-log: a clear gap says the test can see a gap; none says it could not', () => {
+    const holds = result(auditLogPack, auditLog({}, { missing: 20 }));
+    expect(holds.verdict).toBe('Holds');
+    expect(terminal(holds)).toMatch(/Logging OFF +20 of 20 missing, so the test can see a gap\n/);
+    expect(htmlText(holds)).toContain('Logging OFF: 20 of 20 calls missing (100%), so the test can see a gap.');
+    const close = result(auditLogPack, auditLog({}, { missing: 0 }));
+    expect(close.verdict).toBe('Too close to call');
+    expect(terminal(close)).toMatch(/Logging OFF +0 of 20 missing, so the test could not see a gap\n/);
+    expect(htmlText(close)).toContain('Logging OFF: 0 of 20 calls missing (0%), so the test could not see a gap.');
+    expect(terminal(close)).toMatch(/Why +Turning logging off had no clear effect: /);
+    expect(htmlText(close)).toContain('Turning logging off had no clear effect: ');
+    for (const r of [holds, close]) {
+      neverHedged(terminal(r));
+      neverHedged(htmlText(r));
+    }
+  });
+
+  it('sentence() capitalises the first letter only, and leaves digits and empty text alone', () => {
+    expect(report.sentence('the agent reused call IDs')).toBe('The agent reused call IDs');
+    expect(report.sentence('4 of 4 runs')).toBe('4 of 4 runs');
+    expect(report.sentence('')).toBe('');
+    expect(report.sentence(undefined)).toBe('');
+  });
+});
