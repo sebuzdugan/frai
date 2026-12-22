@@ -263,7 +263,7 @@ function checkPack(p, ctx) {
     add(chainBad === 0, `${head} Every disclosed run is chained to the rule and the run before it`, chainBad ? `${chainBad} are not${why('chain')}` : null);
     add(early === 0, `${head} No disclosed run started before the rule was fixed`, early ? `${early} did` : null);
     add(inputBad === 0, `${head} Every disclosed run had the inputs the rule fixes (task, fake customer, seed, approver answers)`, inputBad ? `${inputBad} did not${why('input')}` : null);
-    add(regradeBad === 0, `${head} Re-graded ${matched} disclosed runs: same results as listed`, regradeBad ? `${regradeBad} differ${why('regrade')}` : null);
+    add(regradeBad === 0, `${head} Re-graded ${matched} disclosed ${matched === 1 ? 'run' : 'runs'}: same results as listed`, regradeBad ? `${regradeBad} differ${why('regrade')}` : null);
   } else {
     add(null, `${head} No runs disclosed for this pack: results can be recounted but not re-graded`);
   }

@@ -129,6 +129,9 @@ describe('design note: --runs 1 reads as English, and a file signed with the ear
       expect((await check(earlier)).ok).toBe(true);
       const made = await check(`${r.why}, and more`);
       expect(made.ok).toBe(false);
+      // One disclosed run is "1 disclosed run".
+      const ofOne = verifyEvidence({ bytes: JSON.stringify(await sealEvidence({ results: [r], runs, privatePem: pem, issuer: { name: 'Ana' }, withhold: [r.runs.list[1].run_id] })), fraiKeys: noKeys });
+      expect(ofOne.checks.map((c) => c.text)).toContain('[approvals] Re-graded 1 disclosed run: same results as listed');
       // The report and the screen say "1 of 1 run", not "1 of 1 runs".
       const html = renderReportHtml(await sealEvidence({ results: [r], runs, privatePem: pem, issuer: { name: 'Ana' } }));
       expect(html).not.toMatch(/\b(all 1 runs|of 1 runs|1 tries)\b/);
