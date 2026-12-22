@@ -145,8 +145,16 @@ if command -v python3 >/dev/null; then
   expect "frai init --permit for python" 0 "permit-python.json" -- npx --no-install frai init --permit permit-python.json --agent "http://127.0.0.1:$PY_PORT" --sandbox e2e-python --owner "E2E Developer" --authorised
   expect "python: approvals -> Fails" 1 "Verdict +✗ Fails" -- npx --no-install frai test approvals --permit permit-python.json --runs 40 --ci --out .frai-py
   show "Control ON|Control OFF|Verdict|^  [a-z_]+ +[0-9]"
+  # KN5-1: a result kept with --out is signed with --dir, so its Next line says so.
+  sed -E 's/^ +//' "$WORK/last.txt" | tr '\n' ' ' | grep -q "Next: fix the agent and run this again, or sign the result as it is: npx frai seal --dir .frai-py" && ok "KN5-1 the Next line after --out .frai-py says npx frai seal --dir .frai-py" || bad "KN5-1 the Next line after --out .frai-py does not name the folder"
   expect "python: audit-log -> Fails" 1 "Verdict +✗ Fails" -- npx --no-install frai test audit-log --permit permit-python.json --runs 40 --ci --out .frai-py
   show "ON|OFF|missing|Verdict"
+  # KN5-1: seal in a folder that has only .frai-py names it and says how to sign it, and signs nothing.
+  rm -rf "$WORK/py-only" && mkdir -p "$WORK/py-only" && cp -R .frai-py "$WORK/py-only/" && cd "$WORK/py-only"
+  expect "KN5-1 seal with only .frai-py next to it: refused, names the folder and --dir" 1 "Next: npx frai seal --dir .frai-py signs the results in .frai-py" -- npx --prefix "$APP" --no-install frai seal --issuer "E2E Developer"
+  [ -e frai-evidence.frai ] && bad "KN5-1 seal wrote a file from no results" || ok "KN5-1 nothing signed"
+  expect "KN5-1 seal --dir .frai-py says which folder and agent it signed" 0 "From +\.frai-py, agent http://127\.0\.0\.1:$PY_PORT, sandbox \"e2e-python\"" -- npx --prefix "$APP" --no-install frai seal --dir .frai-py --issuer "E2E Developer" --out py.frai
+  cd "$APP"
 else
   bad "python3 not found: Python agent steps skipped"
 fi

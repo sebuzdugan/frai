@@ -179,23 +179,69 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
     for (const n of result.notes.control_errors) console.log(row(st, 'Note', Claim.printable(n)));
     console.log(row(st, 'Saved', `${relative(result.session_dir)}  ${st.dim('(every run, the rule and the result)')}`));
     console.log('');
-    sayOut('Next: ', Claim.report.nextStepFor(result).replace('npx\u00a0frai\u00a0seal', st.bold('npx\u00a0frai\u00a0seal')));
+    // A result kept in another folder than .frai is signed with --dir <that folder> (KN5-1).
+    const seal = Claim.report.sealCommand(options.out);
+    sayOut('Next: ', Claim.printable(Claim.report.nextStepFor(result, { dir: options.out })).replace(seal, st.bold(seal)));
     for (const l of Claim.report.disclaimerLines({ selfTested: true, stage: 'test', simulated: Boolean(result.target.agent_info?.simulated), width: termWidth() })) console.log(st.dim(l));
   }
   return options.ci && result.verdict !== 'Holds' ? 1 : 0;
 }
 
+/**
+ * Folders next to `dir` that hold test results (a latest.json naming packs), with their packs,
+ * the most recently tested first: where a developer's results are when they tested with --out and
+ * sealed without --dir (KN5-1).
+ */
+function resultFoldersNextTo(dir: string): { dir: string; packs: string[] }[] {
+  const parent = path.dirname(path.resolve(dir));
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(parent).sort();
+  } catch {
+    return [];
+  }
+  const found: { dir: string; packs: string[]; at: number }[] = [];
+  for (const name of names) {
+    const full = path.join(parent, name);
+    if (full === path.resolve(dir)) continue;
+    let packs: string[] = [];
+    let at = 0;
+    try {
+      if (!fs.statSync(full).isDirectory()) continue;
+      packs = Object.keys(Claim.latestSessions(full));
+      at = fs.statSync(path.join(full, 'latest.json')).mtimeMs;
+    } catch {
+      continue;
+    }
+    if (packs.length) found.push({ dir: relative(full), packs, at });
+  }
+  return found.sort((a, b) => b.at - a.at).map(({ dir: d, packs }) => ({ dir: d, packs }));
+}
+
 async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   const dir = options.dir ?? '.frai';
+  const sealCmd = Claim.printable(Claim.report.sealCommand(dir)).replace(/\u00a0/g, ' ');
+  // " --out <dir>" for frai test when the results are not in the default folder.
+  const outOpt = sealCmd === 'npx frai seal' ? '' : ` --out ${Claim.printable(Claim.shellArg(dir))}`;
   const latest = Claim.latestSessions(dir);
   const want: string[] = options.packs?.length ? options.packs : Object.keys(latest);
-  if (!want.length) {
-    sayErr('', `No test results in ${dir}. Run npx frai test <pack> first.`);
+  if (!Object.keys(latest).length) {
+    // Results kept in another folder (frai test --out) are named, with the command that signs them.
+    const others = resultFoldersNextTo(dir);
+    sayErr('', Claim.printable(`No test results in ${dir}, so nothing was signed.`));
+    if (others.length) {
+      const listed = others.slice(0, 4).map((o) => `${o.dir} (${o.packs.join(', ')})`).join(', ');
+      sayErr('  ', Claim.printable(`Results are kept next to it in ${listed}${others.length > 4 ? ` and ${others.length - 4} more` : ''}.`));
+      sayErr('Next: ', Claim.printable(`npx frai seal --dir ${Claim.shellArg(others[0].dir)} signs the results in ${others[0].dir}`));
+    } else {
+      sayErr('Next: ', Claim.printable(`npx frai test <pack>${outOpt} first, then ${sealCmd}`));
+    }
     return 1;
   }
   const missing = want.filter((p) => !latest[p]);
   if (missing.length) {
-    sayErr('', `No test result for ${missing.join(', ')} in ${dir}. Run npx frai test ${missing[0]} first.`);
+    sayErr('', Claim.printable(`No test result for ${missing.join(', ')} in ${dir}, so nothing was signed.`));
+    sayErr('Next: ', Claim.printable(`npx frai test ${missing[0]}${outOpt} first, then ${sealCmd}`));
     return 1;
   }
   // A result folder that is gone or cut short is a plain refusal, never ENOENT or a stack (KN4-5).
@@ -206,8 +252,7 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     } catch {
       const where = relative(latest[p]);
       sayErr('', Claim.printable(`The latest ${p} result (${where}) is missing or cannot be read, so nothing was signed.`));
-      const opt = options.dir ? ` ${Claim.shellArg(dir)}` : '';
-      sayErr('Next: ', Claim.printable(`run npx frai test ${p}${opt && ` --out${opt}`} again, then npx frai seal${opt && ` --dir${opt}`}`));
+      sayErr('Next: ', Claim.printable(`run npx frai test ${p}${outOpt} again, then ${sealCmd}`));
       return 1;
     }
   }
@@ -221,6 +266,27 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     sayErr('Next: ', next);
     return 2;
   };
+  // Results tested under different permits (or agents) are one refusal that names them (KN5-6).
+  const groups = new Map<string, { permit: string; agent: string; packs: string[]; last: string }>();
+  for (const r of results) {
+    const key = `${r.permit?.sha256}\u0000${r.target?.agent_url}`;
+    const g = groups.get(key) ?? { permit: String(r.permit?.sha256 ?? 'unknown').slice(0, 12), agent: String(r.target?.agent_url ?? 'unknown'), packs: [], last: '' };
+    g.packs.push(r.pack);
+    const at = String(r.runs?.last_run_at ?? '');
+    if (at > g.last) g.last = at;
+    groups.set(key, g);
+  }
+  if (groups.size > 1) {
+    const list = [...groups.values()];
+    const newest = list.reduce((a, b) => (b.last > a.last ? b : a));
+    const older = list.filter((g) => g !== newest).flatMap((g) => g.packs);
+    const said = list.map((g) => `${g.packs.join(' and ')} under permit ${g.permit} (agent ${g.agent})`).join(', ');
+    const packsOpt = `--packs ${newest.packs.join(',')}`;
+    return refuse(
+      `the results were tested under different permits: ${said}`,
+      Claim.printable(`test ${older.join(' and ')} again under the permit of ${newest.packs.join(' and ')} (the newest result), then ${sealCmd}; or sign only ${newest.packs.join(' and ')}: ${sealCmd} ${packsOpt}`),
+    );
+  }
   if (label !== Claim.LABELS.self && label !== Claim.LABELS.frai) return refuse(`--label must be ${Claim.LABELS.self} or ${Claim.LABELS.frai}, not "${label}"`, `leave --label out: frai seal signs ${Claim.LABELS.self} files`);
   if (label === Claim.LABELS.frai && (!options.key || !options.issuer)) return refuse('a frai-tested file needs the issuer key (--key) and name (--issuer)', `leave --label out: your own results are ${Claim.LABELS.self}`);
   const issuerName = String(options.issuer ?? results[0].permit.authorised_by.name ?? '');
@@ -284,6 +350,9 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   for (const p of env.manifest.packs) sayOut(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  `, `"${Claim.printable(p.claim.text)}"  ${st.dim(`${p.runs.total}\u00a0runs`)}`);
   console.log('');
   const total = env.manifest.packs.reduce((n: number, p: any) => n + p.runs.total, 0);
+  // Which results were signed: their folder and the agent they tested (KN5-1).
+  const target = results[0].target ?? {};
+  console.log(row(st, 'From', Claim.printable(`${relative(dir)}, agent ${target.agent_url}${target.sandbox ? `, sandbox "${target.sandbox}"` : ''}`)));
   console.log(row(st, 'Signed with', `${key.keyId}${self ? '  your own key: publish this ID so readers can check the file with --expect-key' : ''}`));
   console.log(row(st, 'File SHA-256', fileSha));
   console.log(row(st, 'Timestamp', env.timestamp ? `${env.timestamp.tsa} ${env.timestamp.time}` : options.timestamp ? 'none (offline or no authority answered)' : 'none (add --timestamp when online)'));

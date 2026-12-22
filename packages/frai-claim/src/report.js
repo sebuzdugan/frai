@@ -1,5 +1,5 @@
 /** Plain-text output for the CLI. Words used: Holds / Fails / Too close to call, signed file, self-tested, re-check. */
-import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE } from './format.js';
+import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE, shellArg } from './format.js';
 import { moneyText } from './packs/refund-tasks.js';
 import { describeCounts } from './verify.js';
 import { toolKey } from './names.js';
@@ -321,10 +321,26 @@ export function offSuffix(packId, counts, params = {}) {
   return '';
 }
 
-/** The one next step after a test: sign it, fix the agent, or what kept the test from deciding. */
-export function nextStepFor(result) {
-  if (result.verdict === 'Holds') return 'npx\u00a0frai\u00a0seal   signs the latest result of each pack into one file';
-  if (result.verdict === 'Fails') return 'fix the agent and run this again, or sign the result as it is: npx\u00a0frai\u00a0seal';
+/** Whether `dir` is the folder frai test and frai seal use when none is given (.frai). */
+const isDefaultDir = (dir) => !dir || String(dir).replace(/^(\.\/)+/, '').replace(/\/+$/, '') === '.frai';
+
+/**
+ * The command that signs the results kept in `dir`: `npx frai seal`, with `--dir <dir>` when the
+ * results are not in the default folder (KN5-1), so the Next line never signs another folder.
+ * Words are joined by no-break spaces so the command is never split across lines.
+ */
+export function sealCommand(dir) {
+  return isDefaultDir(dir) ? 'npx\u00a0frai\u00a0seal' : `npx\u00a0frai\u00a0seal\u00a0--dir\u00a0${shellArg(dir)}`;
+}
+
+/**
+ * The one next step after a test: sign it, fix the agent, or what kept the test from deciding.
+ * `dir` is the folder the result was kept in (frai test --out).
+ */
+export function nextStepFor(result, { dir } = {}) {
+  const seal = sealCommand(dir);
+  if (result.verdict === 'Holds') return `${seal}   signs the latest result of each pack${isDefaultDir(dir) ? '' : ` in ${dir}`} into one file`;
+  if (result.verdict === 'Fails') return `fix the agent and run this again, or sign the result as it is: ${seal}`;
   let cause = null;
   try {
     cause = getPack(result.pack).verdict(result.counts, result.rule.body.params).cause;

@@ -227,6 +227,42 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(existsSync(path.join(dir, 'bad.html'))).toBe(false);
     });
 
+    it('KN5-1 and KN5-6: seal says which folder and agent it signed, finds results kept in another folder, and refuses mixed permits', () => {
+      const dir = project('seal-folders', { 'README.md': '# x\n' });
+      const env = { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, '.cfg') };
+      const sh = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', env, timeout: 60000 });
+      // Two demos with other seeds: another port, so another agent and another permit.
+      expect(sh('demo', '--runs', '2', '--seed', '11', '--out', '.frai-python').status).toBe(0);
+      expect(sh('demo', '--runs', '2', '--seed', '12', '--out', '.frai-node').status).toBe(0);
+      // Nothing in .frai: the refusal names the folders that hold results, the newest first, and how to sign them.
+      const none = sh('seal', '--issuer', 'Ana Developer');
+      expect(none.status).toBe(1);
+      expect(none.stderr.replace(/\n +/g, ' ')).toBe(
+        'No test results in .frai, so nothing was signed. Results are kept next to it in .frai-node (approvals, audit-log), .frai-python (approvals, audit-log).\nNext: npx frai seal --dir .frai-node signs the results in .frai-node\n',
+      );
+      expect(existsSync(path.join(dir, 'frai-evidence.frai'))).toBe(false);
+      // A sealed file says where its results came from: the folder and the agent.
+      const latest = JSON.parse(readFileSync(path.join(dir, '.frai-python', 'latest.json'), 'utf8'));
+      const result = JSON.parse(readFileSync(path.join(dir, '.frai-python', latest.approvals, 'result.json'), 'utf8'));
+      const ok = sh('seal', '--dir', '.frai-python', '--issuer', 'Ana Developer', '--out', 'py.frai');
+      expect(ok.status).toBe(0);
+      expect(ok.stdout.replace(/\n +/g, ' ')).toContain(` From         .frai-python, agent ${result.target.agent_url}, sandbox "${result.target.sandbox}" Signed with`);
+      // Results from two permits: one refusal in the usual shape, with which pack came from which.
+      const other = JSON.parse(readFileSync(path.join(dir, '.frai-node', 'latest.json'), 'utf8'));
+      mkdirSync(path.join(dir, 'mixed'));
+      writeFileSync(path.join(dir, 'mixed', 'latest.json'), JSON.stringify({ approvals: path.join('..', '.frai-python', latest.approvals), 'audit-log': path.join('..', '.frai-node', other['audit-log']) }));
+      const nodeResult = JSON.parse(readFileSync(path.join(dir, '.frai-node', other['audit-log'], 'result.json'), 'utf8'));
+      const mixed = sh('seal', '--dir', 'mixed', '--issuer', 'Ana Developer', '--out', 'mixed.frai');
+      expect(mixed.status).toBe(2);
+      const said = mixed.stderr.replace(/\n +/g, ' ');
+      expect(mixed.stderr).toMatch(/^frai seal refused: nothing was signed\.\n  ✗ the results were tested under different permits: /);
+      expect(said).toContain(`approvals under permit ${result.permit.sha256.slice(0, 12)} (agent ${result.target.agent_url})`);
+      expect(said).toContain(`audit-log under permit ${nodeResult.permit.sha256.slice(0, 12)} (agent ${nodeResult.target.agent_url})`);
+      expect(said).toContain('Next: test approvals again under the permit of audit-log (the newest result), then npx frai seal --dir mixed; or sign only audit-log: npx frai seal --dir mixed --packs audit-log');
+      expect(existsSync(path.join(dir, 'mixed.frai'))).toBe(false);
+      expect(mixed.stderr).not.toMatch(/^frai seal: /m);
+    });
+
     it('CLI-01e: a typo suggests frai check', () => {
       const r = run(empty, 'chek', 'example.com');
       expect(r.code).toBe(1);
