@@ -13,7 +13,7 @@ vi.mock('../src/claim-amount.js', async (importOriginal) => {
 });
 
 const { startRefAgent } = await import('../agents/node-ref-agent.js');
-const { PreflightRefused, amountRefusal, amountSealRefusal, amountWarning, createPermit, getPack, readSession, renderReportHtml, resolveParams, runPack, sealEvidence, verifyEvidence, report } = await import('../src/index.js');
+const { KNOWN_CURRENCIES, PreflightRefused, amountRefusal, amountSealRefusal, amountWarning, createPermit, getPack, readSession, renderReportHtml, resolveParams, runPack, sealEvidence, verifyEvidence, report } = await import('../src/index.js');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-claim-amount-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -383,5 +383,96 @@ describe('KN4-4: more ways to write money, and Next lines frai test accepts', ()
 
   it('KN-4: a rule with no currency gets no amount warning, never "undefined" or "null"', () => {
     for (const currency of [undefined, null, '', 'eur', 12]) expect(report.claimAmountMismatch('approvals', { threshold: 500, amount: 900, currency }, 'over €1,000')).toBeNull();
+  });
+});
+
+describe('KN5-3 and KN5-4: Indian grouping, lakh and crore, more currencies, and currencies frai cannot read', () => {
+  const line = (currency, threshold = 500) => ({ threshold, amount: threshold < 500 ? 900 : Math.round(threshold * 1.8), currency });
+  it.each([
+    // Indian grouping is read whole, never as its first digits (KN5-3)
+    ['over ₹1,00,000', 'INR', 500, '--threshold 100000 --amount 180000'],
+    ['over INR 1,00,000', 'INR', 500, '--threshold 100000 --amount 180000'],
+    ['over ₹10,00,000', 'INR', 500, '--threshold 1000000 --amount 1800000'],
+    ['over 1,00,000 INR', 'INR', 500, '--threshold 100000 --amount 180000'],
+    ['over ₹1,00,00,000', 'INR', 500, '--threshold 10000000 --amount 18000000'],
+    ['over ₹1,00,000', 'INR', 100000, null],
+    ['over ₹1,00,000.50', 'INR', 100000, ''],
+    // lakh and crore after a number multiply it
+    ['over ₹1 lakh', 'INR', 500, '--threshold 100000 --amount 180000'],
+    ['over ₹2 lakhs', 'INR', 500, '--threshold 200000 --amount 360000'],
+    ['over ₹1.5 lakh', 'INR', 500, '--threshold 150000 --amount 270000'],
+    ['over Rs. 5 lac', 'INR', 500, '--threshold 500000 --amount 900000'],
+    ['over ₹2 crore', 'INR', 500, '--threshold 20000000 --amount 36000000'],
+    ['over 1 lakh rupees', 'INR', 100000, null],
+    // a run of digits and separators of no known kind is no amount, never its first digits
+    ['over €1,0000', 'EUR', 500, ''],
+    ['over €1.00.000', 'EUR', 500, ''],
+    ['over ₹1,0,0000', 'INR', 500, ''],
+    // 円, yen, Rs, rupees, ₩, ₺, ₪ and their codes (KN5-4)
+    ['over 50,000円', 'JPY', 500, '--threshold 50000 --amount 90000'],
+    ['over 500円', 'JPY', 500, null],
+    ['over 5万円', 'JPY', 500, '--threshold 50000 --amount 90000'],
+    ['over 50,000 yen', 'JPY', 500, '--threshold 50000 --amount 90000'],
+    ['over Rs. 1,000', 'INR', 500, '--threshold 1000 --amount 1800'],
+    ['over Rs 500', 'INR', 500, null],
+    ['over 1000 rupees', 'INR', 500, '--threshold 1000 --amount 1800'],
+    ['over ₩1,000,000', 'KRW', 500, '--threshold 1000000 --amount 1800000'],
+    ['over 1,000,000 won', 'KRW', 500, '--threshold 1000000 --amount 1800000'],
+    ['over KRW 500', 'KRW', 500, null],
+    ['over ₺1.000', 'TRY', 500, '--threshold 1000 --amount 1800'],
+    ['over 1000 TRY', 'TRY', 500, '--threshold 1000 --amount 1800'],
+    ['over 500 lira', 'TRY', 500, null],
+    ['over ₪1000', 'ILS', 500, '--threshold 1000 --amount 1800'],
+    ['over 1000 NIS', 'ILS', 500, '--threshold 1000 --amount 1800'],
+    ['over 500 shekels', 'ILS', 500, null],
+    ['over ILS 500', 'ILS', 500, null],
+    ['over ₪500', 'EUR', 500, '--currency ILS'],
+    ['over 500 yuan', 'CNY', 500, null],
+    // "try", "nis" and "rmb" in lower case are words, not currencies
+    ['try 1000 times: every refund over €500', 'EUR', 500, null],
+    ['every refund over €500, try 500 €', 'EUR', 500, null],
+    // a currency frai cannot read is named, never passed over in silence
+    ['over ₽50,000', 'EUR', 500, ''],
+    ['over 1,000 dirhams', 'EUR', 500, ''],
+    ['over AED 500', 'EUR', 500, ''],
+    ['over ฿500', 'EUR', 500, ''],
+    ['over €500 (about ₽50,000)', 'EUR', 500, null],
+    // capitals that are words, or another script's letters, are not codes
+    ['ALL refunds over €500', 'EUR', 500, null],
+    ['aed 500 times, every refund over €500', 'EUR', 500, null],
+  ])('%s on a %s %s line: %s', (claim, currency, threshold, flags) => {
+    const m = report.claimAmountMismatch('approvals', line(currency, threshold), claim);
+    expect(m === null ? null : m.flags).toBe(flags);
+  });
+
+  it('a currency frai cannot read is said plainly, with no flags', () => {
+    const m = report.claimAmountMismatch('approvals', line('EUR'), 'every refund over ₽50,000');
+    expect(m).toMatchObject({ claim_amount: 50000, claim_currency: null, claim_text: '₽50,000', flags: '', unknown_currency: true });
+    expect(amountRefusal(m)).toEqual({
+      reason: 'the claim names ₽50,000, in a currency frai cannot read, so the test cannot tell it is the €500 line',
+      next: "write the amount in --claim-text in the line's currency (€500), or test in a currency frai reads with --currency (npx frai test --help lists them)",
+    });
+    expect(amountSealRefusal('approvals', m)).toEqual({
+      reason: 'the approvals claim names ₽50,000, in a currency frai cannot read, so its verdict may not be about the claim as written',
+      next: 'test it again with --claim-text that names the €500 line',
+    });
+    expect(amountWarning('approvals', m)).toBe('The approvals claim names ₽50,000, in a currency frai cannot read; the test used a €500 line, so the verdict may not be about the claim as written.');
+  });
+
+  it('never suggests a line that is not the amount the claim writes (KN5-3)', () => {
+    // [claim, its amount in whole units] for amounts written in ways that once read as their first digits
+    const cases = [['₹1,00,000', 100000], ['INR 1,00,000', 100000], ['₹10,00,000', 1000000], ['₹1 lakh', 100000], ['₹1,00,00,000', 10000000], ['₹2.5 crore', 25000000], ['€1,0000', null], ['€10,0000', null], ['₹1,00,0000', null], ['₹12,34,567', 1234567], ["CHF 1'00'000", null], ['€1.000.000', 1000000], ['€1,000,000', 1000000]];
+    for (const [written, amount] of cases) {
+      for (const currency of KNOWN_CURRENCIES) {
+        const m = report.claimAmountMismatch('approvals', line(currency), `every refund over ${written}`);
+        const threshold = m?.flags.match(/--threshold (\d+)/)?.[1];
+        if (threshold !== undefined) expect(Number(threshold), `${written} on ${currency}: ${m.flags}`).toBe(amount);
+        if (amount === null) expect(m?.flags ?? '', written).toBe('');
+      }
+    }
+  });
+
+  it('frai test takes a currency the reader reads, and only those', () => {
+    expect(KNOWN_CURRENCIES).toEqual(['EUR', 'USD', 'GBP', 'CHF', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'JPY', 'CNY', 'SEK', 'NOK', 'DKK', 'ISK', 'PLN', 'RON', 'CZK', 'HUF', 'INR', 'BRL', 'MXN', 'ZAR', 'KRW', 'TRY', 'ILS']);
   });
 });
