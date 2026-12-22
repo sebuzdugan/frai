@@ -24,6 +24,8 @@ const errWidth = () => screenWidth(process.stderr);
  */
 const msg = (head, text = '', width = termWidth()) => Claim.report.messageLines(head, text, width).join('\n');
 const sayErr = (head, text = '') => console.error(msg(head, text, errWidth()));
+/** The mark before each refusal reason, red on a terminal that wants colour (round 6, KX-3 note). */
+const cross = () => `  ${Claim.report.makeStyle(Claim.report.colorWanted(process.stderr)).red('✗')} `;
 const sayOut = (head, text = '') => console.log(msg(head, text));
 /** A label column, then the text wrapped to the terminal with a hanging indent; a path too wide for the column wraps inside it. */
 const row = (st, label, text) => Claim.report.row(label, text, { st, width: termWidth() }).join('\n');
@@ -64,7 +66,7 @@ function printRefusal(e) {
     const out = (head, reasons, next) => {
         sayErr('', head);
         for (const r of reasons)
-            sayErr('  ✗ ', Claim.printable(r));
+            sayErr(cross(), Claim.printable(r));
         if (next)
             sayErr('Next: ', Claim.printable(next));
         return 2;
@@ -114,7 +116,7 @@ export function runInitPermit(options) {
         if (e?.name === 'PermitError') {
             sayErr('', 'Could not write the permit:');
             for (const r of e.reasons)
-                sayErr('  ✗ ', Claim.printable(r));
+                sayErr(cross(), Claim.printable(r));
             sayErr('Next: ', 'fix the flags above and run npx frai init --permit again (npx frai init --help lists them)');
             return 2;
         }
@@ -206,7 +208,7 @@ async function runTest(packId, options) {
                 if (ev.type === 'rule-timestamp')
                     say(row(st, 'Timestamp', ev.ok ? `outside timestamp on the rule from ${ev.tsa}` : 'none (offline or the authority did not answer); the local time stands'));
                 if (ev.type === 'arm')
-                    say(row(st, `Control ${ev.arm}`, `${ev.control} ${ev.state}, ${ev.runs} runs`));
+                    say(row(st, `Control ${ev.arm}`, `${ev.control} ${ev.state}, ${ev.runs} ${ev.runs === 1 ? 'run' : 'runs'}`));
             },
         });
     }
@@ -236,39 +238,81 @@ async function runTest(packId, options) {
     return options.ci && result.verdict !== 'Holds' ? 1 : 0;
 }
 /**
- * Folders next to `dir` that hold test results (a latest.json naming packs), with their packs,
- * the most recently tested first: where a developer's results are when they tested with --out and
- * sealed without --dir (KN5-1).
+ * Folders near `dir` that hold test results (a latest.json naming packs), with their packs, the
+ * most recently tested first: where a developer's results are when they tested with --out and
+ * sealed without --dir. Folders next to `dir` (KN5-1) and one level inside them, such as
+ * `--out out/py` (KN6-4), never inside node_modules or .git.
  */
-function resultFoldersNextTo(dir) {
-    const parent = path.dirname(path.resolve(dir));
-    let names = [];
-    try {
-        names = fs.readdirSync(parent).sort();
-    }
-    catch {
-        return [];
-    }
+function resultFoldersNear(dir) {
+    const self = path.resolve(dir);
+    const parent = path.dirname(self);
+    const SKIP = new Set(['node_modules', '.git']);
+    const folders = (at) => {
+        try {
+            return fs
+                .readdirSync(at, { withFileTypes: true })
+                .filter((d) => d.isDirectory() && !SKIP.has(d.name))
+                .map((d) => d.name)
+                .sort()
+                .map((name) => path.join(at, name));
+        }
+        catch {
+            return [];
+        }
+    };
     const found = [];
-    for (const name of names) {
-        const full = path.join(parent, name);
-        if (full === path.resolve(dir))
-            continue;
+    const holdsResults = (full) => {
+        if (full === self)
+            return false;
         let packs = [];
         let at = 0;
         try {
-            if (!fs.statSync(full).isDirectory())
-                continue;
             packs = Object.keys(Claim.latestSessions(full));
             at = fs.statSync(path.join(full, 'latest.json')).mtimeMs;
         }
         catch {
-            continue;
+            return false;
         }
         if (packs.length)
             found.push({ dir: relative(full), packs, at });
+        return packs.length > 0;
+    };
+    for (const full of folders(parent)) {
+        // A results folder's own sessions are not more results; any other folder is looked into once.
+        if (holdsResults(full))
+            continue;
+        for (const inner of folders(full))
+            holdsResults(inner);
     }
     return found.sort((a, b) => b.at - a.at).map(({ dir: d, packs }) => ({ dir: d, packs }));
+}
+/**
+ * The permit file in the working folder whose hash is `sha256`, or null: the default file first,
+ * then any other .json file that is a frai permit (KN6-5).
+ */
+function permitFileFor(sha256) {
+    let names = [];
+    try {
+        names = fs.readdirSync(process.cwd()).filter((n) => n.endsWith('.json')).sort();
+    }
+    catch {
+        return null;
+    }
+    names.sort((a, b) => Number(b === Claim.DEFAULT_PERMIT_FILE) - Number(a === Claim.DEFAULT_PERMIT_FILE));
+    for (const name of names) {
+        try {
+            const st = fs.statSync(name);
+            if (!st.isFile() || st.size > 1000000)
+                continue;
+            const permit = JSON.parse(fs.readFileSync(name, 'utf8'));
+            if (permit?.format === Claim.PERMIT_FORMAT && Claim.permitSha256(permit) === sha256)
+                return name;
+        }
+        catch {
+            // not a permit
+        }
+    }
+    return null;
 }
 async function runSeal(options, cliVersion) {
     const dir = options.dir ?? '.frai';
@@ -279,12 +323,14 @@ async function runSeal(options, cliVersion) {
     const want = options.packs?.length ? options.packs : Object.keys(latest);
     if (!Object.keys(latest).length) {
         // Results kept in another folder (frai test --out) are named, with the command that signs them.
-        const others = resultFoldersNextTo(dir);
+        const others = resultFoldersNear(dir);
         sayErr('', Claim.printable(`No test results in ${dir}, so nothing was signed.`));
         if (others.length) {
-            const listed = others.slice(0, 4).map((o) => `${o.dir} (${o.packs.join(', ')})`).join(', ');
-            sayErr('  ', Claim.printable(`Results are kept next to it in ${listed}${others.length > 4 ? ` and ${others.length - 4} more` : ''}.`));
-            sayErr('Next: ', Claim.printable(`npx frai seal --dir ${Claim.shellArg(others[0].dir)} signs the results in ${others[0].dir}`));
+            // A folder name is quoted as the shell needs it ('my runs') and never wraps inside itself (KN6-4).
+            const name = (d) => Claim.shellArg(d).replace(/ /g, '\u00a0');
+            const listed = others.slice(0, 4).map((o) => `${name(o.dir)} (${o.packs.join(', ')})`).join(', ');
+            sayErr('  ', Claim.printable(`Results are kept in other folders: ${listed}${others.length > 4 ? ` and ${others.length - 4} more` : ''}.`));
+            sayErr('Next: ', Claim.printable(`npx frai seal --dir ${name(others[0].dir)} signs the results in ${name(others[0].dir)}`));
         }
         else {
             sayErr('Next: ', Claim.printable(`npx frai test <pack>${outOpt} first, then ${sealCmd}`));
@@ -316,7 +362,7 @@ async function runSeal(options, cliVersion) {
     // Refusals come before any key is made or read, in the same shape as frai test's.
     const refuse = (reason, next) => {
         sayErr('', 'frai seal refused: nothing was signed.');
-        sayErr('  ✗ ', Claim.printable(reason));
+        sayErr(cross(), Claim.printable(reason));
         sayErr('Next: ', next);
         return 2;
     };
@@ -324,7 +370,7 @@ async function runSeal(options, cliVersion) {
     const groups = new Map();
     for (const r of results) {
         const key = `${r.permit?.sha256}\u0000${r.target?.agent_url}`;
-        const g = groups.get(key) ?? { permit: String(r.permit?.sha256 ?? 'unknown').slice(0, 12), agent: String(r.target?.agent_url ?? 'unknown'), packs: [], last: '' };
+        const g = groups.get(key) ?? { permit: String(r.permit?.sha256 ?? 'unknown').slice(0, 12), sha256: String(r.permit?.sha256 ?? ''), agent: String(r.target?.agent_url ?? 'unknown'), packs: [], last: '' };
         g.packs.push(r.pack);
         const at = String(r.runs?.last_run_at ?? '');
         if (at > g.last)
@@ -339,7 +385,17 @@ async function runSeal(options, cliVersion) {
         const packsOpt = `--packs ${newest.packs.join(',')}`;
         // One permit with two agents is named as such, not as two permits.
         const onePermit = new Set(list.map((g) => g.permit)).size === 1;
-        return refuse(`the results were tested ${onePermit ? 'against different agents' : 'under different permits'}: ${said}`, Claim.printable(`test ${older.join(' and ')} again ${onePermit ? 'against the agent' : 'under the permit'} of ${newest.packs.join(' and ')} (the newest result), then ${sealCmd}; or sign only ${newest.packs.join(' and ')}: ${sealCmd} ${packsOpt}`));
+        // Under different permits, the Next line names the permit file to test under when one in the
+        // working folder matches, or the permit's hash when none does (KN6-5).
+        const permitFile = onePermit ? null : permitFileFor(newest.sha256);
+        const permitOpt = permitFile && permitFile !== Claim.DEFAULT_PERMIT_FILE ? ` --permit ${Claim.shellArg(permitFile)}` : '';
+        const retest = older.map((p) => `npx frai test ${p}${permitOpt}${outOpt}`).join(' and ');
+        const again = onePermit
+            ? `test ${older.join(' and ')} again against the agent of ${newest.packs.join(' and ')} (the newest result), then ${sealCmd}`
+            : permitFile
+                ? `test ${older.join(' and ')} again under ${permitFile}, the permit of ${newest.packs.join(' and ')} (the newest result): ${retest}, then ${sealCmd}`
+                : `test ${older.join(' and ')} again under the permit of ${newest.packs.join(' and ')} (the newest result), whose hash starts ${newest.permit}, then ${sealCmd}`;
+        return refuse(`the results were tested ${onePermit ? 'against different agents' : 'under different permits'}: ${said}`, Claim.printable(`${again}; or sign only ${newest.packs.join(' and ')}: ${sealCmd} ${packsOpt}`));
     }
     if (label !== Claim.LABELS.self && label !== Claim.LABELS.frai)
         return refuse(`--label must be ${Claim.LABELS.self} or ${Claim.LABELS.frai}, not "${label}"`, `leave --label out: frai seal signs ${Claim.LABELS.self} files`);
@@ -347,9 +403,13 @@ async function runSeal(options, cliVersion) {
         return refuse('a frai-tested file needs the issuer key (--key) and name (--issuer)', `leave --label out: your own results are ${Claim.LABELS.self}`);
     const issuerName = String(options.issuer ?? results[0].permit.authorised_by.name ?? '');
     // Anyone can make a key: a self-tested file must not carry a name that reads as FRAI's.
-    if (label === Claim.LABELS.self && Claim.looksLikeFrai(issuerName)) {
-        return refuse(`the issuer name "${issuerName}" reads as FRAI, but a self-tested file is signed with your own key`, 'name yourself or your company: npx frai seal --issuer "<your name>"');
+    const why = label === Claim.LABELS.self ? Claim.fraiNameReason(issuerName) : null;
+    if (why?.word) {
+        // FRAI's letters and a word that vouches for something: name the word (round 7, KN6-1).
+        return refuse(`the issuer name "${issuerName}" holds the letters FRAI and the word "${why.word}", so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key`, Claim.printable(`use a name without "${why.word}": ${sealCmd} --issuer "<your name>"`));
     }
+    if (why)
+        return refuse(`the issuer name "${issuerName}" reads as FRAI, but a self-tested file is signed with your own key`, Claim.printable(`name yourself or your company: ${sealCmd} --issuer "<your name>"`));
     // A claim that names another amount than the line it was tested with is not signed (KX-1).
     for (const r of results) {
         const m = Claim.claimAmountMismatch(r.pack, r.rule?.body?.params, r.claim?.text);

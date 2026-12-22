@@ -89,6 +89,8 @@ show "ON|OFF|Verdict"
 say "7. frai seal"
 expect "seal --issuer F.R.A.I. (self-tested) -> refused before any key" 2 "reads as FRAI" -- npx --no-install frai seal --issuer "F.R.A.I." --out look-alike.frai
 [ -f look-alike.frai ] && bad "a look-alike FRAI file was written" || ok "no look-alike file written"
+expect "seal --issuer FRAITESTEDAGENT -> refused, naming the vouching word" 2 'holds the letters FRAI and the word "TESTEDAGENT".*Next: use a name without "TESTEDAGENT"' -- npx --no-install frai seal --issuer "FRAITESTEDAGENT" --out vouching.frai
+[ -f vouching.frai ] && bad "a FRAI-vouching file was written" || ok "no FRAI-vouching file written"
 [ -f "$FRAI_CONFIG_DIR/keys/self-tested-ed25519.pem" ] && bad "a key was made before the refusal" || ok "no key made for a refused seal"
 openssl genpkey -algorithm ed25519 -out "$WORK/own.pem" 2>/dev/null
 expect "seal --label frai-tested with an own key -> refused" 2 "not in FRAI's key set" -- npx --no-install frai seal --label frai-tested --key "$WORK/own.pem" --issuer "FRAI" --out fake.frai
@@ -154,7 +156,20 @@ if command -v python3 >/dev/null; then
   expect "KN5-1 seal with only .frai-py next to it: refused, names the folder and --dir" 1 "Next: npx frai seal --dir .frai-py signs the results in .frai-py" -- npx --prefix "$APP" --no-install frai seal --issuer "E2E Developer"
   [ -e frai-evidence.frai ] && bad "KN5-1 seal wrote a file from no results" || ok "KN5-1 nothing signed"
   expect "KN5-1 seal --dir .frai-py says which folder and agent it signed" 0 "From +\.frai-py, agent http://127\.0\.0\.1:$PY_PORT, sandbox \"e2e-python\"" -- npx --prefix "$APP" --no-install frai seal --dir .frai-py --issuer "E2E Developer" --out py.frai
+  # KN6-4: results one folder deeper (--out "out/py runs") are found and quoted; node_modules is not looked in.
+  rm -rf "$WORK/py-deeper" && mkdir -p "$WORK/py-deeper/out" "$WORK/py-deeper/node_modules/x" && cp -R .frai-py "$WORK/py-deeper/out/py runs" && cp -R .frai-py "$WORK/py-deeper/node_modules/x/cache" && cd "$WORK/py-deeper"
+  expect "KN6-4 seal finds out/py runs one level deeper, quoted" 1 "Results are kept in other folders: 'out/py runs' \(approvals, audit-log\)\. Next: npx frai seal --dir 'out/py runs' signs the results in 'out/py runs'" -- npx --prefix "$APP" --no-install frai seal --issuer "E2E Developer"
+  grep -q node_modules "$WORK/last.txt" && bad "KN6-4 a folder inside node_modules was named" || ok "KN6-4 node_modules is not looked in"
   cd "$APP"
+  # KN6-5: results under two permits: the Next line names the permit file of the newest result.
+  NODE_A="$(node -e "console.log(require('./.frai/latest.json').approvals)")"
+  PY_L="$(node -e "console.log(require('./.frai-py/latest.json')['audit-log'])")"
+  mkdir -p .frai-mixed && printf '{"approvals":"../.frai/%s","audit-log":"../.frai-py/%s"}\n' "$NODE_A" "$PY_L" > .frai-mixed/latest.json
+  expect "KN6-5 mixed permits: Next names the permit file to test under" 2 "Next: test approvals again under permit-python\.json, the permit of audit-log \(the newest result\): npx frai test approvals --permit permit-python\.json --out \.frai-mixed, then npx frai seal --dir \.frai-mixed" -- npx --no-install frai seal --dir .frai-mixed --issuer "E2E Developer" --out mixed.frai
+  mv permit-python.json permit-python.json.off
+  expect "KN6-5 with no matching permit file: Next names the permit by its hash" 2 "under the permit of audit-log \(the newest result\), whose hash starts [0-9a-f]{12}, then npx frai seal --dir \.frai-mixed" -- npx --no-install frai seal --dir .frai-mixed --issuer "E2E Developer" --out mixed.frai
+  mv permit-python.json.off permit-python.json
+  [ -e mixed.frai ] && bad "KN6-5 a mixed-permit file was written" || ok "KN6-5 nothing signed"
 else
   bad "python3 not found: Python agent steps skipped"
 fi
@@ -169,6 +184,9 @@ expect "example: audit-log -> Holds" 0 "Verdict +✓ Holds" -- npx --no-install 
 expect "example: seal its own file" 0 "example.frai" -- npx --no-install frai seal --dir .frai-example --out example.frai
 [ -f example.html ] && ok "example.html written next to example.frai" || bad "no example.html"
 expect "example: verify" 0 "File checks pass" -- npx --no-install frai verify example.frai
+# KN6-3: one run per arm reads as English in the test header.
+expect "KN6-3 --runs 1: the header says 1 run" 0 "Control ON +.* on, 1 run$" -- npx --no-install frai test approvals --permit permit-example.json --runs 1 --out .frai-one
+grep -Eq "(^|[^0-9])1 runs" "$WORK/last.txt" && bad "KN6-3 header still says 1 runs" || ok "KN6-3 no '1 runs'"
 # KX-1: a claim that names another amount than the line is refused by frai test, and by frai seal
 # when a result says so anyway (here, a result edited after the run).
 expect "KX-1 test: a €1,000 claim on the €500 line is refused" 2 "--threshold 1000 --amount 1800" -- npx --no-install frai test approvals --permit permit-example.json --runs 2 --ci --out .frai-amount --claim-text "A human approves every refund over €1,000."
@@ -207,6 +225,8 @@ grep -q "^Next: " "$WORK/last.txt" && ok "#1 the refusal ends with a Next: line"
 HITS="$(curl -s "$OFFSITE_URL/__hits")"
 [ "$HITS" = "[]" ] && ok "#1 the off-permit host got no request ($HITS)" || bad "#1 the off-permit host was contacted: $HITS"
 expect "#7 self-tested file: the developer key ID comes first" 0 "Signed by the developer's own key ed25519:" -- npx --no-install frai verify frai-evidence.frai
+expect "KN6-2 a file whose signature fails names the key, never 'Signed by'" 1 "^  The file names the developer's own key ed25519:[0-9a-f]{16} \(self-tested, not a FRAI key\)\.$" -- npx --no-install frai verify "$FIX/tampered.frai"
+grep -q "Signed by" "$WORK/last.txt" && bad "KN6-2 tampered file still says Signed by" || ok "KN6-2 no 'Signed by' for a broken signature"
 sed -n 2p "$WORK/last.txt" | sed 's/^/      /'
 expect "#7 self-tested file whose issuer name says FRAI -> ✗" 1 "✗ Self-tested: the file says so and does not name FRAI" -- npx --no-install frai verify "$FIX/self-named-frai.frai"
 expect "#2 forged log (stale entries from another run) -> ✗" 1 "✗ Re-graded [0-9]+ disclosed runs: same results as listed" -- npx --no-install frai verify "$FIX/forged-stale-log.frai"

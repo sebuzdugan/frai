@@ -148,6 +148,7 @@ const commands = (): [string, string[]][] => [
   ['init --permit, exists', ['init', '--permit']],
   ['seal', ['seal', '--out', 'again.frai']],
   ['seal, FRAI look-alike', ['seal', '--issuer', 'FraiLabs', '--out', 'x.frai']],
+  ['seal, FRAI and a vouching word', ['seal', '--issuer', 'Frain Security', '--out', 'v.frai']],
   ['seal, other amount', ['seal', '--dir', '.frai-amount', '--out', 'y.frai']],
   ['seal, frai-tested label', ['seal', '--label', 'frai-tested', '--out', 'z.frai']],
   ['verify', ['verify', 'frai-evidence.frai']],
