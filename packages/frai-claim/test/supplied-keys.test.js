@@ -60,6 +60,9 @@ describe('KN-1: a key set you supplied is named as yours, never as FRAI', () => 
     const out = report.formatVerify(v, 'frai-test-key.frai', { width: 400 }).join('\n');
     expect(out).toMatch(/Signed by FRAI TEST key ed25519:[0-9a-f]{16} \(active\), from frai-test-keys\.json \(not FRAI's published key set\)\./);
     expect(out).toContain('Issuer: "FRAI (TEST KEY, fixtures only)" per a key set you supplied');
+    // No published key set lists a test key, so the last lines never send the reader to --fetch-keys (round 4).
+    expect(out).not.toContain('--fetch-keys');
+    expect(out).toContain("it lists this key as a FRAI TEST key, which FRAI's published key set never does, so this file is for testing and does not show that FRAI signed it.");
   });
 
   it("the key set says which keys are test keys, never the file's own issuer name (round 3 review)", () => {

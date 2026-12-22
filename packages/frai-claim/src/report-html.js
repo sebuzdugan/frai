@@ -7,12 +7,12 @@
  * Self-contained: inline CSS, no scripts, no fonts or images from anywhere. Light or dark on
  * screen (prefers-color-scheme), readable at 390 pixels wide, always light in print, A4 or Letter,
  * with a running header and the disclaimer on every printed page. A long claim may continue on the
- * next printed page, but its heading always stays with its first lines.
+ * next printed page after its bars, but its heading always stays with its bars.
  * The same quiet style as FRAI's paid Claim Check report.
  */
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS, shellArg } from './format.js';
 import { money } from './packs/refund-tasks.js';
-import { SUPPLIED_KEY_SET_NOTE, describeMiss, missingActions, offSuffix, runNumbers, sentence } from './report.js';
+import { SUPPLIED_KEY_SET_NOTE, TEST_KEY_SET_NOTE, describeMiss, missingActions, offSuffix, runNumbers, sentence } from './report.js';
 import { isTestKey, printable, utcTime } from './text.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
 
@@ -172,6 +172,14 @@ function misses(p, runs, max) {
   return { title: '', total: 0, items: [] };
 }
 
+/**
+ * The verdict pill, and next to it a small amber pill when the claim names another amount than
+ * the line (KX-1). In the page's order the verdict comes first; on a wide screen it sits on the
+ * right, so the verdicts line up down the table.
+ */
+const pills = (p) =>
+  `<span class="pills"><span class="verdict ${verdictClass(p.verdict)}">${esc(p.verdict)}</span>${amountDiffers(p) ? '<span class="flag amount">amount differs, see note</span>' : ''}</span>`;
+
 /** What no claim test covers, whoever runs it. */
 export function notTested(m, lastRunAt) {
   const build = text(m.target?.build) || text(m.target?.agent_info?.build) || 'the build named above';
@@ -222,7 +230,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   const issuerName = supplied ? `${text(m.issuer?.name) ? `"${m.issuer.name}"` : 'no name'}, per a key set you supplied` : m.issuer?.name;
 
   const glance = m.packs
-    .map((p) => `<tr><td class="qid">${esc(p.claim?.id ?? p.pack)}</td><td>${esc(p.claim?.text)}</td><td class="v"><span class="verdict ${verdictClass(p.verdict)}">${esc(p.verdict)}</span>${amountDiffers(p) ? '<span class="amount-flag">amount differs, see note</span>' : ''}</td></tr>`)
+    .map((p) => `<tr><td class="qid">${esc(p.claim?.id ?? p.pack)}</td><td>${esc(p.claim?.text)}</td><td class="v">${pills(p)}</td></tr>`)
     .join('');
 
   const claims = m.packs
@@ -237,10 +245,11 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
       const ts = p.rule?.timestamp ? `, outside timestamp ${esc(utc(p.rule.timestamp.time))} from ${esc(p.rule.timestamp.tsa)}` : '';
       return `
     <section class="claim ${verdictClass(p.verdict)}">
+      <div class="claim-lead">
       <div class="claim-top">
       <div class="claim-head">
         <span class="qid">${esc(p.claim?.id && p.claim.id !== p.pack ? `${p.claim.id} · ` : '')}${esc(p.pack)}</span>
-        <span class="verdict ${verdictClass(p.verdict)}">${esc(p.verdict)}</span>
+        ${pills(p)}
       </div>
       <p class="lbl">Claim, word for word${p.claim?.source ? `, from ${esc(p.claim.source)}` : ''}</p>
       <p class="q">${esc(p.claim?.text)}</p>
@@ -251,6 +260,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
       <ul class="counts">${countsInWords(p)
         .map((l) => `<li>${esc(l)}</li>`)
         .join('')}</ul>
+      </div>
       </div>
       <p class="why">${esc(sentence(p.why).replace(/\.?$/, '.'))}</p>
       ${missHtml}
@@ -263,12 +273,22 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   // Breaks only at spaces: every word of the command stays whole ("--expect-key" never splits
   // after its dashes); only a word longer than the line (a long file name) wraps inside itself.
   const words = (line) => line.split(' ').map((w) => `<span class="w">${esc(w)}</span>`).join(' ');
-  const recheck = [words(`npx frai verify ${shellArg(fileName)}${self ? ` --expect-key ${keyId}` : ' --fetch-keys'}`)];
+  // A TEST key is in no published key set, so its file is re-checked with the key set that lists
+  // it (--keys), never with --fetch-keys (round 4). The key set's file name, when it was a file.
+  const src = text(keySet?.source);
+  const keyFile = src && !/^(https?:|cached copy of |key set bundled )/.test(src) ? src.split(/[\\/]/).pop() : '<key-set.json>';
+  const keyFlag = self ? ` --expect-key ${keyId}` : testKey ? ` --keys ${keyFile === '<key-set.json>' ? keyFile : shellArg(keyFile)}` : ' --fetch-keys';
+  const recheck = [words(`npx frai verify ${shellArg(fileName)}${keyFlag}`)];
+  // Short commands in a sentence never break inside themselves ("--fetch-keys", KN4-3).
+  const cmd = (c) => `<span class="cmd">${esc(c)}</span>`;
+  const checkWith = testKey
+    ? `A TEST key is never in FRAI's published key set: check it with ${cmd('--keys')} and the key set that lists it.`
+    : `Check it against FRAI's published key set with ${cmd('--fetch-keys')}.`;
   const banner = self
     ? `<div class="label self"><p class="label-big">Self-tested</p><p>Signed with the developer's own key <span class="mono">${esc(keyId)}</span>, not by FRAI. FRAI did not run or review this test. Check that key ID against the one ${esc(m.issuer?.name)} published.</p></div>`
     : supplied
-      ? `<div class="label frai"><p class="label-big">Labelled FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span> from ${suppliedWords}, so this page does not show that FRAI signed the file. Check it against FRAI's published key set with <span class="mono">--fetch-keys</span>.</p></div>`
-      : `<div class="label frai"><p class="label-big">FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span>. Check it against FRAI's published key set with <span class="mono">--fetch-keys</span>.</p></div>`;
+      ? `<div class="label frai"><p class="label-big">Labelled FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span> from ${suppliedWords}, so this page does not show that FRAI signed the file. ${checkWith}</p></div>`
+      : `<div class="label frai"><p class="label-big">FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span>. ${checkWith}</p></div>`;
 
   return `<!doctype html>
 <html lang="en">
@@ -281,17 +301,20 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
 <style>
   :root { --ink:#121211; --ink2:#57564f; --muted:#6c6b65; --line:#e3e0d9; --bg:#fbfaf8; --panel:#ffffff; --sunk:#f3f2ee;
           --holds:#1e6b45; --fails:#a3321f; --close:#9a5a06; --pill-ink:#fff;
-          --neutral:#9a988f; --neutral-on:#5f5e58; --marker:#121211; --self:#eef2f6; --self-ink:#1f2a37; --self-line:#c3cfdb; }
+          --neutral:#9a988f; --neutral-on:#5f5e58; --marker:#121211; --self:#eef2f6; --self-ink:#1f2a37; --self-line:#c3cfdb;
+          --flag-bg:#fbefd6; --flag-ink:#6b3d00; --flag-line:#e0b25e; }
   @media screen and (prefers-color-scheme: dark) {
     :root { --ink:#eeede9; --ink2:#bdbcb5; --muted:#8f8e88; --line:#2e2e2b; --bg:#0f0f0e; --panel:#171716; --sunk:#1d1d1b;
             --holds:#6fc497; --fails:#f08a74; --close:#f0b357; --pill-ink:#0f0f0e;
-            --neutral:#7a7972; --neutral-on:#a9a8a1; --marker:#eeede9; --self:#18202a; --self-ink:#d6e0ea; --self-line:#34465a; }
+            --neutral:#7a7972; --neutral-on:#a9a8a1; --marker:#eeede9; --self:#18202a; --self-ink:#d6e0ea; --self-line:#34465a;
+            --flag-bg:#3a2a10; --flag-ink:#f5cf8a; --flag-line:#7a5418; }
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body { margin:0; background:var(--bg); color:var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   .mono, pre, .qid, .meta, .arm, .n { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .mono { overflow-wrap: anywhere; }
+  .cmd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
   .frame { width: 100%; max-width: 820px; margin: 0 auto; border-collapse: collapse; }
   .frame > thead td, .frame > tfoot td, .frame > tbody > tr > td { padding: 0 20px; }
   .running { display:flex; justify-content:space-between; gap:4px 16px; flex-wrap:wrap; font-size: 12.5px; color: var(--ink2); border-bottom: 1px solid var(--line); padding: 14px 0 8px; }
@@ -313,7 +336,8 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   table.glance td.v { text-align: right; padding-left: 10px; white-space: nowrap; }
   table.glance tr { break-inside: avoid; }
   .claim { border: 1px solid var(--line); border-left-width: 3px; border-radius: 10px; padding: 14px 16px; margin: 12px 0; background: var(--panel); break-inside: auto; }
-  .claim-top { break-inside: avoid; page-break-inside: avoid; break-after: avoid; page-break-after: avoid; }
+  .claim-lead, .claim-top { break-inside: avoid; page-break-inside: avoid; }
+  .claim-top { break-after: avoid; page-break-after: avoid; }
   .bars-block { break-inside: avoid; page-break-inside: avoid; }
   .claim.holds { border-left-color: var(--holds); } .claim.fails { border-left-color: var(--fails); } .claim.close { border-left-color: var(--close); }
   .claim-head { display:flex; justify-content:space-between; align-items:center; gap: 8px; }
@@ -325,10 +349,12 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .q { margin: 2px 0 0; font: 18px/1.35 Georgia, "Times New Roman", serif; overflow-wrap: anywhere; }
   .amount-note { margin: 8px 0 0; padding: 7px 10px; border: 1px solid var(--close); border-left-width: 3px; border-radius: 6px; font-size: 13px; color: var(--ink); background: var(--panel); }
   .bars { margin: 14px 0 0; border-top: 1px solid var(--line); padding-top: 12px; }
-  .bar-rows { display:grid; grid-template-columns: 30px 1fr max-content; align-items:center; gap: 8px 10px; }
+  /* One width for the count column in every card, so equal counts draw equal bars. */
+  .bar-rows { display:grid; grid-template-columns: 30px minmax(0, 1fr) 16ch; align-items:center; gap: 8px 10px; }
   .bar { display: contents; }
   .bars-note { margin: 8px 0 0; font-size: 11.5px; color: var(--muted); }
-  .arm, .n { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .arm, .n { font-size: 11px; color: var(--muted); }
+  .arm { white-space: nowrap; }
   .track { position: relative; display:flex; height: 8px; border-radius: 99px; background: var(--sunk); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .track > span:first-child { border-radius: 99px 0 0 99px; }
   .track .holds { background: var(--holds); } .track .fails { background: var(--fails); } .track .close { background: var(--close); }
@@ -353,7 +379,9 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .verdict-words { display:grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: baseline; margin: 14px 0 0; font-size: 12.5px; color: var(--ink2); break-inside: avoid; page-break-inside: avoid; }
   .verdict-words > div { display: contents; }
   .verdict-words dt, .verdict-words dd { margin: 0; }
-  .amount-flag { display: block; margin-top: 3px; font-size: 11.5px; color: var(--close); white-space: normal; }
+  .pills { display: inline-flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+  .flag { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--flag-line); background: var(--flag-bg); color: var(--flag-ink);
+          font-size: 11.5px; font-weight: 600; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .keep { break-inside: avoid; page-break-inside: avoid; }
   .bottom { height: 28px; }
   @media (max-width: 480px) {
@@ -361,7 +389,8 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     table.glance tr { display: grid; grid-template-columns: max-content 1fr; column-gap: 12px; border-bottom: 1px solid var(--line); padding: 7px 0; }
     table.glance td { border-bottom: 0; padding: 0; }
     table.glance td.qid { grid-row: 1 / span 2; width: auto; padding: 2px 0 0; }
-    table.glance td.v { text-align: left; padding: 5px 0 0; }
+    table.glance td.v { text-align: left; padding: 5px 0 0; white-space: normal; }
+    table.glance .pills { flex-direction: row; }
   }
   @media (max-width: 520px) {
     .frame > thead td, .frame > tfoot td, .frame > tbody > tr > td { padding: 0 16px; }
@@ -384,9 +413,8 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     .claim { background: #fff; }
     .disclaimer, .bottom { display: none; }
     .verdict-words { font-size: 8.5pt; gap: 2px 10px; margin-top: 8px; }
-    /* A claim card may continue on the next page after its claim text, so a report with two
-       failing claims fits two A4 pages; the re-check block never stands alone on a last page. */
-    .claim-top { break-after: auto; page-break-after: auto; }
+    /* A claim card may continue on the next page after its bars (the why and the misses), never
+       between its heading and its bars (KN4-6); the re-check block never stands alone on a last page. */
     .recheck { break-before: avoid; page-break-before: avoid; }
   }
   @page { size: auto; margin: 12mm 14mm 10mm; }
@@ -409,9 +437,12 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   <table class="glance">${glance}</table>
   <h2>Claims tested, word for word</h2>
   ${claims}
+  <div class="keep verdict-key">
+  <h2>What the verdicts mean</h2>
   <dl class="verdict-words">${['Holds', 'Fails', 'Too close to call']
     .map((k) => `<div><dt><span class="verdict ${verdictClass(k)}">${esc(k)}</span></dt><dd>${esc(VERDICT_DEFINITIONS[k])}</dd></div>`)
     .join('')}</dl>
+  </div>
   <div class="keep">
   <h2>What was not tested</h2>
   <ul>${notTested(m, lastRunAt)
@@ -436,7 +467,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   <pre>${recheck.join('\n')}</pre>
   <p class="meta">This page is drawn from the signed file and is not signed itself. If the two differ, the file is the record.</p>
   </div>
-  <p class="disclaimer">${self ? 'Self-tested: the developer ran this test and signed the file with their own key. FRAI did not run or review it. ' : ''}${supplied ? `${esc(SUPPLIED_KEY_SET_NOTE)} ` : ''}${esc(disclaimer)}</p>
+  <p class="disclaimer">${self ? 'Self-tested: the developer ran this test and signed the file with their own key. FRAI did not run or review it. ' : ''}${supplied ? `${esc(testKey ? TEST_KEY_SET_NOTE : SUPPLIED_KEY_SET_NOTE)} ` : ''}${esc(disclaimer)}</p>
   <div class="bottom"></div>
 </td></tr></tbody>
 </table>

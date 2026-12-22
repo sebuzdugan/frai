@@ -14,7 +14,7 @@ const render = (name, opts = {}) => {
   const { env, sha } = load(name);
   return { env, html: renderReportHtml(env, { fileName: name, fileSha256: sha, ...opts }) };
 };
-const text = (html) => html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<wbr>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+const text = (html) => html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<wbr>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
 describe('self-tested HTML report', () => {
   const { env, html } = render('self-tested.frai');
@@ -128,11 +128,36 @@ describe('self-tested HTML report', () => {
     expect(html).not.toContain('<p class="verdict-words">');
   });
 
-  it('on paper, a card may continue after its claim text and the re-check block never stands alone (round 3)', () => {
+  it('on paper, a card heading stays with its bars and the re-check block never stands alone (KN4-6)', () => {
     const print = html.slice(html.indexOf('@media print'), html.indexOf('@page'));
-    expect(print).toContain('.claim-top { break-after: auto; page-break-after: auto; }');
+    // The heading, the claim text and the bars are one block that a page break never splits.
+    expect(html).toMatch(/\.claim-lead, \.claim-top \{ break-inside: avoid; page-break-inside: avoid; \}/);
+    expect(html).toMatch(/<div class="claim-lead">\s*<div class="claim-top">[\s\S]*?<\/div>\s*<div class="bars-block">[\s\S]*?<\/ul>\s*<\/div>\s*<\/div>\s*<p class="why">/);
+    expect(print).not.toMatch(/claim-(lead|top) \{[^}]*break-(after|inside): auto/);
     expect(print).toContain('.recheck { break-before: avoid; page-break-before: avoid; }');
     expect(html).toContain('<div class="keep recheck">\n  <h2>Re-check it yourself, offline</h2>');
+  });
+
+  it('the verdict key has a short heading, kept with it on paper (round 4)', () => {
+    expect(html).toMatch(/<div class="keep verdict-key">\s*<h2>What the verdicts mean<\/h2>\s*<dl class="verdict-words">/);
+  });
+
+  it('every card draws its bars against a count column of one width, so equal counts give equal bars (round 4)', () => {
+    expect(html).toMatch(/\.bar-rows \{ display:grid; grid-template-columns: 30px minmax\(0, 1fr\) 16ch;/);
+    expect(html).not.toMatch(/grid-template-columns: 30px 1fr max-content/);
+  });
+
+  it('a short command in a sentence never breaks inside itself (KN4-3)', () => {
+    expect(html).toMatch(/\.cmd \{[^}]*white-space: nowrap; \}/);
+    const { html: frai } = render('frai-test-key.frai');
+    expect(frai).toContain('<span class="cmd">--keys</span>');
+    const relabelled = load('self-tested.frai').env;
+    Object.assign(relabelled.manifest, { label: 'frai-tested', issuer: { name: 'FRAI', type: 'frai' }, notes: [] });
+    for (const keySet of [null, { official: false, source: 'k.json', testKey: false }]) {
+      const out = renderReportHtml(relabelled, { fileName: 'f.frai', keySet });
+      expect(out).toContain('<span class="cmd">--fetch-keys</span>');
+      expect(out).not.toMatch(/<span class="mono">--/);
+    }
   });
 
   it('the self-tested box is blue-grey, not the amber of Too close to call; header names the report', () => {
@@ -165,7 +190,13 @@ describe('frai-tested HTML report', () => {
     const t = text(html);
     expect(t).toContain('FRAI-tested');
     expect(t).not.toContain('Self-tested');
-    expect(t).toContain(`npx frai verify frai-test-key.frai --fetch-keys`);
+    // A TEST key is in no published key set: the page says to use --keys, never --fetch-keys (round 4).
+    expect(t).toContain('npx frai verify frai-test-key.frai --keys <key-set.json>');
+    expect(t).not.toContain('--fetch-keys');
+    const named = renderReportHtml(env, { fileName: 'frai-test-key.frai', keySet: { official: false, source: 'fixtures/frai-test-keys.json', testKey: true } });
+    expect(text(named)).toContain('npx frai verify frai-test-key.frai --keys frai-test-keys.json');
+    expect(text(named)).toContain("it lists this key as a FRAI TEST key, which FRAI's published key set never does");
+    expect(text(named)).not.toContain('--fetch-keys');
     for (const p of env.manifest.packs) expect(html).toContain(`class="verdict ${p.verdict === 'Holds' ? 'holds' : p.verdict === 'Fails' ? 'fails' : 'close'}">${p.verdict}<`);
   });
 });

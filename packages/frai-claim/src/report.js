@@ -395,11 +395,11 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
 export const SELF_TESTED_RUN_NOTE = 'Self-tested: you ran this test yourself. FRAI did not run or review it.';
 
 /** The closing lines of every result. `stage: 'test'` is for a result that is not signed yet. */
-export function disclaimerLines({ selfTested = true, simulated = false, fraiTested = false, suppliedKeys = false, stage = 'file', width = 100 } = {}) {
+export function disclaimerLines({ selfTested = true, simulated = false, fraiTested = false, suppliedKeys = false, testKey = false, stage = 'file', width = 100 } = {}) {
   const L = [];
   if (simulated) L.push('Test agent: its decisions are simulated by a seeded random generator, no AI model.');
   if (selfTested) L.push(stage === 'test' ? SELF_TESTED_RUN_NOTE : SELF_TESTED_NOTE);
-  if (fraiTested && suppliedKeys) L.push(SUPPLIED_KEY_SET_NOTE, DISCLAIMER);
+  if (fraiTested && suppliedKeys) L.push(testKey ? TEST_KEY_SET_NOTE : SUPPLIED_KEY_SET_NOTE, DISCLAIMER);
   else L.push(fraiTested ? FRAI_TESTED_DISCLAIMER : DISCLAIMER);
   return L.flatMap((l) => messageLines('', l, width));
 }
@@ -419,6 +419,8 @@ function checkGroup(text, packs) {
 const keyWord = (issuer) => (issuer.test_key ? 'FRAI TEST key' : issuer.key_set_official === false ? 'key' : 'FRAI key');
 /** Said instead of the FRAI-tested disclaimer when the key set was the reader's own (KN-1). */
 export const SUPPLIED_KEY_SET_NOTE = "Checked against a key set you supplied, not FRAI's published key set, so this does not show that FRAI signed the file. Re-check with --fetch-keys to use FRAI's published key set.";
+/** The same for a FRAI TEST key: no published key set lists one, so --fetch-keys is never the next step. */
+export const TEST_KEY_SET_NOTE = "Checked against a key set you supplied, not FRAI's published key set: it lists this key as a FRAI TEST key, which FRAI's published key set never does, so this file is for testing and does not show that FRAI signed it.";
 /** A FRAI key's state for this file: its status in the key set, unless it was not valid when the file was signed. */
 const keyState = (issuer) => (issuer.key_valid === false ? `${P(issuer.key_status)} in the key set, but not valid when this file was signed` : P(issuer.key_status));
 
@@ -509,7 +511,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     para(4, what, 4);
   }
   // para() wraps these itself.
-  for (const l of disclaimerLines({ selfTested: v.label === 'self-tested', fraiTested: v.label === 'frai-tested', suppliedKeys: v.issuer?.type === 'frai' && v.issuer.key_set_official === false, width: Infinity })) para(2, st.dim(l), 2);
+  for (const l of disclaimerLines({ selfTested: v.label === 'self-tested', fraiTested: v.label === 'frai-tested', suppliedKeys: v.issuer?.type === 'frai' && v.issuer.key_set_official === false, testKey: v.issuer?.test_key === true, width: Infinity })) para(2, st.dim(l), 2);
   // No-break spaces only steer wrapping: print them as plain spaces, so copied text is plain.
   return L.map((l) => l.replace(/\u00a0/g, ' '));
 }

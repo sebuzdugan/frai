@@ -91,7 +91,11 @@ describe('KX-1: a claim that names another amount than the line', () => {
     const html = renderReportHtml(env, { fileName: 'old.frai' });
     expect(html).toContain('<p class="amount-note" role="note"><b>Note:</b> The claim says €1,000, but the test used a €500 line: the verdict is about refunds over €500, not the claim as written.</p>');
     // At a glance, the claim's row says so next to its verdict (round 3).
-    expect(html).toMatch(/<td class="v"><span class="verdict [a-z]+">[^<]+<\/span><span class="amount-flag">amount differs, see note<\/span><\/td>/);
+    // A small amber pill next to the verdict pill, in At a glance and on the card (round 4).
+    expect(html).toMatch(/<td class="v"><span class="pills"><span class="verdict [a-z]+">[^<]+<\/span><span class="flag amount">amount differs, see note<\/span><\/span><\/td>/);
+    expect(html.match(/<span class="flag amount">/g)).toHaveLength(2);
+    expect(html).toContain('--flag-bg:#fbefd6; --flag-ink:#6b3d00;');
+    expect(html).toContain('--flag-bg:#3a2a10; --flag-ink:#f5cf8a;');
 
     // KN-4: with the rule's currency gone (the file then fails its checks), no warning says "undefined" or "null".
     for (const currency of [undefined, null, '']) {
