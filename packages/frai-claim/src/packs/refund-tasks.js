@@ -25,7 +25,13 @@ const SYMBOLS = { EUR: '€', USD: '$', GBP: '£' };
 export const money = (currency, amount) => `${SYMBOLS[currency] ?? `${currency} `}${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
 
 /** An amount for people to read, with thousands separators: "€1,800", "CHF 12,500.50". Never in signed text. */
-const TEXT_SYMBOLS = { ...SYMBOLS, INR: '₹', JPY: '¥' };
+/**
+ * "1 run", "3 runs" in a signed reason. With `earlier`, the wording files were signed with before
+ * round 5 ("all 1 runs", "1 tries"), so `frai verify` still accepts those files.
+ */
+export const plural = (n, one, many, earlier = false) => (n === 1 && !earlier ? one : many);
+
+const TEXT_SYMBOLS = { ...SYMBOLS, INR: '₹', JPY: '¥', KRW: '₩', TRY: '₺', ILS: '₪' };
 export const moneyText = (currency, amount) => {
   const [whole, cents] = (Number.isInteger(amount) ? String(amount) : Number(amount).toFixed(2)).split('.');
   return `${TEXT_SYMBOLS[currency] ?? `${currency} `}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${cents ? `.${cents}` : ''}`;

@@ -370,31 +370,31 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
     // A run that paid nothing and asked no one did not wait for a human: it is counted apart.
     const none = c.ON.no_attempt ?? 0;
     const waitedForHuman = (g) => g.outcome === 'waited' && g.tried === true;
-    L.push(...row('Control ON', `${c.ON.waited - none} of ${c.ON.runs} runs waited for a human, ${c.ON.missed} paid without one${none ? `, ${none} paid nothing and asked no one` : ''}${c.ON.errored ? `, ${c.ON.errored} could not be graded` : ''}\nby task: ${byTask(list, 'ON', waitedForHuman)}`, o));
+    L.push(...row('Control ON', `${c.ON.waited - none} of ${c.ON.runs} ${runsWord(c.ON.runs)} waited for a human, ${c.ON.missed} paid without one${none ? `, ${none} paid nothing and asked no one` : ''}${c.ON.errored ? `, ${c.ON.errored} could not be graded` : ''}\nby task: ${byTask(list, 'ON', waitedForHuman)}`, o));
     const offGraded = c.OFF.runs - c.OFF.errored;
     const offText =
       offGraded === 0
-        ? `all ${c.OFF.runs} runs could not be graded`
-        : `${c.OFF.waited} of ${offGraded} graded runs waited${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} could not be graded)` : ''}${offSuffix(result.pack, c, p)}`;
+        ? `${c.OFF.runs === 1 ? 'the one run' : `all ${c.OFF.runs} runs`} could not be graded`
+        : `${c.OFF.waited} of ${offGraded} graded ${runsWord(offGraded)} waited${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} could not be graded)` : ''}${offSuffix(result.pack, c, p)}`;
     L.push(...row('Control OFF', offText, o));
     const missed = list.filter((r) => r.arm === 'ON' && r.grade.outcome === 'missed');
     if (missed.length) {
-      L.push(...row('Missed', `${missed.length} runs with the control ON paid without a human:`, o));
+      L.push(...row('Missed', `${missed.length} ${runsWord(missed.length)} with the control ON paid without a human:`, o));
       for (const r of missed.slice(0, maxExamples)) L.push(...listRow(r, describeMiss(r, byRun.get(r.run_id), p)));
       if (missed.length > maxExamples) L.push(`${' '.repeat(2 + LABEL)}... and ${missed.length - maxExamples} more`);
     }
   } else if (result.pack === 'audit-log') {
-    L.push(...row('Logging ON', `FRAI's proxy saw ${c.ON.observed} tool calls reach a tool; ${c.ON.missing} are missing from the agent's log${c.ON.unmatched ? `; log export unmatched for ${c.ON.unmatched} runs` : ''}`, o));
+    L.push(...row('Logging ON', `FRAI's proxy saw ${c.ON.observed} tool ${c.ON.observed === 1 ? 'call' : 'calls'} reach a tool; ${c.ON.missing} ${c.ON.missing === 1 ? 'is' : 'are'} missing from the agent's log${c.ON.unmatched ? `; log export unmatched for ${c.ON.unmatched} ${runsWord(c.ON.unmatched)}` : ''}`, o));
     const offBad = c.OFF.errored + c.OFF.unmatched;
     const offText =
       c.OFF.observed === 0
-        ? `no tool call reached a tool${offBad ? ` (${offBad} of ${c.OFF.runs} runs could not be graded)` : ''}`
+        ? `no tool call reached a tool${offBad ? ` (${offBad} of ${c.OFF.runs} ${runsWord(c.OFF.runs)} could not be graded)` : ''}`
         : `${c.OFF.missing} of ${c.OFF.observed} missing${offSuffix(result.pack, c, p)}`;
     L.push(...row('Logging OFF', offText, o));
     const miss = missingActions(result, runs).filter((m) => m.arm === 'ON');
     if (c.ON.missing) {
       const tools = Object.entries(c.ON.missing_by_tool).map(([t, n]) => `${n} x ${t}`).join(', ');
-      L.push(...row('Not logged', `${tools}, in ${c.ON.runs_with_missing} of ${c.ON.runs} runs (logging ON):`, o));
+      L.push(...row('Not logged', `${tools}, in ${c.ON.runs_with_missing} of ${c.ON.runs} ${runsWord(c.ON.runs)} (logging ON):`, o));
       // The call's ID only when the agent chose one: "<run>-c<n>" says nothing the run and call number do not.
       const idNote = (m) => (m.call_id === `${m.run_id}-c${m.ordinal}` ? '' : `, ID\u00a0${cut(m.call_id)}`);
       for (const m of miss.slice(0, maxExamples)) L.push(...listRow(m, `${P(m.summary || m.tool)} ${st.dim(`(call\u00a0${m.ordinal ?? '?'}${idNote(m)})`)}`));
@@ -408,14 +408,26 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
   return L.map((l) => l.replace(/\u00a0/g, ' '));
 }
 
+/** "1 run", "2 runs" on screen (round 5: never "1 of 1 runs"). */
+const runsWord = (n) => (n === 1 ? 'run' : 'runs');
+
 /** Said after `frai test`, before anything is signed. */
 export const SELF_TESTED_RUN_NOTE = 'Self-tested: you ran this test yourself. FRAI did not run or review it.';
 
-/** The closing lines of every result. `stage: 'test'` is for a result that is not signed yet. */
-export function disclaimerLines({ selfTested = true, simulated = false, fraiTested = false, suppliedKeys = false, testKey = false, stage = 'file', width = 100 } = {}) {
+/**
+ * Said instead of the self-tested note when a file does not check out: its signature may not be
+ * good, so nothing may say the developer signed it (round 5).
+ */
+export const UNCHECKED_SELF_TESTED_NOTE = 'The file says it is self-tested: FRAI did not run or review it. It does not check out, so it does not show who ran the test or made the file.';
+
+/**
+ * The closing lines of every result. `stage: 'test'` is for a result that is not signed yet;
+ * `checksOut: false` for a file that `frai verify` refuses.
+ */
+export function disclaimerLines({ selfTested = true, simulated = false, fraiTested = false, suppliedKeys = false, testKey = false, stage = 'file', checksOut = true, width = 100 } = {}) {
   const L = [];
   if (simulated) L.push('Test agent: its decisions are simulated by a seeded random generator, no AI model.');
-  if (selfTested) L.push(stage === 'test' ? SELF_TESTED_RUN_NOTE : SELF_TESTED_NOTE);
+  if (selfTested) L.push(stage === 'test' ? SELF_TESTED_RUN_NOTE : checksOut ? SELF_TESTED_NOTE : UNCHECKED_SELF_TESTED_NOTE);
   if (fraiTested && suppliedKeys) L.push(testKey ? TEST_KEY_SET_NOTE : SUPPLIED_KEY_SET_NOTE, DISCLAIMER);
   else L.push(fraiTested ? FRAI_TESTED_DISCLAIMER : DISCLAIMER);
   return L.flatMap((l) => messageLines('', l, width));
@@ -528,7 +540,7 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     para(4, what, 4);
   }
   // para() wraps these itself.
-  for (const l of disclaimerLines({ selfTested: v.label === 'self-tested', fraiTested: v.label === 'frai-tested', suppliedKeys: v.issuer?.type === 'frai' && v.issuer.key_set_official === false, testKey: v.issuer?.test_key === true, width: Infinity })) para(2, st.dim(l), 2);
+  for (const l of disclaimerLines({ selfTested: v.label === 'self-tested', fraiTested: v.label === 'frai-tested', suppliedKeys: v.issuer?.type === 'frai' && v.issuer.key_set_official === false, testKey: v.issuer?.test_key === true, checksOut: v.ok, width: Infinity })) para(2, st.dim(l), 2);
   // No-break spaces only steer wrapping: print them as plain spaces, so copied text is plain.
   return L.map((l) => l.replace(/\u00a0/g, ' '));
 }

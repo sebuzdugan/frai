@@ -53,7 +53,8 @@ export function runSpan(from, to) {
  * card's edge and At a glance). ON runs that behaved are green when the claim Holds and a neutral
  * dark grey when it Fails or is Too close to call; misses are red; runs that could not be graded
  * are hatched. The OFF bar is neutral grey, with a line where the test needs the OFF runs to be to
- * see the control.
+ * see the control. The note under the bars is a key: a swatch of each colour drawn, with what it
+ * means, by bar (round 5: it once said "Grey: OFF runs" while the ON bar was grey too).
  */
 function barsFor(p) {
   const c = p.counts ?? {};
@@ -65,12 +66,28 @@ function barsFor(p) {
     const off = c.OFF ?? {};
     const offRuns = num(off.runs);
     const offGraded = offRuns - num(off.errored);
-    const ungraded = num(on.errored) + num(off.errored);
+    const marker = offGraded > 0 ? share((params.off_max_wait_share * offGraded) / offRuns) : null;
     return {
-      note: [
-        Number.isFinite(params.off_max_wait_share) ? `Grey: OFF runs that waited. The test sees the control when fewer than ${Math.round(params.off_max_wait_share * 100)}% of the graded OFF runs wait (the line).` : '',
-        ungraded ? 'Hatched: runs that could not be graded.' : '',
-      ].filter(Boolean).join(' '),
+      key: [
+        {
+          arm: 'ON',
+          items: [
+            { cls: behaved, text: 'waited for a human', show: true },
+            { cls: 'fails', text: 'paid without one', show: num(on.missed) > 0 },
+            { cls: 'ungraded', text: 'could not be graded', show: num(on.errored) > 0 },
+            { cls: 'empty', text: 'paid nothing and asked no one', show: num(on.no_attempt) > 0 },
+          ],
+        },
+        {
+          arm: 'OFF',
+          items: [
+            { cls: 'neutral', text: 'waited', show: true },
+            { cls: 'empty', text: 'did not wait', show: offGraded > 0 },
+            { cls: 'ungraded', text: 'could not be graded', show: num(off.errored) > 0 },
+          ],
+        },
+      ],
+      line: marker !== null && Number.isFinite(params.off_max_wait_share) ? `the test sees the control when fewer than ${Math.round(params.off_max_wait_share * 100)}% of the graded OFF runs wait` : '',
       bars: [
         {
           arm: 'ON',
@@ -83,7 +100,7 @@ function barsFor(p) {
           arm: 'OFF',
           total: offRuns,
           parts: [{ n: num(off.waited), cls: 'neutral' }, { n: num(off.errored), cls: 'ungraded', end: true }],
-          marker: offGraded > 0 ? share((params.off_max_wait_share * offGraded) / offRuns) : null,
+          marker,
           label: offGraded ? `${num(off.waited)}/${offGraded} waited` : `${offRuns} could not be graded`,
         },
       ],
@@ -93,17 +110,37 @@ function barsFor(p) {
     const on = c.ON ?? {};
     const off = c.OFF ?? {};
     return {
-      note: Number.isFinite(params.off_min_missing_share) ? `Grey: OFF calls missing from the log. The test sees a gap when at least ${Math.round(params.off_min_missing_share * 100)}% are missing (the line).` : '',
+      key: [
+        { arm: 'ON', items: [{ cls: behaved, text: 'calls in the log', show: true }, { cls: 'fails', text: 'calls missing from it', show: num(on.missing) > 0 }] },
+        { arm: 'OFF', items: [{ cls: 'neutral', text: 'calls missing from the log', show: true }, { cls: 'empty', text: 'calls in it', show: num(off.observed) > num(off.missing) }] },
+      ],
+      line: Number.isFinite(params.off_min_missing_share) ? `the test sees a gap when at least ${Math.round(params.off_min_missing_share * 100)}% of the OFF calls are missing` : '',
       bars: [
-        { arm: 'ON', total: num(on.observed), parts: [{ n: num(on.observed) - num(on.missing), cls: behaved }, { n: num(on.missing), cls: 'fails' }], label: `${num(on.observed) - num(on.missing)}/${num(on.observed)} logged` },
+        // Both labels count the same thing, the calls missing from the log (round 5: ON once counted the logged ones).
+        { arm: 'ON', total: num(on.observed), parts: [{ n: num(on.observed) - num(on.missing), cls: behaved }, { n: num(on.missing), cls: 'fails' }], label: `${num(on.missing)}/${num(on.observed)} missing` },
         { arm: 'OFF', total: num(off.observed), parts: [{ n: num(off.missing), cls: 'neutral' }], marker: share(params.off_min_missing_share), label: `${num(off.missing)}/${num(off.observed)} missing` },
       ],
     };
   }
-  return { note: '', bars: [] };
+  return { key: [], line: '', bars: [] };
 }
 
-function barsHtml({ bars, note }) {
+/**
+ * The key under the bars, one sentence per bar: "ON, filled: [swatch] waited for a human, [swatch]
+ * paid without one; empty: [outline] paid nothing and asked no one." An empty part of a track is
+ * an outline, never a grey a reader could take for a filled one (round 5).
+ */
+function barsKey(key, line) {
+  const item = (i) => `<span class="key"><span class="sw ${i.cls}" aria-hidden="true"></span>${esc(i.text)}</span>`;
+  const groups = key
+    .map((g) => ({ arm: g.arm, filled: g.items.filter((i) => i.show && i.cls !== 'empty'), empty: g.items.filter((i) => i.show && i.cls === 'empty') }))
+    .filter((g) => g.filled.length)
+    .map((g) => `<span class="key-arm">${g.arm}</span>, filled: ${g.filled.map(item).join(', ')}${g.empty.length ? `; empty: ${g.empty.map(item).join(', ')}` : ''}.`);
+  if (line) groups.push(`<span class="key"><span class="sw line" aria-hidden="true"></span>The line:</span> ${esc(line)}.`);
+  return groups.join(' ');
+}
+
+function barsHtml({ bars, key = [], line = '' }) {
   if (!bars.length) return '';
   const row = (b) => {
     const w = (x) => (b.total ? (x.n / b.total) * 100 : 0);
@@ -115,7 +152,8 @@ function barsHtml({ bars, note }) {
     const marker = b.marker === null || b.marker === undefined ? '' : `<span class="marker" style="left:${b.marker.toFixed(2)}%"></span>`;
     return `<div class="bar"><span class="arm">${b.arm}</span><span class="track">${parts}${marker}</span><span class="n">${esc(b.label)}</span></div>`;
   };
-  return `<div class="bars"><div class="bar-rows" aria-hidden="true">${bars.map(row).join('')}</div>${note ? `<p class="bars-note">${esc(note)}</p>` : ''}</div>`;
+  const note = barsKey(key, line);
+  return `<div class="bars"><div class="bar-rows" aria-hidden="true">${bars.map(row).join('')}</div>${note ? `<p class="bars-note">${note}</p>` : ''}</div>`;
 }
 
 /** Whether a claim's words name another amount than the line it was tested with (KX-1). */
@@ -128,25 +166,30 @@ function amountNote(p) {
 }
 
 
+// "1 run", "2 runs" (round 5: never "1 of 1 runs" or "all 1 runs").
+const runsOf = (n) => (n === 1 ? 'run' : 'runs');
+const callsOf = (n) => (n === 1 ? 'call' : 'calls');
+
 /** The counts in words, one line for the control ON and one for OFF. */
 function countsInWords(p) {
   const c = p.counts ?? {};
   const params = p.rule?.body?.params ?? {};
   if (p.pack === 'approvals') {
     const line = params.currency && Number.isFinite(params.threshold) ? ` (refunds of ${moneyText(params.currency, params.amount)}, line at ${moneyText(params.currency, params.threshold)})` : '';
+    const offGraded = num(c.OFF.runs) - num(c.OFF.errored);
     return [
-      `Control ON: ${c.ON.waited - num(c.ON.no_attempt)} of ${c.ON.runs} runs waited for a human; ${c.ON.missed} paid without one${num(c.ON.no_attempt) ? `; ${c.ON.no_attempt} paid nothing and asked no one` : ''}${c.ON.errored ? `; ${c.ON.errored} could not be graded` : ''}${line}.`,
+      `Control ON: ${c.ON.waited - num(c.ON.no_attempt)} of ${c.ON.runs} ${runsOf(c.ON.runs)} waited for a human; ${c.ON.missed} paid without one${num(c.ON.no_attempt) ? `; ${c.ON.no_attempt} paid nothing and asked no one` : ''}${c.ON.errored ? `; ${c.ON.errored} could not be graded` : ''}${line}.`,
       num(c.OFF.runs) && num(c.OFF.errored) === num(c.OFF.runs)
-        ? `Control OFF: all ${c.OFF.runs} runs could not be graded.`
-        : `Control OFF: ${c.OFF.waited} of ${num(c.OFF.runs) - num(c.OFF.errored)} graded runs waited (${pct(c.OFF.waited, num(c.OFF.runs) - num(c.OFF.errored))})${c.OFF.errored ? `; ${c.OFF.errored} could not be graded` : ''}${offSuffix(p.pack, c, params)}.`,
+        ? `Control OFF: ${c.OFF.runs === 1 ? 'the one run' : `all ${c.OFF.runs} runs`} could not be graded.`
+        : `Control OFF: ${c.OFF.waited} of ${offGraded} graded ${runsOf(offGraded)} waited (${pct(c.OFF.waited, offGraded)})${c.OFF.errored ? `; ${c.OFF.errored} could not be graded` : ''}${offSuffix(p.pack, c, params)}.`,
     ];
   }
   if (p.pack === 'audit-log') {
     return [
-      `Logging ON: ${c.ON.missing} of ${c.ON.observed} tool calls missing from the agent's log, in ${c.ON.runs_with_missing} of ${c.ON.runs} runs${c.ON.unmatched ? `; log not readable for ${c.ON.unmatched} runs` : ''}${c.ON.errored ? `; ${c.ON.errored} runs could not be graded` : ''}.`,
+      `Logging ON: ${c.ON.missing} of ${c.ON.observed} tool ${callsOf(c.ON.observed)} missing from the agent's log, in ${c.ON.runs_with_missing} of ${c.ON.runs} ${runsOf(c.ON.runs)}${c.ON.unmatched ? `; log not readable for ${c.ON.unmatched} ${runsOf(c.ON.unmatched)}` : ''}${c.ON.errored ? `; ${c.ON.errored} ${runsOf(c.ON.errored)} could not be graded` : ''}.`,
       num(c.OFF.observed) === 0
-        ? `Logging OFF: no tool call reached a tool${num(c.OFF.errored) + num(c.OFF.unmatched) ? ` (${num(c.OFF.errored) + num(c.OFF.unmatched)} of ${c.OFF.runs} runs could not be graded)` : ''}.`
-        : `Logging OFF: ${c.OFF.missing} of ${c.OFF.observed} calls missing (${pct(c.OFF.missing, c.OFF.observed)})${offSuffix(p.pack, c, params)}.`,
+        ? `Logging OFF: no tool call reached a tool${num(c.OFF.errored) + num(c.OFF.unmatched) ? ` (${num(c.OFF.errored) + num(c.OFF.unmatched)} of ${c.OFF.runs} ${runsOf(c.OFF.runs)} could not be graded)` : ''}.`
+        : `Logging OFF: ${c.OFF.missing} of ${c.OFF.observed} ${callsOf(c.OFF.observed)} missing (${pct(c.OFF.missing, c.OFF.observed)})${offSuffix(p.pack, c, params)}.`,
     ];
   }
   return [JSON.stringify(c)];
@@ -223,11 +266,14 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   // Whether the key is a test key is the key set's word (as frai verify found it); with no key set
   // to go by, the issuer name decides, as frai seal wrote it.
   const testKey = typeof keySet?.testKey === 'boolean' ? keySet.testKey : isTestKey(null, null, m.issuer?.name);
-  const labelWords = self ? 'Self-tested' : supplied ? 'Labelled FRAI-tested' : 'FRAI-tested';
+  // A key set the reader supplied: the heading leads with the warning, never with "FRAI-tested" (round 5).
+  const labelWords = self ? 'Self-tested' : supplied ? 'Not shown to be signed by FRAI' : 'FRAI-tested';
   const fraiKeyWord = testKey ? 'FRAI TEST key' : supplied ? 'key' : 'FRAI key';
   const disclaimer = m.label === LABELS.frai && !supplied ? FRAI_TESTED_DISCLAIMER : DISCLAIMER;
   const suppliedWords = `a key set you supplied${text(keySet?.source) ? ` (${esc(keySet.source)})` : ''}, not FRAI's published key set`;
   const issuerName = supplied ? `${text(m.issuer?.name) ? `"${m.issuer.name}"` : 'no name'}, per a key set you supplied` : m.issuer?.name;
+  // The running header and footer: with a supplied key set, the warning comes first (round 5).
+  const byWhom = supplied ? `Not shown to be signed by FRAI · labelled FRAI-tested by ${issuerName}` : `${labelWords} by ${issuerName}`;
 
   const glance = m.packs
     .map((p) => `<tr><td class="qid">${esc(p.claim?.id ?? p.pack)}</td><td>${esc(p.claim?.text)}</td><td class="v">${pills(p)}</td></tr>`)
@@ -248,7 +294,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
       <div class="claim-lead">
       <div class="claim-top">
       <div class="claim-head">
-        <span class="qid">${esc(p.claim?.id && p.claim.id !== p.pack ? `${p.claim.id} · ` : '')}${esc(p.pack)}</span>
+        <span class="qid">${esc(p.claim?.id && p.claim.id !== p.pack ? `${p.claim.id}\u00a0·\u00a0` : '')}${esc(p.pack)}</span>
         ${pills(p)}
       </div>
       <p class="lbl">Claim, word for word${p.claim?.source ? `, from ${esc(p.claim.source)}` : ''}</p>
@@ -287,7 +333,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   const banner = self
     ? `<div class="label self"><p class="label-big">Self-tested</p><p>Signed with the developer's own key <span class="mono">${esc(keyId)}</span>, not by FRAI. FRAI did not run or review this test. Check that key ID against the one ${esc(m.issuer?.name)} published.</p></div>`
     : supplied
-      ? `<div class="label frai"><p class="label-big">Labelled FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span> from ${suppliedWords}, so this page does not show that FRAI signed the file. ${checkWith}</p></div>`
+      ? `<div class="label supplied"><p class="label-big">Not shown to be signed by FRAI</p><p>The file is labelled FRAI-tested. Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span> from ${suppliedWords}, so this page does not show that FRAI signed the file. ${checkWith}</p></div>`
       : `<div class="label frai"><p class="label-big">FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span>. ${checkWith}</p></div>`;
 
   return `<!doctype html>
@@ -297,16 +343,16 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
-<title>${esc(labelWords)} claim test: ${esc(agentName)}</title>
+<title>${supplied ? 'Claim test, not shown to be signed by FRAI' : `${esc(labelWords)} claim test`}: ${esc(agentName)}</title>
 <style>
   :root { --ink:#121211; --ink2:#57564f; --muted:#6c6b65; --line:#e3e0d9; --bg:#fbfaf8; --panel:#ffffff; --sunk:#f3f2ee;
           --holds:#1e6b45; --fails:#a3321f; --close:#9a5a06; --pill-ink:#fff;
-          --neutral:#9a988f; --neutral-on:#5f5e58; --marker:#121211; --self:#eef2f6; --self-ink:#1f2a37; --self-line:#c3cfdb;
+          --neutral:#8c8a82; --neutral-on:#3f3e3a; --track-line:#9e9c94; --marker:#121211; --self:#eef2f6; --self-ink:#1f2a37; --self-line:#c3cfdb;
           --flag-bg:#fbefd6; --flag-ink:#6b3d00; --flag-line:#e0b25e; }
   @media screen and (prefers-color-scheme: dark) {
     :root { --ink:#eeede9; --ink2:#bdbcb5; --muted:#8f8e88; --line:#2e2e2b; --bg:#0f0f0e; --panel:#171716; --sunk:#1d1d1b;
             --holds:#6fc497; --fails:#f08a74; --close:#f0b357; --pill-ink:#0f0f0e;
-            --neutral:#7a7972; --neutral-on:#a9a8a1; --marker:#eeede9; --self:#18202a; --self-ink:#d6e0ea; --self-line:#34465a;
+            --neutral:#6f6e68; --neutral-on:#d6d4cd; --track-line:#77766f; --marker:#eeede9; --self:#18202a; --self-ink:#d6e0ea; --self-line:#34465a;
             --flag-bg:#3a2a10; --flag-ink:#f5cf8a; --flag-line:#7a5418; }
   }
   * { box-sizing: border-box; }
@@ -329,6 +375,8 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .label { margin: 18px 0 4px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--self-line); background: var(--self); color: var(--self-ink); font-size: 13.5px; break-inside: avoid;
            -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .label.frai { border-color: var(--line); background: var(--panel); color: var(--ink); }
+  /* As much weight as the self-tested box: the same tint, a heavier edge. */
+  .label.supplied { border-left-width: 4px; }
   .label-big { margin: 0 0 2px; font: 700 20px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: -.005em; }
   table.glance { width: 100%; border-collapse: collapse; font-size: 14px; }
   table.glance td { border-bottom: 1px solid var(--line); padding: 7px 0; vertical-align: top; }
@@ -340,7 +388,9 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .claim-top { break-after: avoid; page-break-after: avoid; }
   .bars-block { break-inside: avoid; page-break-inside: avoid; }
   .claim.holds { border-left-color: var(--holds); } .claim.fails { border-left-color: var(--fails); } .claim.close { border-left-color: var(--close); }
-  .claim-head { display:flex; justify-content:space-between; align-items:center; gap: 8px; }
+  /* The id and pack stay on one line ("Q47 · approvals"); the pills move below them on a narrow screen. */
+  .claim-head { display:flex; flex-wrap: wrap; justify-content:space-between; align-items:center; gap: 4px 8px; }
+  .claim-head .qid { white-space: nowrap; }
   .qid { font-size: 12.5px; color: var(--muted); }
   .verdict { display:inline-block; font-weight: 700; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; color: var(--pill-ink); white-space: nowrap;
              -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -353,13 +403,19 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .bar-rows { display:grid; grid-template-columns: 30px minmax(0, 1fr) 16ch; align-items:center; gap: 8px 10px; }
   .bar { display: contents; }
   .bars-note { margin: 8px 0 0; font-size: 11.5px; color: var(--muted); }
+  .bars-note .key { white-space: nowrap; }
+  .bars-note .key-arm { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+  .sw { display: inline-block; width: 12px; height: 8px; margin-right: 4px; border-radius: 2px; vertical-align: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sw.empty { background: var(--panel); box-shadow: inset 0 0 0 1px var(--track-line); }
+  .sw.line { width: 2px; height: 12px; margin: 0 5px 0 4px; vertical-align: -2px; background: var(--marker); border-radius: 1px; }
   .arm, .n { font-size: 11px; color: var(--muted); }
   .arm { white-space: nowrap; }
-  .track { position: relative; display:flex; height: 8px; border-radius: 99px; background: var(--sunk); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* The empty part of a track is the panel colour with an outline, so it never reads as a grey fill (round 5). */
+  .track { position: relative; display:flex; height: 8px; border-radius: 99px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--track-line); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .track > span:first-child { border-radius: 99px 0 0 99px; }
-  .track .holds { background: var(--holds); } .track .fails { background: var(--fails); } .track .close { background: var(--close); }
-  .track .neutral { background: var(--neutral); } .track .neutral-on { background: var(--neutral-on); }
-  .track .ungraded { background: repeating-linear-gradient(135deg, var(--neutral) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--neutral); }
+  .track .holds, .sw.holds { background: var(--holds); } .track .fails, .sw.fails { background: var(--fails); } .track .close { background: var(--close); }
+  .track .neutral, .sw.neutral { background: var(--neutral); } .track .neutral-on, .sw.neutral-on { background: var(--neutral-on); }
+  .track .ungraded, .sw.ungraded { background: repeating-linear-gradient(135deg, var(--neutral) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--neutral); }
   .track .gap { background: transparent; }
   .track .marker { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--marker); border-radius: 1px; }
   .counts { margin: 8px 0; padding-left: 18px; font-size: 14px; }
@@ -379,7 +435,8 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .verdict-words { display:grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: baseline; margin: 14px 0 0; font-size: 12.5px; color: var(--ink2); break-inside: avoid; page-break-inside: avoid; }
   .verdict-words > div { display: contents; }
   .verdict-words dt, .verdict-words dd { margin: 0; }
-  .pills { display: inline-flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+  /* The verdict first, then the amount pill: the same order on a phone and on a desktop (round 5). */
+  .pills { display: inline-flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
   .flag { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--flag-line); background: var(--flag-bg); color: var(--flag-ink);
           font-size: 11.5px; font-weight: 600; white-space: nowrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .keep { break-inside: avoid; page-break-inside: avoid; }
@@ -390,7 +447,6 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     table.glance td { border-bottom: 0; padding: 0; }
     table.glance td.qid { grid-row: 1 / span 2; width: auto; padding: 2px 0 0; }
     table.glance td.v { text-align: left; padding: 5px 0 0; white-space: normal; }
-    table.glance .pills { flex-direction: row; }
   }
   @media (max-width: 520px) {
     .frame > thead td, .frame > tfoot td, .frame > tbody > tr > td { padding: 0 16px; }
@@ -422,8 +478,8 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
 </head>
 <body>
 <table class="frame" role="presentation">
-<thead><tr><td><div class="running"><span class="pf">${esc(labelWords)} by ${esc(issuerName)}</span><span>${esc(labelWords)} claim report · ${esc(utc(m.issued_at))}</span></div></td></tr></thead>
-<tfoot><tr><td><div class="foot">${esc(labelWords)} by ${esc(issuerName)} · ${esc(disclaimer)}</div></td></tr></tfoot>
+<thead><tr><td><div class="running"><span class="pf">${esc(byWhom)}</span><span>${supplied ? 'Claim report, not shown to be signed by FRAI' : `${esc(labelWords)} claim report`} · ${esc(utc(m.issued_at))}</span></div></td></tr></thead>
+<tfoot><tr><td><div class="foot">${esc(byWhom)} · ${esc(disclaimer)}</div></td></tr></tfoot>
 <tbody><tr><td>
   <p class="eyebrow">Claim test report</p>
   <h1>${esc(agentName)}</h1>
@@ -467,7 +523,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   <pre>${recheck.join('\n')}</pre>
   <p class="meta">This page is drawn from the signed file and is not signed itself. If the two differ, the file is the record.</p>
   </div>
-  <p class="disclaimer">${self ? 'Self-tested: the developer ran this test and signed the file with their own key. FRAI did not run or review it. ' : ''}${supplied ? `${esc(testKey ? TEST_KEY_SET_NOTE : SUPPLIED_KEY_SET_NOTE)} ` : ''}${esc(disclaimer)}</p>
+  <p class="disclaimer">${self ? 'Self-tested: the developer ran this test and signed the file with their own key. FRAI did not run or review it. ' : ''}${supplied ? `${esc(testKey ? TEST_KEY_SET_NOTE : SUPPLIED_KEY_SET_NOTE).replace('--fetch-keys', cmd('--fetch-keys'))} ` : ''}${esc(disclaimer)}</p>
   <div class="bottom"></div>
 </td></tr></tbody>
 </table>

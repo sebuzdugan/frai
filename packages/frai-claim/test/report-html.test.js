@@ -77,8 +77,9 @@ describe('self-tested HTML report', () => {
     // One grid holds every bar, so both tracks have the same width.
     expect(html).toMatch(/\.bar-rows \{[^}]*display:grid/);
     expect(html).toMatch(/\.bar \{ display: contents; \}/);
-    expect(t).toContain('Grey: OFF runs that waited. The test sees the control when fewer than 50% of the graded OFF runs wait (the line).');
-    expect(t).not.toContain('Hatched');
+    // Round 5: the note is a key, one sentence per bar, naming what is filled and what is empty.
+    expect(t.replace(/ +([,.;])/g, '$1')).toContain('ON, filled: waited for a human, paid without one. OFF, filled: waited; empty: did not wait. The line: the test sees the control when fewer than 50% of the graded OFF runs wait.');
+    expect(t).not.toContain('could not be graded.');
   });
 
   // E: the verdict colour is only on the pill, the card edge and At a glance.
@@ -97,15 +98,18 @@ describe('self-tested HTML report', () => {
     // No OFF run was graded, so there is no line to draw.
     expect(tctc.match(/<span class="arm">OFF<\/span><span class="track">[\s\S]*?<\/span><span class="n">/)[0]).not.toContain('marker');
     expect(trackClasses(tctc).flatMap(([, c]) => c)).not.toContain('close');
-    expect(text(tctc)).toContain('Hatched: runs that could not be graded.');
-    expect(tctc).toMatch(/\.track \.ungraded \{ background: repeating-linear-gradient/);
+    // Round 5: a Too close to call key names the dark grey of the ON bar as ON, never as OFF.
+    expect(text(tctc).replace(/ +([,.;])/g, '$1')).toContain('ON, filled: waited for a human. OFF, filled: waited, could not be graded.');
+    expect(tctc).toMatch(/<span class="key-arm">ON<\/span>, filled: <span class="key"><span class="sw neutral-on" aria-hidden="true"><\/span>waited for a human<\/span>\./);
+    expect(tctc).toMatch(/<span class="key-arm">OFF<\/span>, filled: <span class="key"><span class="sw neutral" aria-hidden="true"><\/span>waited<\/span>, <span class="key"><span class="sw ungraded"/);
+    expect(tctc).toMatch(/\.track \.ungraded, \.sw\.ungraded \{ background: repeating-linear-gradient/);
   });
   it('E: light --muted is #6c6b65 (4.77:1 on the code background); dark stays #8f8e88', () => {
     expect(html).toContain('--muted:#6c6b65;');
     expect(html).toContain('--muted:#8f8e88;');
   });
   it('UI 2: the bars, their note and the counts stay together on paper; the note is inside the bars', () => {
-    expect(html).toMatch(/<div class="bars-block">\s*<div class="bars"><div class="bar-rows"[\s\S]*?<p class="bars-note">[^<]*<\/p><\/div>\s*<ul class="counts">/);
+    expect(html).toMatch(/<div class="bars-block">\s*<div class="bars"><div class="bar-rows"[\s\S]*?<p class="bars-note">(?:(?!<\/p>)[\s\S])*<\/p><\/div>\s*<ul class="counts">/);
     expect(html).toMatch(/\.bars-block \{ break-inside: avoid; page-break-inside: avoid; \}/);
   });
   it('UI 5 and PN-7: the re-check command breaks only at spaces; every word stays whole unless it is longer than the line', () => {
@@ -213,7 +217,11 @@ describe('round 3: whose key set, and a file that names no agent', () => {
     const env = fraiLabelled();
     const html = renderReportHtml(env, { fileName: 'hostile.frai', keySet: { official: false, source: 'hostile-keys.json' } });
     expect(html).not.toMatch(/FRAI key|FRAI-tested by FRAI/);
-    expect(html).toContain('Labelled FRAI-tested');
+    // Round 5: the heading, the title and the running header lead with the warning.
+    expect(html).toContain('<div class="label supplied"><p class="label-big">Not shown to be signed by FRAI</p><p>The file is labelled FRAI-tested. Signed with key');
+    expect(html).toContain('<title>Claim test, not shown to be signed by FRAI:');
+    expect(html).toContain('<span class="pf">Not shown to be signed by FRAI · labelled FRAI-tested by &quot;FRAI&quot;, per a key set you supplied</span>');
+    expect(html).not.toMatch(/<p class="label-big">[^<]*FRAI-tested/);
     expect(html).toContain("a key set you supplied (hostile-keys.json), not FRAI's published key set");
     expect(text(html)).toContain("Checked against a key set you supplied, not FRAI's published key set, so this does not show that FRAI signed the file.");
     expect(renderReportHtml(env, { fileName: 'f.frai' })).toContain('Signed with FRAI key');
@@ -247,5 +255,43 @@ describe('round 3: whose key set, and a file that names no agent', () => {
     expect(html).not.toMatch(/sandbox ""|<span class="mono"><\/span>|<h1><\/h1>|claim test: <\/title>|undefined|\bnull\b/);
     expect(html).toContain('<dt>Agent</dt><dd>not named in the file</dd>');
     expect(html).toContain('a sandbox the file does not name');
+  });
+});
+
+describe('round 5: the bars, the card header, the pills and the disclaimer', () => {
+  it('an empty track is an outline on the panel colour, never a grey fill; the two greys are apart in both themes', () => {
+    const { html } = render('self-tested.frai');
+    expect(html).toMatch(/\.track \{[^}]*background: var\(--panel\); box-shadow: inset 0 0 0 1px var\(--track-line\);/);
+    expect(html).not.toMatch(/\.track \{[^}]*background: var\(--sunk\)/);
+    const lum = (h) => {
+      const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    };
+    const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    for (const [light, block] of [[true, html.split('@media screen and (prefers-color-scheme: dark)')[0]], [false, html.split('@media screen and (prefers-color-scheme: dark)')[1]]]) {
+      const v = (name) => block.match(new RegExp(`--${name}:(#[0-9a-f]{6})`))[1];
+      // A fill is seen against the panel (3:1), and the ON grey and the OFF grey are clearly apart.
+      expect(ratio(v('neutral'), v('panel')), `neutral ${light}`).toBeGreaterThanOrEqual(3);
+      expect(ratio(v('neutral-on'), v('panel')), `neutral-on ${light}`).toBeGreaterThanOrEqual(3);
+      expect(ratio(v('neutral-on'), v('neutral')), `ON and OFF grey ${light}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('both audit-log bars count the calls missing from the log', () => {
+    const { html } = render('self-tested.frai');
+    const labels = [...html.matchAll(/<span class="arm">(ON|OFF)<\/span><span class="track">[\s\S]*?<\/span><span class="n">([^<]*)</g)].map((m) => `${m[1]} ${m[2]}`);
+    expect(labels.slice(2)).toEqual(['ON 2/26 missing', 'OFF 26/26 missing']);
+  });
+
+  it('the card header keeps "Q47 · approvals" on one line; the verdict pill comes first on every screen', () => {
+    const { env } = load('self-tested.frai');
+    env.manifest.packs[0].claim.id = 'Q47';
+    const html = renderReportHtml(env, { fileName: 'x.frai' });
+    expect(html).toContain('<span class="qid">Q47\u00a0·\u00a0approvals</span>');
+    expect(html).toMatch(/\.claim-head \.qid \{ white-space: nowrap; \}/);
+    expect(html).toMatch(/\.claim-head \{[^}]*flex-wrap: wrap;/);
+    expect(html).toMatch(/\.pills \{[^}]*flex-direction: row;/);
+    expect(html).not.toMatch(/row-reverse/);
+    expect(html).not.toMatch(/\.pills \{ flex-direction/);
   });
 });

@@ -279,7 +279,15 @@ function checkPack(p, ctx) {
   }
   summary.recount = recount;
   const countsOk = !recount.error && same(recount.counts, p.counts);
-  const verdictOk = recount.verdict === p.verdict && recount.why === p.why;
+  // A file signed before round 5 words a count of one as "1 runs": its reason is accepted too.
+  const earlierWhy = () => {
+    try {
+      return pack.verdict(recount.counts, params, { earlier: true }).why;
+    } catch {
+      return null;
+    }
+  };
+  const verdictOk = recount.verdict === p.verdict && (recount.why === p.why || (!recount.error && earlierWhy() === p.why));
   add(countsOk && verdictOk, `${head} Recounted the listed results: verdict ${recount.verdict ?? '?'}`, `file says ${p.verdict}; ${describeCounts(p.pack, recount.counts)}`);
 }
 
