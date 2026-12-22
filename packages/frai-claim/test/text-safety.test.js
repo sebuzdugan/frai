@@ -6,7 +6,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { approvalsPack, createPermit, fraiNameReason, keyIdForPrivateKey, keySetDocument, looksLikeFrai, printable, renderReportHtml, report, resolveParams, sealEvidence, signManifest, startProxy, unsafeChars, verifyEvidence } from '../src/index.js';
+import { approvalsPack, createPermit, fraiNameReason, fraiNameRefusal, keyIdForPrivateKey, keySetDocument, looksLikeFrai, printable, renderReportHtml, report, resolveParams, sealEvidence, shownName, signManifest, startProxy, unsafeChars, verifyEvidence } from '../src/index.js';
 
 const read = (f) => fs.readFileSync(new URL(`../fixtures/${f}`, import.meta.url), 'utf8');
 const noKeys = { doc: keySetDocument([]), source: 'none' };
@@ -125,20 +125,31 @@ const TESTER_SPOOFS = {
     'getfrai', 'bestfrai', 'trustsafrai', 'frailfrai', 'Frailfrai', 'SAFRAI', 'Efrai', 'Safraii', 'x1frai', 'thefrai', 'Ourfrai'],
 };
 const TESTER_NAMES = {
-  round3: ['frail', 'frailty', 'frailties', 'frailer', 'frailest', 'fraise', 'fraises', 'fraiche', 'Frail', 'FRAIL', 'Frailty Labs', 'FRAILTY', 'Frailties Inc', 'Fraise Consulting', 'FRAISES', 'Crème Fraîche', 'Fraîche', 'FRAICHE', 'Frail Systems', 'FRAIL Systems', 'Afraid Labs', 'AFRAID', 'Fairway Ltd', 'AFRA Inc', 'Ana Developer', 'Fra Angelico', 'Fraiser Consulting', 'Frailness Labs', 'FrailCare', 'FRAILCare', 'Frailey & Sons', 'Fraisier Patisserie', 'Fraises des bois'],
-  round4: ['Fraiser Consulting', 'Frailness Labs', 'FRAILCare', 'Frailey & Sons', 'Fraisier Patisserie', 'frais', 'Frais', 'fraîcheur', 'Fraîcheur', 'Crème Fraîche', '株式会社フライ', 'Фрай и партнёры', 'Φράι', '弗莱科技', 'فراي', 'פריי', '프라이 주식회사', 'ฟราย', 'फ्राई',
-    'Fraisse Conseil', 'Fraioli & Co', 'Fraipont SA', 'Fraiture Consulting', 'Frain Ltd', 'Fraim Industries', 'Fraile Foods', 'Fraizer Group', 'Fraiche Foods', 'Frailty Labs', 'Unafraid Studio', 'Afraid Not Inc', 'Fraise des Bois', 'Fraises Deluxe', 'Les Frais Généraux', 'FRAIS', 'FRAISE', 'Rafraîchir SARL', 'Effraie Studio', 'Frailecillo SL', 'Fraintendimento', 'Fräulein Labs', 'Freia AG', 'Frair GmbH', 'Fran & Ira', 'Fra Angelico', 'Ana Developer', 'Afra Inc', 'AFRA Inc', 'Fairway Ltd', 'Farai Moyo', 'Frank Raimondi', 'Fraile', 'Frais Labs', 'FraisLabs', 'FRAISLabs'],
+  round3: ['frail', 'frailty', 'frailties', 'frailer', 'frailest', 'fraise', 'fraises', 'fraiche', 'Frail', 'Frailty Labs', 'Frailties Inc', 'Fraise Consulting', 'Crème Fraîche', 'Fraîche', 'Frail Systems', 'Afraid Labs', 'Fairway Ltd', 'AFRA Inc', 'Ana Developer', 'Fra Angelico', 'Fraiser Consulting', 'Frailness Labs', 'FrailCare', 'Frailey & Sons', 'Fraisier Patisserie', 'Fraises des bois'],
+  round4: ['Fraiser Consulting', 'Frailness Labs', 'Frailey & Sons', 'Fraisier Patisserie', 'frais', 'Frais', 'fraîcheur', 'Fraîcheur', 'Crème Fraîche', '株式会社フライ', 'Фрай и партнёры', 'Φράι', '弗莱科技', 'فراي', 'פריי', '프라이 주식회사', 'ฟราย', 'फ्राई',
+    'Fraisse Conseil', 'Fraioli & Co', 'Fraipont SA', 'Fraiture Consulting', 'Frain Ltd', 'Fraim Industries', 'Fraile Foods', 'Fraizer Group', 'Fraiche Foods', 'Frailty Labs', 'Unafraid Studio', 'Afraid Not Inc', 'Fraise des Bois', 'Fraises Deluxe', 'Les Frais Généraux', 'Rafraîchir SARL', 'Effraie Studio', 'Frailecillo SL', 'Fraintendimento', 'Fräulein Labs', 'Freia AG', 'Frair GmbH', 'Fran & Ira', 'Fra Angelico', 'Ana Developer', 'Afra Inc', 'AFRA Inc', 'Fairway Ltd', 'Farai Moyo', 'Frank Raimondi', 'Fraile', 'Frais Labs', 'FraisLabs'],
   // the names the round 4 brief named as passing
   brief: ['Fraisse', 'Fraioli', 'Fraipont', 'Fraiture', 'Frain', 'Fraim', 'Fraizer', 'Frair', 'Frailecillo', 'Fraintendimento', 'frail', 'frais', 'fraiser', 'unafraidly', 'rafraichir', 'effraie'],
-  // the same names in capitals, as a company register writes them, still pass (review of round 4)
-  capitals: ['FRAISSE CONSEIL', 'FRAIOLI', 'FRAIPONT', 'FRAITURE', 'FRAIN', 'FRAIM', 'FRAIZER GROUP', 'FRAIR GMBH', 'FRAILTY', 'FRAISIER', 'FRAICHEUR', 'FRAILEY & SONS', 'FRAISES', 'FRAILECILLO SL'],
+  // the same names in normal case, as round 8 asks for them (the capitals are in MOVED_IN_ROUND_8)
+  normalCase: ['Fraisse Conseil', 'Fraioli', 'Fraipont', 'Fraiture', 'Frain', 'Fraim', 'Fraizer Group', 'Frair Gmbh', 'Frailty', 'Fraisier', 'Fraicheur', 'Frailey & Sons', 'Fraises', 'Frailecillo SL'],
   // Round 5 (KN5-5): a surname that ends with the letters, written in lower case after its capital.
-  round5: ['Safrai', 'safrai', 'Safrai Consulting', "Ze'ev Safrai", 'Ze’ev Safrai', 'Shmuel Safrai', 'Ben Safrai', 'Shafrai', 'Kafrai', 'Safrai Labs', 'SafraiLabs'],
+  round5: ['Safrai', 'safrai', 'Safrai Consulting', "Ze'ev Safrai", 'Ze’ev Safrai', 'Shmuel Safrai', 'Ben Safrai', 'Shafrai', 'Kafrai', 'Safrai Labs'],
+};
+// Names the earlier rounds allowed that round 8 refuses, by the rule that does it (FORMAT.md
+// section 6 (k)): FRAI's letters in capitals inside more than 4 capitals (write the name in normal
+// case), FRAI's letters where the case changes inside a word (put a space there), and a word that
+// mixes scripts.
+const MOVED_IN_ROUND_8 = {
+  capitals: ['FRAIL', 'FRAILTY', 'FRAISES', 'FRAICHE', 'FRAIL Systems', 'AFRAID', 'AFRAID LABS', 'FRAILS', 'FRAIS', 'FRAISE', 'FRAILCare', 'FRAISLabs', 'FRAISSE CONSEIL', 'FRAIOLI',
+    'FRAIPONT', 'FRAITURE', 'FRAIN', 'FRAIM', 'FRAIZER GROUP', 'FRAIR GMBH', 'FRAISIER', 'FRAICHEUR', 'FRAILEY & SONS', 'FRAILECILLO SL'],
+  join: ['SafraiLabs', 'TeamFrailty', 'LabsFraise'],
+  script: ['ΣAI Labs'],
 };
 
 describe('the validators\' names (rounds 3 and 4)', () => {
   for (const [group, list] of Object.entries(TESTER_SPOOFS)) it.each(list)(`${group}: %j reads as FRAI`, (n) => expect(looksLikeFrai(n)).toBe(true));
   for (const [group, list] of Object.entries(TESTER_NAMES)) it.each(list)(`${group}: %j does not`, (n) => expect(looksLikeFrai(n)).toBe(false));
+  for (const [kind, list] of Object.entries(MOVED_IN_ROUND_8)) it.each(list)(`round 8 refuses %j (${kind})`, (n) => expect(fraiNameReason(n)?.kind).toBe(kind));
   it('a word made of FRAI and a word people put next to a brand reads as FRAI; FRAI and other letters does not', () => {
     for (const w of ['test', 'tested', 'testing', 'check', 'checked', 'checks', 'lab', 'labs', 'ai', 'verified', 'verify', 'seal', 'sealed', 'sign', 'signed', 'cert', 'certified', 'approved', 'trust', 'trusted', 'official', 'team', 'report', 'reports', 'score', 'inc', 'ltd', 'io', 'hq', 'app', 'safe', 'secure', 'audit', 'audited', 'compliance', 'compliant',
       'tests', 'checker', 'seals', 'signs', 'certs', 'approval', 'approvals', 'corp', 'group', 'gmbh', 'llc', 'plc', 'pro', 'hub', 'audits', 'okay', 'cc', 'claim', 'claims', 'gate', 'core', 'kit', 'evidence']) {
@@ -149,9 +160,11 @@ describe('the validators\' names (rounds 3 and 4)', () => {
       expect(looksLikeFrai(`xfrai${w}x`)).toBe(true);
     }
     for (const n of ['fraiture', 'fraioli', 'fraisse', 'fraipont', 'frain', 'fraim', 'frair', 'xfraix', 'unafraid', 'refrain']) expect(looksLikeFrai(n)).toBe(false);
-    // One or more such words in a row after FRAI read as FRAI too; letters that only start one do not.
-    for (const n of ['frailabsinc', 'FRAITESTEDOK', 'fraiclaimkit']) expect(looksLikeFrai(n)).toBe(true);
-    for (const n of ['FRAILABSX', 'fraiclai']) expect(looksLikeFrai(n)).toBe(false);
+    // One or more such words in a row after FRAI read as FRAI, and since round 8 (KN6-1) so does
+    // FRAI and such a word with anything after it ("FRAILABSX", "fraigoldvendor"); letters that only
+    // start one do not.
+    for (const n of ['frailabsinc', 'FRAITESTEDOK', 'fraiclaimkit', 'frailabsx', 'fraigoldvendor', 'fraipartneragent']) expect(looksLikeFrai(n)).toBe(true);
+    expect(looksLikeFrai('fraiclai')).toBe(false);
     // Since round 7 a vouching stem anywhere counts, whatever follows it.
     expect(looksLikeFrai('fraitestx')).toBe(true);
   });
@@ -182,34 +195,34 @@ describe('names that read as FRAI', () => {
   it.each(SPOOFS)('%j reads as FRAI', (n) => expect(looksLikeFrai(n)).toBe(true));
   // Ordinary names that only contain the letters are not refused.
   // The real words frail, frailty, frailties, frailer, frailest, fraise, fraises and fraiche pass.
-  const NAMES = ['Ana Developer', 'Fralin Labs', 'Gulf Rail', 'GolfRaider', 'Frank Raimond', 'Acme AI', 'Afraid Labs', 'AFRAID LABS', 'AFRAID', 'Unafraid Ltd', 'Crème Fraîche', 'Crème Fraîche Ltd', 'Creme Fraiche', 'Frail Systems', 'FRAIL Systems', 'FrailSystems', 'Frailty Labs', 'Frailties', 'Frailer Co', 'Frailest', 'Fraise', 'Fraises Inc', 'Francesca Rai', 'Ana Frail', 'Fraser', 'Fairway Ltd', 'AFRA Inc', 'McLaren',
-    // the real words, in any case (KX-3)
-    'frail', 'frailty', 'frailties', 'frailer', 'frailest', 'fraise', 'fraises', 'fraiche', 'Frail', 'FRAIL', 'FRAILTY', 'FRAISES', 'FRAICHE', 'Frailly',
-    // ordinary names refused in round 3 (KN-2): surnames, a cake, a word and a camel-case join of FRAIL
-    'Fraiser Consulting', 'Frailness Labs', 'FRAILCare', 'Frailey & Sons', 'Frailey & Co', 'Fraisier Patisserie', 'Fraisier', 'Fraisiers', 'Fraß Küche',
+  const NAMES = ['Ana Developer', 'Fralin Labs', 'Gulf Rail', 'GolfRaider', 'Frank Raimond', 'Acme AI', 'Afraid Labs', 'Unafraid Ltd', 'Crème Fraîche', 'Crème Fraîche Ltd', 'Creme Fraiche', 'Frail Systems', 'FrailSystems', 'Frailty Labs', 'Frailties', 'Frailer Co', 'Frailest', 'Fraise', 'Fraises Inc', 'Francesca Rai', 'Ana Frail', 'Fraser', 'Fairway Ltd', 'AFRA Inc', 'McLaren',
+    // the real words, in normal case (KX-3; in capitals they are refused since round 8)
+    'frail', 'frailty', 'frailties', 'frailer', 'frailest', 'fraise', 'fraises', 'fraiche', 'Frail', 'Frailty', 'Fraises', 'Fraiche', 'Frailly',
+    // ordinary names refused in round 3 (KN-2): surnames, a cake and a word
+    'Fraiser Consulting', 'Frailness Labs', 'Frailey & Sons', 'Frailey & Co', 'Fraisier Patisserie', 'Fraisier', 'Fraisiers', 'Fraß Küche',
     // real words and a surname that hold the letters (round 3 review)
-    'Fraile Foods', 'Frails Inc', 'FRAILS', 'Fraichement Bon',
+    'Fraile Foods', 'Frails Inc', 'Frails', 'Fraichement Bon',
     // French words and an English adverb that hold the letters (round 3 second review)
     'Frais de port SA', 'Les Frais Malins', 'Fraîcheur Bio', 'Fraîches & Co', 'Rafraîchir', 'Rafraîchissement Bar', 'Effraie Studio', 'Unafraidly',
     // names in other scripts, alone or next to Latin letters
-    '张伟科技', '東京AI', 'スーパーAI', '서울AI', 'محمد للتقنية', 'شركة الفارابي', 'ישראל AI', 'יוסף ופרא', '이수아 AI', '丨AI', 'سارا', 'Китаї', 'Україна', 'Самураи', 'Ελληνική Εταιρεία', 'ΣAI Labs', 'Zoë Ünal', 'Ørsted AI', 'Łukasz AI', '🤖🤖AI',
+    '张伟科技', '東京AI', 'スーパーAI', '서울AI', 'محمد للتقنية', 'شركة الفارابي', 'ישראל AI', 'יוסף ופרא', '이수아 AI', '丨AI', 'سارا', 'Китаї', 'Україна', 'Самураи', 'Ελληνική Εταιρεία', 'Zoë Ünal', 'Ørsted AI', 'Łukasz AI', '🤖🤖AI',
     // words and names that start with or hold the letters and go on with other letters (round 4, KN-2)
-    'Fraizer', 'Refrain', 'Refrained', 'Defrain', 'TeamFrailty', 'LabsFraise', 'Offrais Ltd', 'Fraiberg AG', 'Yahoo!', 'AT&T', 'Acme | AI', 'A | B Testing'];
+    'Fraizer', 'Refrain', 'Refrained', 'Defrain', 'Team Frailty', 'Labs Fraise', 'Offrais Ltd', 'Fraiberg AG', 'Yahoo!', 'AT&T', 'Acme | AI', 'A | B Testing'];
   it.each(NAMES)('%j does not', (n) => expect(looksLikeFrai(n)).toBe(false));
   it.each(['TestedByFRAI', 'FraiCheck', 'fraiCheck', 'sFRAI', 'ByFRAI', 'Fraicheck', 'fraicheck', 'TESTEDBYFRAI', 'SFRAI', 'ƑRAI', 'FR∀I', 'FʀɑI', 'FRA\ua7ae', 'FRAIVALIDATED', 'fraireviewed', 'SAFRAI'])('verify rejects a self-tested file whose issuer is %j, and seal refuses the name', async (n) => {
     const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });
     expect(v.ok).toBe(false);
-    expect(v.checks.find((c) => c.text.startsWith('Self-tested:')).detail).toMatch(/says FRAI/);
+    expect(v.checks.find((c) => c.text.startsWith('Self-tested:')).detail).toMatch(/reads as FRAI/);
     await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), issuer: { name: n } })).rejects.toThrow(/reads as FRAI/);
   });
-  it.each(['Afraid Labs', 'Crème Fraîche', 'Frail Systems', 'Fraiser Consulting', 'Frailness Labs', 'FRAILCare', 'Frailey & Sons', 'Fraisier Patisserie', '東京AI', 'Safrai Consulting', "Ze'ev Safrai"])('verify accepts a self-tested file whose issuer is %j', (n) => {
+  it.each(['Afraid Labs', 'Crème Fraîche', 'Frail Systems', 'Fraiser Consulting', 'Frailness Labs', 'Frail Care', 'Frailey & Sons', 'Fraisier Patisserie', '東京AI', 'Safrai Consulting', "Ze'ev Safrai"])('verify accepts a self-tested file whose issuer is %j', (n) => {
     const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });
     expect(v.checks.find((c) => c.text.startsWith('Self-tested:')).ok).toBe(true);
   });
   it.each(['FRAl', 'FRАI (Cyrillic A)', 'F.R.A.I.', 'Fraì'])('verify rejects a self-tested file whose issuer is %j', (n) => {
     const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });
     expect(v.ok).toBe(false);
-    expect(v.checks.find((c) => c.text.startsWith('Self-tested:')).detail).toMatch(/says FRAI/);
+    expect(v.checks.find((c) => c.text.startsWith('Self-tested:')).detail).toMatch(/reads as FRAI|mixes letters of different alphabets/);
   });
   it('seal refuses a self-tested file named as FRAI before it signs anything', async () => {
     await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), issuer: { name: 'F.R.A.I.' } })).rejects.toThrow(/reads as FRAI/);
@@ -218,31 +231,32 @@ describe('names that read as FRAI', () => {
 
 // Round 7 (KN5-2, KN6-1): the word list let any unlisted vouching word through (FRAIAUDITOR,
 // FRAIGUARD) and any listed word with one more word after it (FRAITESTEDAGENT). Now FRAI's letters
-// anywhere plus a vouching stem anywhere else in the name read as FRAI.
+// anywhere plus a vouching stem anywhere else in the name read as FRAI. Since round 8 the word
+// named is always a whole word as written (KN7-2), never a part of one.
 describe('FRAI with a word that vouches for something (round 7)', () => {
   // [name, the word the refusal names]
   const REFUSED = [
     // the round 6 tester's names (KN5-2, KN6-1)
-    ['FRAIAUDITOR', 'AUDITOR'], ['FRAIVERIFIER', 'VERIFIER'], ['FRAIVALIDATOR', 'VALIDATOR'], ['FRAIAPPROVING', 'APPROVING'], ['FRAICERTIFIES', 'CERTIFIES'],
-    ['FRAITRUSTMARK', 'TRUSTMARK'], ['FRAISEALOFAPPROVAL', 'SEALOFAPPROVAL'], ['FRAIGUARD', 'GUARD'], ['FRAISHIELD', 'SHIELD'], ['FRAIENDORSING', 'ENDORSING'],
-    ['Guardfrai', 'Guard'], ['FRAIAPPROVEDVENDOR', 'APPROVEDVENDOR'], ['FRAITESTEDAGENT', 'TESTEDAGENT'], ['FRAICERTIFIEDVENDOR', 'CERTIFIEDVENDOR'],
-    ['FRAITESTEDX', 'TESTEDX'], ['CERTIFIEDBYFRAIVENDOR', 'CERTIFIEDBY'], ['fraicertifiedvendor', 'certifiedvendor'], ['FRAIVERIFIEDAGENT', 'VERIFIEDAGENT'],
-    ['FRAITESTEDCO', 'TESTEDCO'], ['FRAICERTIFIEDBOT', 'CERTIFIEDBOT'], ['FRAITESTEDTOOLS', 'TESTEDTOOLS'],
+    ['FRAIAUDITOR', 'FRAIAUDITOR'], ['FRAIVERIFIER', 'FRAIVERIFIER'], ['FRAIVALIDATOR', 'FRAIVALIDATOR'], ['FRAIAPPROVING', 'FRAIAPPROVING'], ['FRAICERTIFIES', 'FRAICERTIFIES'],
+    ['FRAITRUSTMARK', 'FRAITRUSTMARK'], ['FRAISEALOFAPPROVAL', 'FRAISEALOFAPPROVAL'], ['FRAIGUARD', 'FRAIGUARD'], ['FRAISHIELD', 'FRAISHIELD'], ['FRAIENDORSING', 'FRAIENDORSING'],
+    ['Guardfrai', 'Guardfrai'], ['FRAIAPPROVEDVENDOR', 'FRAIAPPROVEDVENDOR'], ['FRAITESTEDAGENT', 'FRAITESTEDAGENT'], ['FRAICERTIFIEDVENDOR', 'FRAICERTIFIEDVENDOR'],
+    ['FRAITESTEDX', 'FRAITESTEDX'], ['CERTIFIEDBYFRAIVENDOR', 'CERTIFIEDBYFRAIVENDOR'], ['fraicertifiedvendor', 'fraicertifiedvendor'], ['FRAIVERIFIEDAGENT', 'FRAIVERIFIEDAGENT'],
+    ['FRAITESTEDCO', 'FRAITESTEDCO'], ['FRAICERTIFIEDBOT', 'FRAICERTIFIEDBOT'], ['FRAITESTEDTOOLS', 'FRAITESTEDTOOLS'],
     // a real name with FRAI's letters and a vouching word: the accepted trade-off
     ['Frain Security', 'Security'], ['Safrai Safety', 'Safety'], ['Fraioli Compliance', 'Compliance'], ['Fraisse Assurances', 'Assurances'], ['Frain Badger', 'Badger'],
     // EU forms
-    ['FRAIZERTIFIZIERT', 'ZERTIFIZIERT'], ['FRAIGEPRÜFT', 'GEPRÜFT'], ['Fraipont Approuvé', 'Approuvé'], ['Fraisse Homologué', 'Homologué'], ['FRAIGARANTIE', 'GARANTIE'],
-    ['Fraioli Certificato', 'Certificato'], ['Fraisse Vérifié', 'Vérifié'], ['FRAIGOEDGEKEURD', 'GOEDGEKEURD'], ['FRAIZWERYFIKOWANY', 'ZWERYFIKOWANY'], ['Frain Sécurité', 'Sécurité'],
+    ['FRAIZERTIFIZIERT', 'FRAIZERTIFIZIERT'], ['FRAIGEPRÜFT', 'FRAIGEPRÜFT'], ['Fraipont Approuvé', 'Approuvé'], ['Fraisse Homologué', 'Homologué'], ['FRAIGARANTIE', 'FRAIGARANTIE'],
+    ['Fraioli Certificato', 'Certificato'], ['Fraisse Vérifié', 'Vérifié'], ['FRAIGOEDGEKEURD', 'FRAIGOEDGEKEURD'], ['FRAIZWERYFIKOWANY', 'FRAIZWERYFIKOWANY'], ['Frain Sécurité', 'Sécurité'],
     // more English stems, before and after, run together or apart
-    ['FRAIVOUCHED', 'VOUCHED'], ['FRAIWARRANTY', 'WARRANTY'], ['FRAIREVIEWBOARD', 'REVIEWBOARD'], ['FRAICHECKPOINT', 'CHECKPOINT'], ['Inspector Fraisse', 'Inspector'],
-    ['Fraisse Trusted Vendor', 'Trusted'], ['Accredited Fraisse', 'Accredited'], ['Fraisse-Endorsement', 'Endorsement'], ['FRAISIGNEDBUILD', 'SIGNEDBUILD'],
+    ['FRAIVOUCHED', 'FRAIVOUCHED'], ['FRAIWARRANTY', 'FRAIWARRANTY'], ['FRAIREVIEWBOARD', 'FRAIREVIEWBOARD'], ['FRAICHECKPOINT', 'FRAICHECKPOINT'], ['Inspector Fraisse', 'Inspector'],
+    ['Fraisse Trusted Vendor', 'Trusted'], ['Accredited Fraisse', 'Accredited'], ['Fraisse-Endorsement', 'Endorsement'], ['FRAISIGNEDBUILD', 'FRAISIGNEDBUILD'],
     // look-alikes, spacing and digits in the vouching word
-    ['Fraisse TRU5TED', 'TRU5TED'], ['FRAITRU5TED', 'TRU5TED'], ['Frain $EAL', '$EAL'], ['Fraisse 7357', '7357'], ['Fraisse T.E.S.T', 'T.E.S.T'], ['Fraisse T✓E✓S✓T', 'T✓E✓S✓T'],
-    ['Fraisse T\u0435\u0455t', 'T\u0435\u0455t'], ['Fraisse SEAI', 'SEAI'], ['Fraisse VAlIDATED', 'VAlIDATED'], ['Fraisse T€ST', 'T€ST'], ['Fraisse \u{1d412}\u{1d41e}\u{1d41c}\u{1d42e}\u{1d42b}\u{1d422}\u{1d42d}\u{1d432}', '\u{1d412}\u{1d41e}\u{1d41c}\u{1d42e}\u{1d42b}\u{1d422}\u{1d42d}\u{1d432}'],
-    ['\u0191raisse Guard', 'Guard'], ['FRA\u0406SSE TRUST', 'TRUST'],
+    ['Fraisse TRU5TED', 'TRU5TED'], ['FRAITRU5TED', 'FRAITRU5TED'], ['Frain $EAL', '$EAL'], ['Fraisse 7357', '7357'], ['Fraisse T.E.S.T', 'T.E.S.T'], ['Fraisse T✓E✓S✓T', 'T✓E✓S✓T'],
+    ['Fraisse SEAI', 'SEAI'], ['Fraisse VAlIDATED', 'VAlIDATED'], ['Fraisse T€ST', 'T€ST'], ['Fraisse \u{1d412}\u{1d41e}\u{1d41c}\u{1d42e}\u{1d42b}\u{1d422}\u{1d42d}\u{1d432}', '\u{1d412}\u{1d41e}\u{1d41c}\u{1d42e}\u{1d42b}\u{1d422}\u{1d42d}\u{1d432}'],
+    ['\u0191raisse Guard', 'Guard'],
     // the round 7 review: a hyphen, apostrophe or dot inside the word, small capitals, more vouching words
     ['Frain Cer-tified', 'Cer-tified'], ['FRAIS VERI-FIED', 'VERI-FIED'], ['FRAIN SECU-RITY', 'SECU-RITY'], ['Frain Au-dited', 'Au-dited'], ['Fraisse Tru\u00b7sted', 'Tru\u00b7sted'],
-    ["Frain Tru'sted", "Tru'sted"], ['Fraisse Te-sted', 'Te-sted'], ['Frain Cer-ti-fied', 'Cer-ti'], ['Frain \u1d1b\u1d07\ua731\u1d1b\u1d07\u1d05', '\u1d1b\u1d07\ua731\u1d1b\u1d07\u1d05'],
+    ["Frain Tru'sted", "Tru'sted"], ['Fraisse Te-sted', 'Te-sted'], ['Frain Cer-ti-fied', 'Cer-ti-fied'], ['Frain \u1d1b\u1d07\ua731\u1d1b\u1d07\u1d05', '\u1d1b\u1d07\ua731\u1d1b\u1d07\u1d05'],
     ['FRAIN \ua731\u1d07\u1d04\u1d1c\u0280\u026a\u1d1b\u028f', '\ua731\u1d07\u1d04\u1d1c\u0280\u026a\u1d1b\u028f'], ['Frain \u1d20\u1d07\u0280\u026a\ua730\u026a\u1d07\u1d05', '\u1d20\u1d07\u0280\u026a\ua730\u026a\u1d07\u1d05'],
     ['Fraisse Recommended', 'Recommended'], ['Fraisse Registered', 'Registered'], ['Fraisse Accepted', 'Accepted'], ['Fraisse Confirmed', 'Confirmed'], ['Fraisse Genuine', 'Genuine'],
     ['Fraisse Authentic', 'Authentic'], ['Fraisse Cleared', 'Cleared'], ['Fraisse Kontrolliert', 'Kontrolliert'], ['Fraisse Gecontroleerd', 'Gecontroleerd'], ['Fraioli Controllato', 'Controllato'],
@@ -252,54 +266,189 @@ describe('FRAI with a word that vouches for something (round 7)', () => {
     ['Cer-tified-Fraisse', 'Cer-tified'], ['Tes-ted-Fraisse', 'Tes-ted'], ['Sec-urity-Fraisse', 'Sec-urity'], ['Tru-sted-Frain', 'Tru-sted'], ['VERI-FIED\u00b7Fraisse', 'VERI-FIED'],
     ['Cer\uff0dtified Fraisse', 'Cer\uff0dtified'], ['Cer\ufe63tified Fraisse', 'Cer\ufe63tified'], ['Cer\u2024tified Fraisse', 'Cer\u2024tified'], ['Cer-\u00adtified Fraisse', 'Cer-\u00adtified'],
     ['Cer-\u200dtified Fraisse', 'Cer-\u200dtified'], ['Cer-\u034ftified Fraisse', 'Cer-\u034ftified'], ['Fraisse Tru\u2013sted', 'Tru\u2013sted'], ['Fraisse Tes\u2022ted', 'Tes\u2022ted'],
+    // round 8 (KN5-2): more vouching words, and words that vouch only on their own
+    ['Fraisse Vetting', 'Vetting'], ['Fraisse Confirms', 'Confirms'], ['Fraisse Accepts', 'Accepts'], ['Fraisse Clearance', 'Clearance'], ['Fraisse Assessed', 'Assessed'],
+    ['Fraisse Evaluated', 'Evaluated'], ['Fraisse Benchmarked', 'Benchmarked'], ['Fraisse Sanctioned', 'Sanctioned'], ['Fraisse Ratified', 'Ratified'], ['Fraisse Notarized', 'Notarized'],
+    ['Fraisse Witnessed', 'Witnessed'], ['Fraisse Credentialed', 'Credentialed'], ['Fraisse Qualified', 'Qualified'], ['Fraisse Screened', 'Screened'], ['Fraisse Okayed', 'Okayed'],
+    ['Fraisse Blessed', 'Blessed'], ['Fraisse Beglaubigt', 'Beglaubigt'], ['Fraisse Anerkannt', 'Anerkannt'], ['Fraisse Gewährleistet', 'Gewährleistet'], ['Fraisse Reconnu', 'Reconnu'],
+    ['Fraisse Fiable', 'Fiable'], ['Fraisse Comprobado', 'Comprobado'], ['Fraisse Revisado', 'Revisado'], ['Fraisse Seguro', 'Seguro'], ['Fraisse Confiable', 'Confiable'],
+    ['Fraisse Affidabile', 'Affidabile'], ['Fraisse Confiável', 'Confiável'], ['Fraisse Betrouwbaar', 'Betrouwbaar'], ['Fraisse Granskad', 'Granskad'], ['Fraisse Säker', 'Säker'],
+    ['Fraisse Kontrollerad', 'Kontrollerad'], ['Fraisse Kontrollert', 'Kontrollert'], ['Fraisse Sigur', 'Sigur'], ['Fraisse Proven', 'Proven'], ['Fraisse Rated', 'Rated'],
+    ['Fraisse Graded', 'Graded'], ['Fraisse Passes', 'Passes'], ['Fraisse Att-ested', 'Att-ested'], ['Fraisse Riconosciuto', 'Riconosciuto'], ['Fraisse Siguranță', 'Siguranță'],
   ];
   it.each(REFUSED)('%j reads as FRAI, naming %j', (name, word) => {
     expect(looksLikeFrai(name)).toBe(true);
-    expect(fraiNameReason(name)).toEqual({ word, stem: expect.any(String) });
+    const why = fraiNameReason(name);
+    expect(why.word).toBe(word);
+    expect(name.slice(why.at, why.end)).toBe(word);
   });
-  // Every name allowed in rounds 3 to 6, and names that only hold a stem across two words.
-  const ALLOWED = ['Fraisse', 'Fraioli', 'Fraipont', 'Fraiture', 'Frain', 'Fraim', 'Fraizer', 'Frair', 'Frailecillo', 'Fraintendimento', 'Fraiser Consulting', 'Frailness Labs', 'FRAILCare',
-    'FRAISSE CONSEIL', 'frais', 'fraîcheur', 'unafraidly', 'Safrai', 'Safrai Consulting', "Ze'ev Safrai", 'Ze\u2019ev Safrai', 'Shmuel Safrai', 'Safrai Labs', 'Kafrai',
+  // Every name allowed in rounds 3 to 7, and names that only hold a stem across two words or
+  // inside a longer word.
+  const ALLOWED = ['Fraisse', 'Fraioli', 'Fraipont', 'Fraiture', 'Frain', 'Fraim', 'Fraizer', 'Frair', 'Frailecillo', 'Fraintendimento', 'Fraiser Consulting', 'Frailness Labs', 'Frail Care',
+    'Fraisse Conseil', 'frais', 'fraîcheur', 'unafraidly', 'Safrai', 'Safrai Consulting', "Ze'ev Safrai", 'Ze\u2019ev Safrai', 'Shmuel Safrai', 'Safrai Labs', 'Kafrai',
     '株式会社フライ', 'Фрай и партнёры', 'Φράι', '弗莱科技', 'فراي', 'פריי', '프라이 주식회사', 'ฟราย', 'फ्राई',
     'Fraioli Point Estates', 'Frain West Estates', 'Fraisse Coast Estate', 'Fraisse Coast-Estate', 'Fraioli Point-Estates', 'Fraile Segura', 'Fraile Rossello', 'Fraisse & Partners', 'Fraisse Design',
     "Fraisse O'Brien", 'Fraisse-Dupont', 'Fraisse \u1d05\u1d07\ua731\u026a\u0262\u0274', 'Fraisse Coast\u2013Estate', 'Fraisse\u2013Dupont', 'Dupont-Fraisse', 'Coast-Estate-Fraisse',
     'Fraisier Patisserie', 'Rafraîchissement Bar', 'Les Frais Généraux', 'Fraim Industries', 'Unafraid Studio', 'Fraiche Foods', 'Frailey & Sons', 'Fraisse 1937', 'Fraisse Celeste',
-    'Trusted Systems', 'Acme Security', 'Ana Developer'];
+    'Trusted Systems', 'Acme Security', 'Ana Developer',
+    // round 8: words that hold a short vouching word inside them, and brand words on their own
+    'Fraisse Integrated', 'Fraisse Upgraded', 'Fraisse Compasses', 'Fraisse Provence', 'Fraisse Sigurdsson', 'Fraisse Designs', 'Fraisse Signs', 'Fraisse Gold', 'Fraisse Partners',
+    'Fraisse Labs', 'Yvette Fraisse', 'Svetlana Fraioli', 'Fraisse Velvet', 'Fraisse Olivetti', 'Fraile Segura', 'Fraisse Hyväksytty', 'Fraisse Onaylı'];
   it.each(ALLOWED)('%j does not', (name) => {
     expect(looksLikeFrai(name)).toBe(false);
     expect(fraiNameReason(name)).toBe(null);
   });
-  it('a name that reads as FRAI by itself names no word', () => {
-    for (const n of ['FRAI', 'FRAI Security', 'TRUSTFRAI', 'FRAIVALIDATED', 'F.R.A.I.']) expect(fraiNameReason(n)).toEqual({ word: null });
+  it('a name that reads as FRAI by itself names the word that does, and a vouching word beside it', () => {
+    expect(fraiNameReason('FRAI')).toMatchObject({ kind: 'frai', word: 'FRAI' });
+    expect(fraiNameReason('TRUSTFRAI')).toMatchObject({ kind: 'frai', word: 'TRUSTFRAI' });
+    expect(fraiNameReason('F.R.A.I.')).toMatchObject({ kind: 'frai', word: 'F.R.A.I' });
+    expect(fraiNameReason('FR AI Studio')).toMatchObject({ kind: 'frai', word: 'FR AI' });
+    expect(fraiNameReason('FRAI Security')).toMatchObject({ kind: 'frai', word: 'FRAI', also: { word: 'Security', stem: 'secur' } });
   });
   it('the stems keep clear of every name the earlier rounds allow', () => {
     for (const list of [...Object.values(TESTER_NAMES)]) for (const n of list) expect(fraiNameReason(n)).toBe(null);
   });
   it('seal names the word and what to do; verify fails the file', async () => {
     await expect(sealEvidence({ results: [], runs: [], privatePem: pem(), issuer: { name: 'Frain Security' } })).rejects.toThrow(
-      'the issuer name "Frain Security" holds the letters FRAI and the word "Security", so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use a name without "Security"',
+      'the issuer name "Frain Security" holds the letters FRAI and the word "Security", so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use a name without "Security": Frain',
     );
     // verify names the word too (round 7 review), so the reader sees which word to drop.
-    for (const [n, word] of [['FRAITESTEDAGENT', 'TESTEDAGENT'], ['Guardfrai', 'Guard'], ['FRAISEALOFAPPROVAL', 'SEALOFAPPROVAL']]) {
+    for (const [n, says] of [
+      ['FRAITESTEDAGENT', 'reads as FRAI'],
+      ['Guardfrai', 'holds the letters FRAI and "guard" in one word ("Guardfrai"), so it reads as FRAI vouching for the test'],
+      ['Fraisse Witnessed', 'holds the letters FRAI and the word "Witnessed", so it reads as FRAI vouching for the test'],
+    ]) {
       const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = n)), fraiKeys: noKeys });
       expect(v.ok).toBe(false);
-      expect(v.checks.find((c) => c.text.startsWith('Self-tested:')).detail).toMatch(
-        new RegExp(`^the issuer name "${n}" holds the letters FRAI and the word "${word}", so it reads as FRAI vouching for the test, but the file is signed with a developer's own key \\(ed25519:[0-9a-f]+\\), not a FRAI key$`),
-      );
+      const detail = v.checks.find((c) => c.text.startsWith('Self-tested:')).detail;
+      expect(detail.startsWith(`the issuer name "${n}" ${says}, but the file is signed with a developer's own key (ed25519:`)).toBe(true);
+      expect(detail.endsWith('), not a FRAI key')).toBe(true);
     }
   });
   it('reads a long name in time that grows with its length, not its square (round 7 review)', () => {
-    for (const name of ['Fraisse '.repeat(3000), 'FRAISSE'.repeat(3000), `${'Fraisse '.repeat(3000)}Tested`, `${'Fraisse-'.repeat(3000)}x`]) {
+    for (const name of ['Fraisse '.repeat(3000), 'FRAISSE'.repeat(3000), `${'Fraisse '.repeat(3000)}Tested`, `${'Fraisse-'.repeat(3000)}x`, 'FrAiFrAi'.repeat(4000), `${'Fraisse '.repeat(3000)}\u0422EST`]) {
       const t = performance.now();
       fraiNameReason(name);
       expect(performance.now() - t).toBeLessThan(1500);
     }
-    expect(fraiNameReason(`${'Fraisse '.repeat(3000)}Tested`)).toEqual({ word: 'Tested', stem: 'test' });
-    // Single letters in a long run, and very long words, neither slow nor overflow the stack.
-    for (const name of ['x '.repeat(64000), 'F\u0180A\u0180'.repeat(130000), `Fraisse ${'a'.repeat(300000)}tested`]) {
+    expect(fraiNameReason(`${'Fraisse '.repeat(3000)}Tested`)).toMatchObject({ kind: 'vouching', word: 'Tested', stem: 'test' });
+    // Single letters in a long run, very long words and many different letters neither slow nor
+    // overflow the stack.
+    const many = Array.from({ length: 60000 }, (_, i) => String.fromCodePoint(0x4e00 + (i % 20000), 0x0410 + (i % 32))).join('');
+    for (const name of ['x '.repeat(64000), 'F\u0180A\u0180'.repeat(130000), `${'F\u0180A\u0180'.repeat(130000)} Tested`, `Fraisse ${'a'.repeat(300000)}tested`, many]) {
       const t = performance.now();
       expect(() => fraiNameReason(name)).not.toThrow();
       expect(performance.now() - t).toBeLessThan(3000);
     }
+  });
+});
+
+// Round 8: two rules by class, so the safe direction is refusal rather than a longer word list
+// (KN7-1, KN6-1), refusals that name the whole word and lead to a name that passes (KN7-2), and
+// the round 7 tester's 957 names (test/names-round7.json, with the round 8 outcome of each).
+describe('round 8: scripts, fillers and letter case', () => {
+  const ROUND7 = JSON.parse(fs.readFileSync(new URL('./names-round7.json', import.meta.url), 'utf8'));
+  it('every name the round 7 tester tried has the outcome the round 8 rule gives it', () => {
+    const wrong = ROUND7.filter((r) => (fraiNameReason(r.name) ? 'refuse' : 'pass') !== r.expect).map((r) => `${r.group}/${r.form}: ${r.name} should ${r.expect}`);
+    expect(wrong).toEqual([]);
+    expect(ROUND7.length).toBe(957);
+  });
+  // KN7-1: two or more look-alike letters, of one or several scripts, inside a word.
+  it.each([
+    ['FRAI\u0422\u0415\u0405\u0422\u0415D', 'script', 'FRAI\u0422\u0415\u0405\u0422\u0415D'], ['FRAITE\u0405\u0422ED', 'script', 'FRAITE\u0405\u0422ED'], ['FRAI\u03a4\u0395S\u03a4\u0395D', 'script', 'FRAI\u03a4\u0395S\u03a4\u0395D'],
+    ['FRAI\u13a2\u13ac\u13da\u13a2\u13ac\u13a0', 'script', 'FRAI\u13a2\u13ac\u13da\u13a2\u13ac\u13a0'], ['FRAI\ua4d4E\ua4e2\ua4d4ED', 'script', 'FRAI\ua4d4E\ua4e2\ua4d4ED'],
+    ['Fraisse \u0422\u0415\u0405\u0422\u0415D', 'script', '\u0422\u0415\u0405\u0422\u0415D'], ['FRAITES\u3164TED', 'filler', 'FRAITES\u3164TED'], ['Fraisse Tes\u1160ted', 'filler', 'Tes\u1160ted'],
+    ['FRAICER\u2800TIFIED', 'filler', 'FRAICER\u2800TIFIED'], ['Fraisse \u0422\u0415\u0405\u0422', 'vouching', '\u0422\u0415\u0405\u0422'], ['Fr\u0430isse', 'script', 'Fr\u0430isse'],
+  ])('%j is refused (%s), naming %j', (name, kind, word) => {
+    expect(fraiNameReason(name)).toMatchObject({ kind, word });
+  });
+  // Twenty names in one script that is not Latin pass, as does Latin mixed with Chinese, Japanese or Korean.
+  it.each(['Ελένη Παπαδοπούλου', 'Иван Петров', '山田太郎', 'محمد', 'Фраиссе Тест', 'ФРАИ проверено', 'フライ認証済み', 'Φραι Ελεγμένο', 'Ольга Сергеевна Кузнецова',
+    'Νίκος Καζαντζάκης', 'דוד בן-גוריון', 'สมชาย ใจดี', '김민준', '王小明', 'Արամ Խաչատրյան', 'გიორგი ბერიძე', 'राहुल शर्मा', 'ராஜேஷ் குமார்', 'አበበ ቢቂላ', 'Тарас Шевченко',
+    '東京AI', '서울AI', 'スーパーAI', '丨AI', 'AI東京'])('%j passes', (name) => {
+    expect(fraiNameReason(name)).toBe(null);
+  });
+  it('a word that mixes Latin with a script of look-alike letters is refused, whatever it spells (property)', () => {
+    // Look-alikes of F, R, A and I, and other letters, in Cyrillic, Greek, Cherokee, Lisu, Armenian and Canadian syllabics.
+    const LOOKALIKES = [...'\u0430\u0410\u0456\u0406\u0433\u0413\u0444\u0424\u0435\u0415\u0442\u0422\u0455\u0405\u03b1\u0391\u0399\u03b9\u03a4\u0395\u039a\u13aa\u13a1\u13c6\u13a2\u13ac\ua4dd\ua4e3\ua4ee\ua4f2\ua4d4\u0555\u054d\u15b4\u1587\u15e9\u1491'];
+    let seed = 8;
+    const rand = (n) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    const latin = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    for (let k = 0; k < 2000; k++) {
+      const word = [...'FRAI'];
+      // One to four of FRAI's letters drawn in another script, and Latin letters before and after.
+      for (let n = 1 + rand(4); n > 0; n--) word[rand(4)] = LOOKALIKES[rand(LOOKALIKES.length)];
+      if (word.every((c) => /[A-Z]/.test(c))) word[0] = LOOKALIKES[0];
+      const pre = Array.from({ length: rand(4) }, () => latin[rand(latin.length)]).join('');
+      const post = Array.from({ length: 1 + rand(6) }, () => latin[rand(latin.length)]).join('');
+      const name = `${rand(2) ? 'Acme ' : ''}${pre}${word.join('')}${post}`;
+      expect(fraiNameReason(name), name).not.toBe(null);
+    }
+  });
+  // FRAI's letters hidden by letter case (the brief's rule b), both ways.
+  it.each([['FRAIGOLDVENDOR'], ['FRAILABSCOM'], ['FRAISSE'], ['SAFRAI'], ['FraiTested'], ['TestedFrai'], ['FRAIcert'], ['FRAIXYZVENDORs'], ['FRA1sse'], ['FR\u0410ISSE'], ['McFRAIN'], ['FRAISSE-DUPONT']])(
+    '%j is refused',
+    (name) => expect(fraiNameReason(name)).not.toBe(null),
+  );
+  it.each(['Fraisse', 'Frain', 'Fraioli', 'Safrai', 'Fraisse-Dupont', "Ze'ev Safrai", 'frais', 'fraîcheur', 'unafraidly', 'FrailSystems', 'Fra1sse', 'Fraisse SA', 'IBM Fraisse'])('%j passes', (name) => {
+    expect(fraiNameReason(name)).toBe(null);
+  });
+});
+
+describe('round 8: refusals name the whole word and lead to a name that passes (KN7-2)', () => {
+  const sealRefusal = async (name) => {
+    try {
+      await sealEvidence({ results: [], runs: [], privatePem: pem(), issuer: { name } });
+    } catch (e) {
+      return e.message;
+    }
+    return null;
+  };
+  it.each([
+    ['FraisseTested', 'the issuer name "FraisseTested" holds the letters FRAI and "test" in one word ("FraisseTested"), so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use a name such as: Fraisse'],
+    ['FRAISSETESTED', 'the issuer name "FRAISSETESTED" holds the letters FRAI and "test" in one word ("FRAISSETESTED"), so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use your own name or your company\'s'],
+    ['Fraisse|Tested', 'the issuer name "Fraisse|Tested" holds the letters FRAI and "test" in one word ("Fraisse|Tested"), so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use your own name or your company\'s'],
+    ['FRAITESTEDAGENT', 'the issuer name "FRAITESTEDAGENT" reads as FRAI, but a self-tested file is signed with your own key; use your own name or your company\'s'],
+    ['FRAIAUDITOR', 'the issuer name "FRAIAUDITOR" reads as FRAI, but a self-tested file is signed with your own key; use your own name or your company\'s'],
+    ['FRAISSE CONSEIL', 'the issuer name "FRAISSE CONSEIL" has the letters FRAI in capitals inside more than 4 capitals ("FRAISSE"), so it can read as FRAI, but a self-tested file is signed with your own key; write it in normal case: Fraisse Conseil'],
+    ['SAFRAI HOLDINGS', 'the issuer name "SAFRAI HOLDINGS" reads as FRAI ("SAFRAI"), but a self-tested file is signed with your own key; write it in normal case: Safrai Holdings'],
+    ["ZE'EV SAFRAI BOOKS", 'the issuer name "ZE\'EV SAFRAI BOOKS" reads as FRAI ("SAFRAI"), but a self-tested file is signed with your own key; write it in normal case: Ze\'ev Safrai Books'],
+    ['SafraiLabs', 'the issuer name "SafraiLabs" has the letters FRAI where the letter case changes inside the word "SafraiLabs", so it can read as FRAI and another word, but a self-tested file is signed with your own key; put a space between the words: Safrai Labs'],
+    ['Fraisse \u0422\u0415\u0405\u0422\u0415D', 'the issuer name "Fraisse \u0422\u0415\u0405\u0422\u0415D" mixes letters of different alphabets (Cyrillic and Latin) in the word "\u0422\u0415\u0405\u0422\u0415D", which can make it look like another name, but a self-tested file is signed with your own key; use a name such as: Fraisse'],
+    ['FRAITES\u3164TED', 'the issuer name "FRAITES\u3164TED" holds a blank character (U+3164) in the word "FRAITES\u3164TED", which can hide what the name says, but a self-tested file is signed with your own key; use your own name or your company\'s'],
+    ['Fraisse \u3164Studio', 'the issuer name "Fraisse \u3164Studio" holds a blank character (U+3164) in the word "\u3164Studio", which can hide what the name says, but a self-tested file is signed with your own key; type it without the blank character: Fraisse Studio'],
+    // the round 7 site results (item 5): the word beside FRAI is named too
+    ['FRAI-Certified', 'the issuer name "FRAI-Certified" reads as FRAI ("FRAI") with the word "Certified", but a self-tested file is signed with your own key; use your own name or your company\'s'],
+    ['Fra\u00ef Tested', 'the issuer name "Fra\u00ef Tested" reads as FRAI ("Fra\u00ef") with the word "Tested", but a self-tested file is signed with your own key; use your own name or your company\'s'],
+  ])('seal refuses %j in plain words', async (name, message) => {
+    expect(await sealRefusal(name)).toBe(message);
+  });
+  it('every suggestion passes, and the word named is whole and in the name as typed', () => {
+    const ROUND7 = JSON.parse(fs.readFileSync(new URL('./names-round7.json', import.meta.url), 'utf8'));
+    for (const { name } of ROUND7) {
+      const no = fraiNameRefusal(name);
+      if (!no) continue;
+      expect(name.slice(no.reason.at, no.reason.end), name).toBe(no.reason.word);
+      // Whole: the word starts and ends at the start and end of a word of the name.
+      expect(/[\p{L}\p{N}]/u.test(name[no.reason.at - 1] ?? ' ') && /[\p{L}\p{N}]/u.test(name[no.reason.at] ?? ' ') && no.reason.kind !== 'frai', name).toBe(false);
+      if (no.suggestion) {
+        expect(fraiNameReason(no.suggestion), `${name} -> ${no.suggestion}`).toBe(null);
+        expect([...no.suggestion].length).toBeLessThanOrEqual(80);
+      } else expect(no.advice).toBe("use your own name or your company's");
+    }
+  });
+  it('a refused name and word are shown at most 80 characters, then "…" (KN5-2 note)', async () => {
+    const long = `FRAI${'X'.repeat(300000)}`;
+    const message = await sealRefusal(long);
+    expect(message.length).toBeLessThan(400);
+    expect(message).toContain(`"FRAI${'X'.repeat(76)}…"`);
+    expect(shownName('a'.repeat(80))).toBe('a'.repeat(80));
+    expect(shownName('a'.repeat(81))).toBe(`${'a'.repeat(80)}…`);
+    expect(shownName('\u001b[31mFRAI')).toBe('\\x1b[31mFRAI');
+    const v = verifyEvidence({ bytes: resigned((m) => (m.issuer.name = long)), fraiKeys: noKeys });
+    expect(v.checks.find((c) => c.text.startsWith('Self-tested:')).detail.length).toBeLessThan(400);
   });
 });

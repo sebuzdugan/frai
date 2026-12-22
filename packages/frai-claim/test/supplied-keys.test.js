@@ -52,7 +52,7 @@ describe('KN-1: a key set you supplied is named as yours, never as FRAI', () => 
 
   it('a key that is not in the key set you supplied is named that way', () => {
     const v = verifyEvidence({ bytes, fraiKeys: { doc: keySetDocument([]), source: 'hostile-keys.json', official: false } });
-    expect(failed(v)).toEqual([{ ok: false, text: 'Signed by a key in the key set you supplied', detail: `key ${keyIdForPrivateKey(key)} is not in the key set you supplied (hostile-keys.json)` }]);
+    expect(failed(v)).toEqual([{ ok: false, text: 'Key is in the key set you supplied', detail: `key ${keyIdForPrivateKey(key)} is not in the key set you supplied (hostile-keys.json)` }]);
   });
 
   it('a test key from a key set you supplied is still a FRAI TEST key', () => {

@@ -349,4 +349,10 @@ describe('KN6-6: the bar parts tell apart in black-and-white print', () => {
     // The key swatch of a miss is drawn with the same rule as the bar.
     expect(html).toContain('<span class="sw fails" aria-hidden="true"></span>');
   });
+  it('on paper the key swatches are 16 by 10 px, so a striped one does not read as letters (round 7 site results)', () => {
+    expect(css).toMatch(/\n {2}\.sw \{ display: inline-block; width: 12px; height: 8px;/);
+    expect(print).toMatch(/\.sw \{ width: 16px; height: 10px; vertical-align: -1px; \}/);
+    // The line in the key stays a thin line on paper: its own rule is more specific.
+    expect(css).toMatch(/\.sw\.line \{ width: 2px; height: 12px;/);
+  });
 });

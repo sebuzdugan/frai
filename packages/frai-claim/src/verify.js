@@ -18,7 +18,7 @@ import { checkEngagement, checkPrevious, checkReview } from './engagement.js';
 import { parseStrictJson } from './strict-json.js';
 import { runSeed } from './prng.js';
 import { toolKey } from './names.js';
-import { fraiNameReason, isTestKey, printable, unsafeTextIn } from './text.js';
+import { fraiNameRefusal, isTestKey, printable, shownName, unsafeTextIn } from './text.js';
 import { kind, manifestProblems, shown } from './shape.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
 
@@ -300,8 +300,9 @@ function checkSigner(env, m, manifestHash, ctx) {
     const supplied = fraiKeys?.official === false;
     const found = findKey(m.key_id, fraiKeys?.doc);
     if (!found) {
-      if (supplied) add(false, 'Signed by a key in the key set you supplied', `key ${m.key_id} is not in the key set you supplied (${fraiKeys?.source ?? 'none'})`);
-      else add(false, `Signed by a FRAI key`, `key ${m.key_id} is not in the FRAI key set (${fraiKeys?.source ?? 'none'})`);
+      // Titled by what it checks: "Signed by" is never on a check that failed (round 7 site, PN7-2).
+      if (supplied) add(false, 'Key is in the key set you supplied', `key ${m.key_id} is not in the key set you supplied (${fraiKeys?.source ?? 'none'})`);
+      else add(false, 'Key is in the FRAI key set', `key ${m.key_id} is not in the FRAI key set (${fraiKeys?.source ?? 'none'})`);
       return false;
     }
     const sigOk = verifyDigest(manifestHash, env.signature, found.key);
@@ -311,9 +312,15 @@ function checkSigner(env, m, manifestHash, ctx) {
     const testKey = isTestKey(found.entry, fraiKeys.doc, null);
     const keyWord = testKey ? 'FRAI TEST key' : supplied ? 'key' : 'FRAI key';
     out.issuer = { type: 'frai', name: m.issuer?.name ?? null, key_id: m.key_id, key_status: found.entry.status ?? null, key_source: fraiKeys.source, key_set_official: !supplied, key_set: supplied ? 'supplied' : 'published', test_key: testKey };
-    const issuerWords = supplied ? `issuer ${m.issuer?.name ? `"${printable(m.issuer.name)}"` : 'with no name'} per a key set you supplied (not FRAI's published key set)` : `issuer: ${m.issuer?.name ?? '?'}`;
     const status = typeof found.entry.status === 'string' && found.entry.status ? found.entry.status : 'no status';
     const signed = sigOk && embeddedOk && m.issuer?.type === 'frai';
+    // When the signature does not check out, the issuer is only what the file names (KN7-3).
+    const named = m.issuer?.name ? `"${printable(m.issuer.name)}"` : 'no one';
+    const issuerWords = !signed
+      ? `the file names the issuer ${named}${supplied ? "; the key set is one you supplied, not FRAI's published key set" : ''}`
+      : supplied
+        ? `issuer ${m.issuer?.name ? `"${printable(m.issuer.name)}"` : 'with no name'} per a key set you supplied (not FRAI's published key set)`
+        : `issuer: ${m.issuer?.name ?? '?'}`;
     add(signed, `Signature matches ${keyWord} ${m.key_id} (${status})`, `${issuerWords}; key from ${fraiKeys.source}`);
     // The key must have been usable when the file was signed: not revoked, inside its dates.
     const e = found.entry;
@@ -345,26 +352,26 @@ function checkSigner(env, m, manifestHash, ctx) {
       pk = null;
     }
     if (!pk) {
-      add(false, "Signed by the developer's own key", 'the file carries no usable public key');
+      add(false, "File carries the developer's public key", 'the file carries no usable public key');
       return false;
     }
     const id = keyId(pk);
     const sigOk = verifyDigest(manifestHash, env.signature, pk);
     out.issuer = { type: 'self', name: m.issuer?.name ?? null, key_id: id, key_status: null, key_source: 'public key inside the file' };
     const signed = sigOk && id === m.key_id && m.issuer?.type === 'self';
-    add(signed, `Signature matches the developer's own key ${id}`, `self-tested by ${m.issuer?.name ?? '?'}; FRAI did not run this test`);
+    // When the signature does not check out, the issuer is only what the file names (KN7-3).
+    add(signed, `Signature matches the developer's own key ${id}`, signed ? `self-tested by ${m.issuer?.name ?? '?'}; FRAI did not run this test` : `the file names the issuer ${m.issuer?.name ? `"${printable(m.issuer.name)}"` : 'no one'} and says self-tested; FRAI did not run this test`);
     // A self-tested file must say so, and must not borrow FRAI's name: anyone can make a key.
     const problems = [];
     const name = String(m.issuer?.name ?? '');
-    // Name the vouching word when that is why (round 7), so the reader sees which word to drop.
-    const why = fraiNameReason(name);
-    if (why) {
-      const says = why.word === null ? 'says FRAI' : `holds the letters FRAI and the word "${printable(why.word)}", so it reads as FRAI vouching for the test`;
-      problems.push(`the issuer name "${printable(name)}" ${says}, but the file is signed with a developer's own key (${id}), not a FRAI key`);
-    }
+    // Say why, naming the word that does it (round 8), so the reader sees what to change.
+    const no = fraiNameRefusal(name);
+    // Only a signature that checks out shows what key signed the file (KN7-3).
+    const keyIs = signed ? 'the file is signed with' : 'the file names';
+    if (no) problems.push(`the issuer name "${shownName(name)}" ${no.says}, but ${keyIs} a developer's own key (${id}), not a FRAI key`);
     if (!Array.isArray(m.notes) || !m.notes.includes(SELF_TESTED_NOTE)) problems.push('it does not carry the self-tested note');
     if (m.disclaimer !== DISCLAIMER) problems.push('its disclaimer is not the self-tested one');
-    add(problems.length === 0, 'Self-tested: the file says so and does not name FRAI as its issuer', problems.length ? problems.join('; ') : `issuer "${printable(name)}", developer key ${id}`);
+    add(problems.length === 0, 'Self-tested: the file says so and does not name FRAI as its issuer', problems.length ? problems.join('; ') : signed ? `issuer "${printable(name)}", developer key ${id}` : `the file names the issuer "${printable(name)}" and the developer key ${id}`);
     // Only FRAI's published key set makes a key a FRAI key (KN-1).
     if (findKey(id, fraiKeys?.doc)) add(null, fraiKeys?.official === false ? `Note: key ${id} is also in the key set you supplied (${fraiKeys.source ?? 'no source'})` : `Note: key ${id} is also a FRAI key`);
     return signed;

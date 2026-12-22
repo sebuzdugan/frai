@@ -8,7 +8,7 @@ import { canonicalJson, sha256Hex } from './canonical.js';
 import { keyIdForPrivateKey, rawPublicKey } from './keys.js';
 import { EVIDENCE_FORMAT, LABELS, buildManifest } from './format.js';
 import { requestTimestamp } from './timestamp/request.js';
-import { fraiNameReason, unsafeChars, unsafeTextIn } from './text.js';
+import { fraiNameRefusal, shownName, unsafeChars, unsafeTextIn } from './text.js';
 import { amountSealRefusal, claimAmountMismatch } from './claim-amount.js';
 import { manifestProblems } from './shape.js';
 
@@ -54,13 +54,10 @@ export async function sealEvidence({ results, runs, privatePem, label = LABELS.s
   const bad = unsafeChars(name);
   if (bad.length) throw new Error(`the issuer name holds control characters (${bad.join(' ')}); use plain text`);
   // Anyone can make a key, so a self-tested file must not read as FRAI's (verify rejects it).
-  const why = label === LABELS.self ? fraiNameReason(name) : null;
-  if (why?.word) {
-    // The name holds FRAI's letters and a word that vouches for something (round 7, KN6-1).
-    throw new Error(`the issuer name "${name}" holds the letters FRAI and the word "${why.word}", so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key; use a name without "${why.word}"`);
-  }
-  if (why) {
-    throw new Error(`the issuer name "${name}" reads as FRAI, but a self-tested file is signed with your own key; use your own name or your company's`);
+  // The refusal says why, names the word that does it and gives a name that passes (round 8).
+  const no = label === LABELS.self ? fraiNameRefusal(name) : null;
+  if (no) {
+    throw new Error(`the issuer name "${shownName(name)}" ${no.says}, but a self-tested file is signed with your own key; ${no.suggestion ? `${no.advice}: ${no.suggestion}` : no.advice}`);
   }
   // A claim that names another amount than the line it was tested with is not signed (KX-1).
   for (const r of results ?? []) {

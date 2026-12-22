@@ -178,7 +178,7 @@ describe('Node reference agent (in-process)', () => {
       expect(v.issuer).toMatchObject({ type: 'frai', name: 'FRAI (test key)', key_status: 'active' });
       const notInSet = verifyEvidence({ bytes: Buffer.from(JSON.stringify(f)), fraiKeys: BUNDLED });
       expect(notInSet.ok).toBe(false);
-      expect(failed(notInSet)).toContain('Signed by a FRAI key');
+      expect(failed(notInSet)).toContain('Key is in the FRAI key set');
     });
     it('a self-tested file cannot pass itself off as frai-tested by changing its label', () => {
       const m = structuredClone(env.manifest);

@@ -33,7 +33,7 @@ describe('golden files', () => {
   });
   it('frai-test-key.frai does not check out against the real FRAI key set', () => {
     const v = verifyEvidence({ bytes: read('frai-test-key.frai'), fraiKeys: { doc: BUNDLED_FRAI_KEYS, source: 'bundled' } });
-    expect(failed(v)).toEqual(['Signed by a FRAI key']);
+    expect(failed(v)).toEqual(['Key is in the FRAI key set']);
   });
   it('tampered.frai fails on the hash, the signature and the recount', () => {
     const v = verifyEvidence({ bytes: read('tampered.frai'), fraiKeys: noKeys });

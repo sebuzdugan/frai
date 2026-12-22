@@ -477,6 +477,9 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     /* In black and white the red of a miss is about as dark as the ON fill, so on paper misses are
        striped across, unlike the diagonal hatch of runs that could not be graded (KN6-6). */
     .track .fails, .sw.fails { background: repeating-linear-gradient(90deg, var(--fails) 0 2px, var(--panel) 2px 3.5px); }
+    /* At 12 by 8 px a striped key swatch printed like the letters "III": on paper the swatches are
+       16 by 10 px, so each reads as a patch of colour (round 7 site results). */
+    .sw { width: 16px; height: 10px; vertical-align: -1px; }
     .disclaimer, .bottom { display: none; }
     .verdict-words { font-size: 8.5pt; gap: 2px 10px; margin-top: 8px; }
     /* A claim card may continue on the next page after its bars (the why and the misses), never

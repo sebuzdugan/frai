@@ -501,13 +501,19 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
   }
   L.push('');
   if (v.issuer) {
+    // When the signature does not check out, the issuer is only what the file names (KN7-3).
+    const named = v.issuer.name ? `"${P(v.issuer.name)}"` : 'no one';
     para(
       2,
-      v.issuer.type === 'frai'
-        ? v.issuer.key_set_official === false
-          ? `Issuer: ${v.issuer.name ? `"${P(v.issuer.name)}"` : 'no name'} per a key set you supplied (not FRAI's published key set); ${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer)}`
-          : `Issuer: ${P(v.issuer.name)} (${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer)})`
-        : `Issuer: ${P(v.issuer.name)}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`,
+      !signed
+        ? v.issuer.type === 'frai'
+          ? `The file names the issuer ${named} (${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer)}${v.issuer.key_set_official === false ? ", from a key set you supplied, not FRAI's published key set" : ''})`
+          : `The file names the issuer ${named}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`
+        : v.issuer.type === 'frai'
+          ? v.issuer.key_set_official === false
+            ? `Issuer: ${v.issuer.name ? `"${P(v.issuer.name)}"` : 'no name'} per a key set you supplied (not FRAI's published key set); ${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer)}`
+            : `Issuer: ${P(v.issuer.name)} (${keyWord(v.issuer)} ${P(v.issuer.key_id)}, ${keyState(v.issuer)})`
+          : `Issuer: ${P(v.issuer.name)}, self-tested (developer key ${P(v.issuer.key_id)}; not a FRAI key)`,
     );
   }
   // A section can lack its fields (its own check then fails): say so, never print an empty value.

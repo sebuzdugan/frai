@@ -357,11 +357,13 @@ async function runSeal(options, cliVersion) {
         const others = resultFoldersNear(dir);
         sayErr('', Claim.printable(`No test results in ${dir}, so nothing was signed.`));
         if (others.length) {
-            // A folder name is quoted as the shell needs it ('my runs') and never wraps inside itself (KN6-4).
-            const name = (d) => Claim.shellArg(d).replace(/ /g, '\u00a0');
-            const listed = others.slice(0, 4).map((o) => `${name(o.dir)} (${o.packs.join(', ')})`).join(', ');
+            // A folder name never wraps inside itself (KN6-4). The list shows it plainly; only the command
+            // quotes it as the shell needs ('my runs', 'it'\''s here'), as a user copies that (KN7-4).
+            const plain = (d) => d.replace(/ /g, '\u00a0');
+            const quoted = (d) => Claim.shellArg(d).replace(/ /g, '\u00a0');
+            const listed = others.slice(0, 4).map((o) => `${plain(o.dir)} (${o.packs.join(', ')})`).join(', ');
             sayErr('  ', Claim.printable(`Results are kept in other folders: ${listed}${others.length > 4 ? ` and ${others.length - 4} more` : ''}.`));
-            sayErr('Next: ', Claim.printable(`npx frai seal --dir ${name(others[0].dir)} signs the results in ${name(others[0].dir)}`));
+            sayErr('Next: ', Claim.printable(`npx frai seal --dir ${quoted(others[0].dir)} signs the results in ${plain(others[0].dir)}`));
         }
         else {
             sayErr('Next: ', Claim.printable(`npx frai test <pack>${outOpt} first, then ${sealCmd}`));
@@ -440,13 +442,11 @@ async function runSeal(options, cliVersion) {
         return refuse('a frai-tested file needs the issuer key (--key) and name (--issuer)', `leave --label out: your own results are ${Claim.LABELS.self}`);
     const issuerName = String(options.issuer ?? results[0].permit.authorised_by.name ?? '');
     // Anyone can make a key: a self-tested file must not carry a name that reads as FRAI's.
-    const why = label === Claim.LABELS.self ? Claim.fraiNameReason(issuerName) : null;
-    if (why?.word) {
-        // FRAI's letters and a word that vouches for something: name the word (round 7, KN6-1).
-        return refuse(`the issuer name "${issuerName}" holds the letters FRAI and the word "${why.word}", so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key`, Claim.printable(`use a name without "${why.word}": ${sealCmd} --issuer "<your name>"`));
+    // The refusal names the word that does it and gives a name that passes, when there is one (round 8).
+    const no = label === Claim.LABELS.self ? Claim.fraiNameRefusal(issuerName) : null;
+    if (no) {
+        return refuse(`the issuer name "${Claim.shownName(issuerName)}" ${no.says}, but a self-tested file is signed with your own key`, Claim.printable(no.suggestion ? `${no.advice}: ${sealCmd} --issuer ${Claim.shellArg(no.suggestion)}` : `${no.advice}: ${sealCmd} --issuer "<your name>"`));
     }
-    if (why)
-        return refuse(`the issuer name "${issuerName}" reads as FRAI, but a self-tested file is signed with your own key`, Claim.printable(`name yourself or your company: ${sealCmd} --issuer "<your name>"`));
     // A claim that names another amount than the line it was tested with is not signed (KX-1).
     for (const r of results) {
         const m = Claim.claimAmountMismatch(r.pack, r.rule?.body?.params, r.claim?.text);

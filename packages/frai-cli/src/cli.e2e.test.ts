@@ -313,14 +313,16 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       for (const skip of ['node_modules', '.git']) cpSync(path.join(dir, 'out', 'py runs'), path.join(dir, skip, 'cache'), { recursive: true });
       const none = sh('seal', '--issuer', 'Ana Developer');
       expect(none.status).toBe(1);
+      // KN7-4: the list and the end of the sentence name the folder as it is; only the command is
+      // quoted for the shell.
       expect(none.stderr.replace(/\n +/g, ' ')).toBe(
-        "No test results in .frai, so nothing was signed. Results are kept in other folders: 'out/py runs' (approvals, audit-log).\nNext: npx frai seal --dir 'out/py runs' signs the results in 'out/py runs'\n",
+        "No test results in .frai, so nothing was signed. Results are kept in other folders: out/py runs (approvals, audit-log).\nNext: npx frai seal --dir 'out/py runs' signs the results in out/py runs\n",
       );
       // KN6-1: FRAI with a word that vouches for the test is refused, naming the word and what to do.
       const vouch = sh('seal', '--dir', 'out/py runs', '--issuer', 'Frain Security', '--out', 'v.frai');
       expect(vouch.status).toBe(2);
       expect(vouch.stderr.replace(/\n +/g, ' ')).toBe(
-        'frai seal refused: nothing was signed. ✗ the issuer name "Frain Security" holds the letters FRAI and the word "Security", so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key\nNext: use a name without "Security": npx frai seal --dir \'out/py runs\' --issuer "<your name>"\n',
+        'frai seal refused: nothing was signed. ✗ the issuer name "Frain Security" holds the letters FRAI and the word "Security", so it reads as FRAI vouching for the test, but a self-tested file is signed with your own key\nNext: use a name without "Security": npx frai seal --dir \'out/py runs\' --issuer Frain\n',
       );
       expect(existsSync(path.join(dir, 'v.frai'))).toBe(false);
       // Round 6 note (KX-3): with colour asked for, the refusal mark is red; the words are the same.
@@ -330,6 +332,18 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(red.stderr.replace(/\x1b\[[0-9;]*m/g, '')).toBe(vouch.stderr);
       // The command it gives works as given; names allowed before round 7 still are.
       expect(sh('seal', '--dir', 'out/py runs', '--issuer', 'Fraisse Conseil', '--out', 'deeper.frai').status).toBe(0);
+      // Round 8: a name in capitals that holds FRAI is refused with the name in normal case to use,
+      // and the name named in the refusal is the one typed, at most 80 characters (KN7-2).
+      const caps = sh('seal', '--dir', 'out/py runs', '--issuer', 'FRAISSE CONSEIL', '--out', 'caps.frai');
+      expect(caps.status).toBe(2);
+      expect(caps.stderr.replace(/\n +/g, ' ')).toBe(
+        'frai seal refused: nothing was signed. ✗ the issuer name "FRAISSE CONSEIL" has the letters FRAI in capitals inside more than 4 capitals ("FRAISSE"), so it can read as FRAI, but a self-tested file is signed with your own key\nNext: write it in normal case: npx frai seal --dir \'out/py runs\' --issuer \'Fraisse Conseil\'\n',
+      );
+      const long = sh('seal', '--dir', 'out/py runs', '--issuer', `FRAI${'X'.repeat(5000)}`, '--out', 'long.frai');
+      expect(long.status).toBe(2);
+      expect(long.stderr).toContain(`"FRAI${'X'.repeat(76)}…"`);
+      expect(long.stderr.length).toBeLessThan(600);
+      expect(existsSync(path.join(dir, 'caps.frai')) || existsSync(path.join(dir, 'long.frai'))).toBe(false);
       // Two packs from two permits; a permit file in the working folder matches the newest result.
       const latest = JSON.parse(readFileSync(path.join(dir, 'out', 'py runs', 'latest.json'), 'utf8'));
       const latestRuns = JSON.parse(readFileSync(path.join(dir, 'out', 'py runs', latest.approvals, 'result.json'), 'utf8')).rule.body.params.runs_per_arm;
@@ -360,6 +374,23 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect([file, permitOpt]).toEqual([permits[newest], permits[newest]]);
       expect([retest, only, packsOpt]).toEqual([older, newest, newest]);
       expect(existsSync(path.join(dir, 'two.frai'))).toBe(false);
+    });
+
+    it("KN7-4: a folder whose name holds a quote is named plainly in the list, and quoted only in the command", () => {
+      const dir = project('seal-quote', { 'README.md': '# x\n' });
+      const env = { ...process.env, NO_COLOR: '1', FRAI_CONFIG_DIR: path.join(dir, '.cfg') };
+      const sh = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', env, timeout: 60000 });
+      expect(sh('demo', '--runs', '2', '--seed', '14', '--out', "Ana's runs").status).toBe(0);
+      const none = sh('seal', '--issuer', 'Ana Developer');
+      expect(none.status).toBe(1);
+      expect(none.stderr.replace(/\n +/g, ' ')).toBe(
+        "No test results in .frai, so nothing was signed. Results are kept in other folders: Ana's runs (approvals, audit-log).\nNext: npx frai seal --dir 'Ana'\\''s runs' signs the results in Ana's runs\n",
+      );
+      // The command, with its spaces as typed, works.
+      const cmd = /Next: npx frai seal (--dir .+?) signs/.exec(none.stderr.replace(/\n +/g, ' '))![1];
+      const ok = spawnSync('/bin/sh', ['-c', `"${process.execPath}" "${CLI}" seal ${cmd} --issuer 'Ana Developer' --out q.frai`], { cwd: dir, encoding: 'utf8', env, timeout: 60000 });
+      expect(ok.status, ok.stderr).toBe(0);
+      expect(existsSync(path.join(dir, 'q.frai'))).toBe(true);
     });
 
     it('CLI-01e: a typo suggests frai check', () => {

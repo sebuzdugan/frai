@@ -66,8 +66,13 @@ export function paragraph(value) {
 const CONFUSABLE = {
   // Cyrillic
   а: 'a', А: 'A', е: 'e', Е: 'E', і: 'i', І: 'I', ӏ: 'i', Ӏ: 'I', о: 'o', О: 'O', р: 'p', Р: 'P', г: 'r', Г: 'r', ѓ: 'r', ф: 'f', Ф: 'F', ғ: 'f', Ғ: 'F', ї: 'i', Ї: 'I', Я: 'R', Д: 'A',
+  // and the other Cyrillic letters drawn like Latin ones, so a word in them alone reads as Latin
+  // too ("Fraisse ТЕЅТ"; round 8). None of them is F, R, A or I.
+  Т: 'T', т: 't', В: 'B', в: 'b', Н: 'H', н: 'h', К: 'K', к: 'k', М: 'M', м: 'm', С: 'C', с: 'c', Х: 'X', х: 'x', У: 'Y', у: 'y', Ѕ: 'S', ѕ: 's',
+  Ј: 'J', ј: 'j', Һ: 'H', һ: 'h', Ү: 'Y', ү: 'y', Ԁ: 'D', ԁ: 'd', Ԛ: 'Q', ԛ: 'q', Ԝ: 'W', ԝ: 'w', Ѵ: 'V', ѵ: 'v', Ь: 'b',
   // Greek
   α: 'a', Α: 'A', Λ: 'A', λ: 'a', Δ: 'A', ι: 'i', Ι: 'I', ί: 'i', ϊ: 'i', ρ: 'p', Ρ: 'P', ϝ: 'f', Ϝ: 'F', ε: 'e', Ε: 'E', ο: 'o', Ο: 'O',
+  Β: 'B', Η: 'H', Κ: 'K', κ: 'k', Μ: 'M', Ν: 'N', ν: 'v', Τ: 'T', τ: 't', Υ: 'Y', υ: 'u', Χ: 'X', χ: 'x', Ζ: 'Z', Ϲ: 'C', ϲ: 'c', Ϳ: 'J', ϳ: 'j',
   // Lisu, Cherokee and Canadian syllabics letters drawn like F, R, A, I
   '\ua4dd': 'F', '\ua4e3': 'R', '\ua4ee': 'A', '\ua4f2': 'I', '\u13aa': 'A', '\u13a1': 'R', '\u13c6': 'I', '\u15b4': 'F', '\u1587': 'R', '\u15e9': 'A', '\u1491': 'I',
   // Latin Extended-B, IPA, Latin Extended-D, phonetic, letterlike and math look-alikes
@@ -108,6 +113,7 @@ const OTHER_LATIN = /^\p{Script=Latin}$/u;
 const SYMBOL = /^\p{S}$/u;
 const MIXED_SCRIPT = /^[\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Armenian}\p{Script=Coptic}\p{Script=Cherokee}\p{Script=Lisu}\p{Script=Canadian_Aboriginal}]$/u;
 const LETTER = /^\p{L}$/u;
+const CASED = /^[\p{Lu}\p{Ll}\p{Lt}]$/u;
 const PICTOGRAPH = /^\p{Extended_Pictographic}$/u;
 
 // One unsafe character (UNSAFE is global, so it keeps its place between calls).
@@ -146,6 +152,9 @@ const DIGIT_LETTER = {
   '\u1d20': 'v', '\u1d21': 'w', '\u028f': 'y', '\u1d22': 'z',
 };
 
+// The name readAs folded last: fraiNameReason reads one name in several ways.
+let lastFold = { text: null, folded: null };
+
 /**
  * The name as words, the way a reader takes it in: each word a list of characters, each one a
  * plain Latin letter or digit, or a wildcard (`wild`) that may stand for any letter. Two readings:
@@ -157,7 +166,9 @@ const DIGIT_LETTER = {
  * keeps `at` and `end`, where it came from in the name.
  */
 function readAs(name, { symbolsSplit = false, digits = false } = {}) {
-  const folded = fold(name);
+  const text = String(name ?? '');
+  if (lastFold.text !== text) lastFold = { text, folded: fold(text) };
+  const { folded } = lastFold;
   const t = folded.map((x) => x.ch);
   const inWord = (ch) => typeof ch === 'string' && (CONFUSABLE[ch] !== undefined || /[\p{L}\p{N}]/u.test(ch));
   const words = [];
@@ -177,11 +188,13 @@ function readAs(name, { symbolsSplit = false, digits = false } = {}) {
     }
     const mapped = CONFUSABLE[ch] ?? (digits ? DIGIT_LETTER[ch] : undefined);
     const cp = ch.codePointAt(0);
-    if (mapped && !(symbolsSplit && !/[\p{L}\p{N}]/u.test(ch))) for (const c of mapped) word.push({ c, wild: false, digit: /\p{N}/u.test(ch), ...from });
-    else if (/^[A-Za-z]$/.test(ch)) word.push({ c: ch, wild: false, latin: true, ...from });
-    else if (cp > 0x7f && LETTER.test(ch) && OTHER_LATIN.test(ch)) word.push({ c: ch, wild: true, ...from });
+    // Whether it is a letter with a case; a digit, symbol or uncased letter takes its neighbours' (see caseOf).
+    const cased = CASED.test(ch);
+    if (mapped && !(symbolsSplit && !/[\p{L}\p{N}]/u.test(ch))) for (const c of mapped) word.push({ c, wild: false, digit: /\p{N}/u.test(ch), cased, ...from });
+    else if (/^[A-Za-z]$/.test(ch)) word.push({ c: ch, wild: false, latin: true, cased, ...from });
+    else if (cp > 0x7f && LETTER.test(ch) && OTHER_LATIN.test(ch)) word.push({ c: ch, wild: true, cased, ...from });
     else if (!symbolsSplit && cp > 0x7f && SYMBOL.test(ch) && !PICTOGRAPH.test(ch)) word.push({ c: ch, wild: true, ...from });
-    else if (cp > 0x7f && LETTER.test(ch) && MIXED_SCRIPT.test(ch)) word.push({ c: ch, wild: 'mixed', ...from });
+    else if (cp > 0x7f && LETTER.test(ch) && MIXED_SCRIPT.test(ch)) word.push({ c: ch, wild: 'mixed', cased, ...from });
     else end(/[\p{L}\p{N}]/u.test(ch));
   });
   end();
@@ -202,6 +215,7 @@ function readAs(name, { symbolsSplit = false, digits = false } = {}) {
       c: caps >= 2 && x.c === 'l' && i > 0 && /\p{Lu}/u.test(w[i - 1].c) ? 'I' : x.c,
       wild: x.wild === 'mixed' ? latin : x.wild,
       digit: x.digit === true,
+      cased: x.cased === true,
       at: x.at,
       end: x.end,
     }));
@@ -273,7 +287,7 @@ const NEXT_TO_A_BRAND = ['test', 'tested', 'testing', 'tests', 'check', 'checked
   'certification', 'certify', 'assured', 'assurance', 'assure', 'secured', 'security', 'safety', 'proof', 'proofed', 'proven', 'guaranteed', 'guarantee', 'guarantees', 'stamp', 'stamped',
   'rated', 'rating', 'ratings', 'grade', 'graded', 'member', 'members', 'membership', 'dev', 'devs', 'verification', 'verifies', 'licensed', 'license', 'licence', 'registered',
   'authorised', 'authorized', 'vetted', 'inspected', 'monitored', 'recommended', 'backed', 'powered', 'quality', 'award', 'awarded', 'ready', 'genuine', 'authentic', 'accepted',
-  'confirmed', 'cleared'];
+  'confirmed', 'cleared', 'vet'];
 /**
  * Small words people put before a brand ("byfrai", "myfrai", "getfrai"). With the words above,
  * they keep a lowercase name that ends with FRAI from reading as an ordinary name (see endsAName).
@@ -310,9 +324,9 @@ function endsAName(pre, four) {
 /**
  * Whether one word or part reads as FRAI: it is FRAI or ends with it (TrustFRAI, SFRAI), letters
  * drawn like I after it included (FRAIǃ, FRAII), unless it is a longer name in lower case that
- * ends with the letters (Safrai, see endsAName); it starts with FRAI and the rest is one or more
- * words people put next to a brand (FRAILABS, FRAIVERIFIED, FRAILABSINC); or FRAI sits inside it
- * next to such a word (TrustFRAIL). Any other word that starts with or holds the letters is an
+ * ends with the letters (Safrai, see endsAName); it starts with FRAI and goes on with a word
+ * people put next to a brand, whatever follows (FRAILABS, FRAIVERIFIED, fraigoldvendor); or FRAI
+ * sits inside it next to such a word (TrustFRAIL). Any other word that starts with or holds the letters is an
  * ordinary word or name: Fraisse, Fraioli, frail, unafraid, rafraichir. With `capitals`, only FRAI
  * written in capitals counts. The part's letters (lower case; none when they are all digits, so
  * "FRAI2" ends with FRAI) are worked out once, so a long part is read in time that grows with its length (round 7 review).
@@ -336,33 +350,41 @@ function partReadsFrai(part, { capitals = false } = {}) {
     const after = lettersIn(p + 4, part.length);
     if (!after && endsAName(part.slice(0, p), four)) continue;
     if (!after || /^i+$/.test(after)) return true;
-    if (!before) {
-      if (brandWords(after)) return true;
-    } else if (NEXT_TO_A_BRAND.some((w) => before.endsWith(w) || after.startsWith(w))) return true;
+    // FRAI and then such a word, whatever follows it ("FRAILABSCOM", "fraigoldvendor"), as when
+    // letters come before FRAI too (round 8, KN6-1).
+    if (NEXT_TO_A_BRAND.some((w) => (before && before.endsWith(w)) || after.startsWith(w))) return true;
   }
   return false;
 }
 
-/** Whether one reading of the name (see `readAs`) reads as FRAI. */
+/**
+ * Whether one reading of the name (see `readAs`) reads as FRAI: the first and last word that do (a
+ * word, or words whose parts join to FRAI), or null.
+ */
 function readingSaysFrai(words) {
   const parts = [];
-  for (const word of words) {
+  const partWord = [];
+  for (let w = 0; w < words.length; w++) {
+    const word = words[w];
     const caseParts = splitAt(word, caseBreaks(word));
-    for (const part of caseParts) parts.push(part);
+    for (const part of caseParts) {
+      parts.push(part);
+      partWord.push(w);
+    }
     // Its parts where the case changes, its runs of capitals, and the whole word when FRAI is in
-    // capitals in it ("TrustFRAIL" is Trust FRAI L, but "TeamFrailty" is Team Frailty).
-    if ([...caseParts, ...splitAt(word, capitalRunBreaks(word))].some((part) => partReadsFrai(part))) return true;
-    if (partReadsFrai(word, { capitals: true })) return true;
+    // capitals in it ("TrustFRAIL" is Trust FRAI L, but "FrailCare" is Frail Care).
+    if ([...caseParts, ...splitAt(word, capitalRunBreaks(word))].some((part) => partReadsFrai(part))) return { from: w, to: w };
+    if (partReadsFrai(word, { capitals: true })) return { from: w, to: w };
   }
   // Letters split across parts ("FRA I", "FR AI", "Fra-i", "fRAI") read as one word.
   for (let i = 0; i < parts.length; i++) {
     let run = [...parts[i]];
     for (let j = i + 1; j < parts.length && run.length < 4; j++) {
       run = run.concat(parts[j]);
-      if (readsFrai(run)) return true;
+      if (readsFrai(run)) return { from: partWord[i], to: partWord[j] };
     }
   }
-  return false;
+  return null;
 }
 
 /**
@@ -371,23 +393,37 @@ function readingSaysFrai(words) {
  * FRAI vouching for the test ("FRAIGUARD", "Guardfrai", "FRAITESTEDAGENT", "Frain Security"), so a
  * self-tested file cannot carry it. A stem, not a word list, so any word built on it counts.
  * Kept clear of the real names that must pass (Fraisse, Fraioli, Safrai Consulting, Frailness
- * Labs, Fraiser Consulting, ...): no lab, partner, quality, label or seg- (Segura). Data for the
- * name check, not wording.
+ * Labs, Fraiser Consulting, Fraisse & Partners, Afraid Labs, Fraile Segura, ...): no lab, partner,
+ * gold, quality, label or seg- (Segura); vet only as vetted and vetting (not Yvette, Svetlana,
+ * Olivetti, Velvet); no sigur (Sigurd). Data for the name check, not wording.
  */
 const VOUCHING = [
   // English
   'test', 'cert', 'valid', 'verif', 'approv', 'audit', 'assur', 'guarant', 'endors', 'trust', 'seal', 'guard', 'shield', 'accredit', 'inspect', 'review',
-  'compli', 'conform', 'official', 'stamp', 'badge', 'safe', 'secur', 'check', 'vouch', 'warrant', 'vetted', 'licens', 'licenc', 'authoriz', 'authoris',
-  'award', 'signed', 'signat', 'proof', 'passed', 'recommend', 'genuin', 'authentic', 'accepted', 'confirmed', 'registered', 'cleared',
+  'compli', 'conform', 'official', 'stamp', 'badge', 'safe', 'secur', 'check', 'vouch', 'warrant', 'vetted', 'vetting', 'licens', 'licenc', 'authoriz', 'authoris',
+  'award', 'signed', 'signat', 'proof', 'passed', 'recommend', 'genuin', 'authentic', 'accept', 'confirm', 'registered', 'cleared',
+  // round 8 (KN5-2): more English words for vouching
+  'clearanc', 'assess', 'evaluat', 'benchmark', 'sanction', 'ratif', 'notariz', 'notarise', 'witness', 'credential', 'qualif', 'screened', 'okayed',
+  'blessed', 'monitored', 'backed', 'attest',
   // German, Dutch and the Nordic languages
   'zertif', 'pruf', 'pruef', 'genehm', 'zugelass', 'zulass', 'begutacht', 'sicher', 'vertrau', 'konform', 'akkredit', 'inspekt', 'offiziell',
   'gekeurd', 'keurmerk', 'veilig', 'vertrouw', 'zegel', 'godkand', 'godkend', 'godkjen', 'sertif', 'kontrollier', 'gecontroleerd',
+  'beglaubig', 'anerkann', 'anerkenn', 'gewahrleist', 'betrouw', 'gransk', 'saker', 'sikker', 'kontroller',
   // French, Spanish, Italian, Portuguese and Romanian
   'approuv', 'aprob', 'aprov', 'garant', 'homolog', 'omolog', 'agree', 'autoris', 'autoriz', 'officiel', 'oficial', 'ufficial', 'confian', 'fiduc',
   'sceau', 'sicur', 'collaud', 'ispezion', 'acredit', 'avalad', 'controle', 'controllat',
+  'reconn', 'riconosc', 'fiable', 'comprob', 'revisad', 'seguro', 'confiab', 'confiav', 'affidab', 'siguran',
   // Polish
   'weryfik', 'zatwierdz', 'audyt', 'gwarant', 'bezpiecz', 'zaufan', 'akredyt', 'sprawdz',
 ];
+
+/**
+ * Words that vouch for something only as a whole word, as they are common inside other words
+ * ("Integrated", "Upgraded", "Compasses", "Provence", "Sigurd"): "Fraisse Rated" is refused,
+ * "Fraisse Integrated" is not. Data for the name check, not wording.
+ */
+const WHOLE_WORDS = ['proven', 'rated', 'graded', 'passes', 'sigur'];
+const LONGEST_WHOLE = Math.max(...WHOLE_WORDS.map((w) => w.length));
 
 // i and l are drawn alike in many fonts ("SEAI", "VAlID"), so either stands for the other.
 const sameLetter = (c, s) => c === s || (c === 'i' && s === 'l') || (c === 'l' && s === 'i');
@@ -404,21 +440,36 @@ function stemAt(word, cs, q, stem) {
   return true;
 }
 
+// i and l are one letter for the stems (see sameLetter).
+const letterKey = (c) => (c === 'l' ? 'i' : c);
+
 /**
  * Where each vouching stem is spelt in a word: for each stem of VOUCHING, in order, the first and
  * last place it starts, or null. Worked out once per word, so a long name is read in linear time.
+ * Only places that can start a stem are tried: where its first letter is, or a wildcard (see
+ * readAs) followed by its second letter.
  */
 function stemPlaces(word) {
   const cs = word.map((x) => x.c.toLowerCase());
+  const byLetter = new Map();
+  const wildBefore = new Map();
+  const add = (map, key, q) => {
+    const list = map.get(key);
+    if (list) list.push(q);
+    else map.set(key, [q]);
+  };
+  for (let q = 0; q < cs.length; q++) {
+    add(byLetter, letterKey(cs[q]), q);
+    if (word[q].wild && q + 1 < cs.length) add(wildBefore, letterKey(cs[q + 1]), q);
+  }
+  const firstIn = (list, stem) => list?.find((q) => stemAt(word, cs, q, stem)) ?? -1;
+  const lastIn = (list, stem) => list?.findLast((q) => stemAt(word, cs, q, stem)) ?? -1;
   return VOUCHING.map((stem) => {
-    let first = -1;
-    let last = -1;
-    for (let q = 0; q + stem.length <= word.length; q++) {
-      if (!stemAt(word, cs, q, stem)) continue;
-      if (first < 0) first = q;
-      last = q;
-    }
-    return first < 0 ? null : { stem, first, last };
+    const a = byLetter.get(letterKey(stem[0]));
+    const b = wildBefore.get(letterKey(stem[1]));
+    const starts = [firstIn(a, stem), firstIn(b, stem)].filter((q) => q >= 0);
+    if (!starts.length) return null;
+    return { stem, first: Math.min(...starts), last: Math.max(lastIn(a, stem), lastIn(b, stem)) };
   });
 }
 
@@ -455,8 +506,9 @@ function joinedStems(words, name) {
       if (stem) {
         let to = k;
         for (let n = words[k].length; n < stem.length; n += words[to].length) to++;
-        // Only the words the stem runs across: FRAI in another word of the chain still counts.
-        out.push({ from: k, to, stem, piece: words.slice(k, to + 1).flat() });
+        // The words the stem runs across (FRAI in another word of the chain still counts), and the
+        // last word of the chain, so the word is named whole ("Cer-ti-fied", round 8).
+        out.push({ from: k, to, end: b, stem });
       }
     }
     a = b;
@@ -474,46 +526,236 @@ function joinedStems(words, name) {
 function vouchingWord(words, name) {
   const places = words.map(() => null);
   const placesOf = (j) => (places[j] ??= stemPlaces(words[j]));
-  const stemOf = (j) => placesOf(j).find(Boolean)?.stem ?? null;
+  const whole = (j) => {
+    if (words[j].length > LONGEST_WHOLE) return null;
+    const t = words[j].map((x) => x.c.toLowerCase()).join('');
+    return WHOLE_WORDS.includes(t) ? t : null;
+  };
+  const stemOf = (j) => placesOf(j).find(Boolean)?.stem ?? whole(j);
   // The first word with a stem, and for each word the next one after it with a stem.
   const firstWith = words.findIndex((_, j) => stemOf(j));
   const nextWith = new Array(words.length + 1).fill(-1);
   for (let j = words.length - 1; j >= 0; j--) nextWith[j] = stemOf(j) ? j : nextWith[j + 1];
   let joined = null;
+  // The word or words to name (whole, never a part of one: round 8, KN7-2) and the word with FRAI.
+  const hit = (from, to, stem, i) => ({ from, to, stem, frai: i });
   for (let i = 0; i < words.length; i++) {
     for (let p = 0; p + 4 <= words[i].length; p++) {
       if (!readsFrai(words[i].slice(p, p + 4))) continue;
       // In order: the words before, the letters before FRAI, the letters after it, the words after.
-      if (firstWith >= 0 && firstWith < i) return { piece: words[firstWith], stem: stemOf(firstWith) };
+      if (firstWith >= 0 && firstWith < i) return hit(firstWith, firstWith, stemOf(firstWith), i);
       const before = placesOf(i).find((x) => x && x.first + x.stem.length <= p);
-      if (before) return { piece: words[i].slice(0, p), stem: before.stem };
+      if (before) return hit(i, i, before.stem, i);
       const after = placesOf(i).find((x) => x && x.last >= p + 4);
-      if (after) return { piece: words[i].slice(p + 4), stem: after.stem };
-      if (nextWith[i + 1] >= 0) return { piece: words[nextWith[i + 1]], stem: stemOf(nextWith[i + 1]) };
+      if (after) return hit(i, i, after.stem, i);
+      if (nextWith[i + 1] >= 0) return hit(nextWith[i + 1], nextWith[i + 1], stemOf(nextWith[i + 1]), i);
       joined ??= joinedStems(words, name);
       const chain = joined.find((c) => i < c.from || i > c.to);
-      if (chain) return { piece: chain.piece, stem: chain.stem };
+      // To the end of the chain ("Cer-ti-fied"), but not into the word with FRAI's letters.
+      if (chain) return hit(chain.from, i > chain.to && i <= chain.end ? i - 1 : chain.end, chain.stem, i);
+    }
+  }
+  return null;
+}
+
+// Round 8: two rules by class, so the safe direction is refusal rather than a longer word list.
+// (a) A word that mixes scripts, or holds a blank filler letter, is refused whatever it spells.
+// (b) FRAI's letters in capitals inside a longer run of capitals, or where the case changes inside
+// a word, are refused.
+
+// Unicode scripts, by the names `\p{Script_Extensions=...}` takes (Unicode 16). One this runtime
+// does not know is left out; a letter in no script known here counts as a script of its own.
+const SCRIPT_NAMES = ['Adlam', 'Ahom', 'Anatolian_Hieroglyphs', 'Arabic', 'Armenian', 'Avestan', 'Balinese', 'Bamum', 'Bassa_Vah', 'Batak', 'Bengali', 'Bhaiksuki',
+  'Bopomofo', 'Brahmi', 'Braille', 'Buginese', 'Buhid', 'Canadian_Aboriginal', 'Carian', 'Caucasian_Albanian', 'Chakma', 'Cham', 'Cherokee', 'Chorasmian', 'Common',
+  'Coptic', 'Cuneiform', 'Cypriot', 'Cypro_Minoan', 'Cyrillic', 'Deseret', 'Devanagari', 'Dives_Akuru', 'Dogra', 'Duployan', 'Egyptian_Hieroglyphs', 'Elbasan', 'Elymaic',
+  'Ethiopic', 'Garay', 'Georgian', 'Glagolitic', 'Gothic', 'Grantha', 'Greek', 'Gujarati', 'Gunjala_Gondi', 'Gurmukhi', 'Gurung_Khema', 'Han', 'Hangul', 'Hanifi_Rohingya',
+  'Hanunoo', 'Hatran', 'Hebrew', 'Hiragana', 'Imperial_Aramaic', 'Inherited', 'Inscriptional_Pahlavi', 'Inscriptional_Parthian', 'Javanese', 'Kaithi', 'Kannada', 'Katakana',
+  'Kawi', 'Kayah_Li', 'Kharoshthi', 'Khitan_Small_Script', 'Khmer', 'Khojki', 'Khudawadi', 'Kirat_Rai', 'Lao', 'Latin', 'Lepcha', 'Limbu', 'Linear_A', 'Linear_B', 'Lisu',
+  'Lycian', 'Lydian', 'Mahajani', 'Makasar', 'Malayalam', 'Mandaic', 'Manichaean', 'Marchen', 'Masaram_Gondi', 'Medefaidrin', 'Meetei_Mayek', 'Mende_Kikakui',
+  'Meroitic_Cursive', 'Meroitic_Hieroglyphs', 'Miao', 'Modi', 'Mongolian', 'Mro', 'Multani', 'Myanmar', 'Nabataean', 'Nag_Mundari', 'Nandinagari', 'New_Tai_Lue', 'Newa',
+  'Nko', 'Nushu', 'Nyiakeng_Puachue_Hmong', 'Ogham', 'Ol_Chiki', 'Ol_Onal', 'Old_Hungarian', 'Old_Italic', 'Old_North_Arabian', 'Old_Permic', 'Old_Persian', 'Old_Sogdian',
+  'Old_South_Arabian', 'Old_Turkic', 'Old_Uyghur', 'Oriya', 'Osage', 'Osmanya', 'Pahawh_Hmong', 'Palmyrene', 'Pau_Cin_Hau', 'Phags_Pa', 'Phoenician', 'Psalter_Pahlavi',
+  'Rejang', 'Runic', 'Samaritan', 'Saurashtra', 'Sharada', 'Shavian', 'Siddham', 'SignWriting', 'Sinhala', 'Sogdian', 'Sora_Sompeng', 'Soyombo', 'Sundanese', 'Sunuwar',
+  'Syloti_Nagri', 'Syriac', 'Tagalog', 'Tagbanwa', 'Tai_Le', 'Tai_Tham', 'Tai_Viet', 'Takri', 'Tamil', 'Tangsa', 'Tangut', 'Telugu', 'Thaana', 'Thai', 'Tibetan', 'Tifinagh',
+  'Tirhuta', 'Todhri', 'Toto', 'Tulu_Tigalari', 'Ugaritic', 'Vai', 'Vithkuqi', 'Wancho', 'Warang_Citi', 'Yezidi', 'Yi', 'Zanabazar_Square'];
+const SCRIPT_TESTS = SCRIPT_NAMES.flatMap((name) => {
+  try {
+    return [{ name, re: new RegExp(`^\\p{Script_Extensions=${name}}$`, 'u'), set: `\\p{Script_Extensions=${name}}` }];
+  } catch {
+    return [];
+  }
+});
+// In groups of 16, so a character is tested against a few groups and then one group's scripts.
+const SCRIPT_GROUPS = [];
+for (let i = 0; i < SCRIPT_TESTS.length; i += 16) {
+  const members = SCRIPT_TESTS.slice(i, i + 16);
+  SCRIPT_GROUPS.push({ re: new RegExp(`^[${members.map((m) => m.set).join('')}]$`, 'u'), members });
+}
+// Scripts written together (Unicode TR39): Han with Bopomofo, Japanese (Han, Hiragana, Katakana)
+// and Korean (Han, Hangul). A word may also mix Latin with one of these ("東京AI", "서울AI").
+const WRITTEN_WITH = { Han: ['Han_with_Bopomofo', 'Japanese', 'Korean'], Hiragana: ['Japanese'], Katakana: ['Japanese'], Hangul: ['Korean'], Bopomofo: ['Han_with_Bopomofo'] };
+const WITH_LATIN = ['Japanese', 'Korean', 'Han_with_Bopomofo'];
+const scriptCache = new Map();
+
+/** The scripts a letter or digit is written in (with those it is written with), or null when it is in all of them (Common, Inherited). */
+function scriptsOf(ch) {
+  const cp = ch.codePointAt(0);
+  const known = scriptCache.get(cp);
+  if (known !== undefined) return known;
+  const found = [];
+  for (const g of SCRIPT_GROUPS) if (g.re.test(ch)) for (const m of g.members) if (m.re.test(ch)) found.push(m.name);
+  let out;
+  if (found.includes('Common') || found.includes('Inherited')) out = null;
+  else if (!found.length) out = ['Unknown'];
+  else out = [...new Set(found.flatMap((x) => [x, ...(WRITTEN_WITH[x] ?? [])]))];
+  // There are only so many letters, but the cache stops growing at a bound all the same.
+  if (scriptCache.size < 65536) scriptCache.set(cp, out);
+  return out;
+}
+
+/**
+ * The first word (letters and digits between other characters, read as `fold` reads them) whose
+ * letters are not all in one script, as `{ at, end, scripts }` in the name, or null. A word may mix
+ * Latin with Chinese, Japanese or Korean; digits and other characters in every script never count.
+ * Each letter is tested against the scripts the word can still be in, so this is linear in the name.
+ */
+function mixedScriptWord(name) {
+  const folded = fold(name);
+  let start = -1;
+  let common = null;
+  let withLatin = null;
+  const seen = new Set();
+  const isLetter = (x) => typeof x?.ch === 'string' && /^[\p{L}\p{N}]$/u.test(x.ch);
+  for (let i = 0; i <= folded.length; i++) {
+    if (!isLetter(folded[i])) {
+      if (start >= 0 && common && !common.length && !withLatin.length) {
+        return { at: folded[start].at, end: folded[i - 1].end, scripts: [...seen].filter((x) => x !== 'Unknown') };
+      }
+      start = -1;
+      continue;
+    }
+    if (start < 0) {
+      start = i;
+      common = null;
+      withLatin = WITH_LATIN;
+      seen.clear();
+    }
+    const s = scriptsOf(folded[i].ch);
+    if (!s) continue;
+    seen.add(s[0]);
+    common = common === null ? s : common.filter((x) => s.includes(x));
+    if (!s.includes('Latin')) withLatin = withLatin.filter((x) => s.includes(x));
+  }
+  return null;
+}
+
+// Characters drawn as nothing that a name can hold as a letter: the Hangul fillers and other
+// default-ignorable characters that are not format characters or marks (those are dropped before
+// reading), and the blank braille pattern.
+const FILLER = /^(?:\u2800|(?![\p{Cf}\p{M}])\p{Default_Ignorable_Code_Point})$/u;
+const SPACE = /[\s\p{Z}]/u;
+
+/** The first blank filler in the name and the word around it (to the nearest spaces), or null. */
+function fillerIn(text) {
+  let i = 0;
+  for (const ch of text) {
+    if (FILLER.test(ch)) {
+      let a = i;
+      while (a > 0 && !SPACE.test(text[a - 1])) a--;
+      let b = i + ch.length;
+      while (b < text.length && !SPACE.test(text[b])) b++;
+      return { at: a, end: b, char: ch };
+    }
+    i += ch.length;
+  }
+  return null;
+}
+
+/**
+ * Each character's case for the case rules: 'U' or 'L'. A digit, symbol, stroke or letter with no
+ * case takes the case of the letter before it (after it, at the start), so "FRA1sse" is "FRAIsse".
+ */
+function caseOf(word) {
+  const m = word.map((x) => (!x.cased ? '' : /\p{Lu}/u.test(x.c) ? 'U' : /\p{Ll}/u.test(x.c) ? 'L' : ''));
+  for (let i = 1; i < m.length; i++) if (!m[i]) m[i] = m[i - 1];
+  for (let i = m.length - 2; i >= 0; i--) if (!m[i]) m[i] = m[i + 1];
+  return m;
+}
+
+/**
+ * In one reading, the first word where FRAI's letters are hidden by case: `capitals` when the four
+ * are capitals inside a run of more than 4 capitals ("FRAISSE", "SAFRAI", "FRAIGOLDVENDOR",
+ * "FRAILCare"), `join` when they start or end where the case changes inside the word, which reads
+ * as a new word ("FraiTested", "TestedFrai", "FRAIcert", "SafraiLabs"). Joins are as in caseBreaks
+ * and capitalRunBreaks. Ordinary case passes: Fraisse, Safrai, Frain, frais, unafraidly.
+ */
+function caseSaysFrai(words) {
+  for (let w = 0; w < words.length; w++) {
+    const word = words[w];
+    const n = word.length;
+    if (n < 5) continue;
+    const m = caseOf(word);
+    const U = (i) => m[i] === 'U';
+    const L = (i) => m[i] === 'L';
+    const join = (i) => i > 0 && i < n && ((L(i - 1) && U(i)) || (U(i - 1) && U(i) && L(i + 1)) || (i >= 2 && U(i - 2) && U(i - 1) && L(i)));
+    // Where the run of capitals at each place starts and ends.
+    const runFrom = new Array(n);
+    const runTo = new Array(n);
+    for (let i = 0; i < n; i++) runFrom[i] = U(i) ? (i > 0 && U(i - 1) ? runFrom[i - 1] : i) : -1;
+    for (let i = n - 1; i >= 0; i--) runTo[i] = U(i) ? (i + 1 < n && U(i + 1) ? runTo[i + 1] : i + 1) : -1;
+    for (let p = 0; p + 4 <= n; p++) {
+      if (!readsFrai(word.slice(p, p + 4))) continue;
+      if (join(p) || join(p + 4)) return { kind: 'join', w };
+      if (U(p) && runTo[p] >= p + 4 && runTo[p] - runFrom[p] > 4) return { kind: 'capitals', w };
     }
   }
   return null;
 }
 
 /**
- * Why a name reads as FRAI, or null when it does not. `{ word: null }` when it reads as FRAI by
- * itself (see `looksLikeFrai`); `{ word, stem }` when it holds FRAI's letters and a word that
- * vouches for something: `word` is that word as written in the name ("Security", "GUARD" in
- * "FRAIGUARD"), `stem` the vouching stem found in it ("secur", "guard").
+ * Why a name reads as FRAI, or null when it does not. `kind` says why and `word` is the word that
+ * does it, whole and as written in the name (`at` and `end` are where it is):
+ * - `filler`: a word holds a blank filler letter (`char`), such as the Hangul filler;
+ * - `script`: a word mixes letters of different scripts (`scripts`), as "FRAIТЕЅТЕD" does;
+ * - `frai`: a word reads as FRAI by itself (see `looksLikeFrai`); `also` is a word that vouches
+ *   for something elsewhere in the name, when there is one ("Certified" in "FRAI-Certified");
+ * - `vouching`: FRAI's letters (in `fraiWord`) and a word that vouches for something (`stem`);
+ * - `capitals` or `join`: FRAI's letters hidden by case (see caseSaysFrai).
  */
 export function fraiNameReason(name) {
-  if (readingSaysFrai(readAs(name)) || readingSaysFrai(readAs(name, { symbolsSplit: true }))) return { word: null };
-  for (const symbolsSplit of [false, true]) {
-    const hit = vouchingWord(readAs(name, { symbolsSplit, digits: true }), String(name ?? ''));
-    if (hit) {
-      // Found without spreading, so a very long word cannot overflow the call stack.
-      const at = hit.piece.reduce((a, x) => Math.min(a, x.at), Infinity);
-      const end = hit.piece.reduce((a, x) => Math.max(a, x.end), -Infinity);
-      return { word: String(name ?? '').slice(at, end), stem: hit.stem };
+  const text = String(name ?? '');
+  const filler = fillerIn(text);
+  if (filler) return { kind: 'filler', word: text.slice(filler.at, filler.end), at: filler.at, end: filler.end, char: filler.char };
+  const mixed = mixedScriptWord(text);
+  if (mixed) return { kind: 'script', word: text.slice(mixed.at, mixed.end), at: mixed.at, end: mixed.end, scripts: mixed.scripts };
+  const where = (words, from, to) => {
+    const at = words[from][0].at;
+    const end = words[to][words[to].length - 1].end;
+    return { word: text.slice(at, end), at, end };
+  };
+  const plain = [readAs(text), readAs(text, { symbolsSplit: true })];
+  const vouching = () => {
+    for (const symbolsSplit of [false, true]) {
+      const words = readAs(text, { symbolsSplit, digits: true });
+      const hit = vouchingWord(words, text);
+      if (hit) return { ...where(words, hit.from, hit.to), stem: hit.stem, fraiWord: where(words, hit.frai, hit.frai).word };
     }
+    return null;
+  };
+  for (const words of plain) {
+    const r = readingSaysFrai(words);
+    if (!r) continue;
+    const self = where(words, r.from, r.to);
+    // A word that vouches for something beside it is named too (round 7 site results, item 5).
+    const v = text.slice(0, self.at).trim() || text.slice(self.end).trim() ? vouching() : null;
+    const also = v && (v.end <= self.at || v.at >= self.end) ? { word: v.word, at: v.at, end: v.end, stem: v.stem } : null;
+    return { kind: 'frai', ...self, ...(also ? { also } : {}) };
+  }
+  const v = vouching();
+  if (v) return { kind: 'vouching', ...v };
+  for (const words of plain) {
+    const c = caseSaysFrai(words);
+    if (c) return { kind: c.kind, ...where(words, c.w, c.w) };
   }
   return null;
 }
@@ -522,22 +764,118 @@ export function fraiNameReason(name) {
  * True when a name reads as FRAI: "FRAI", "Tested by FRAI", "TestedByFRAI", "TESTEDBYFRAI",
  * "TrustFRAI", "FraiCheck", "FRAIVERIFIED", "frai.cc", "F.R.A.I.", "F R A I", "F→R→A→I", "FR AI",
  * "FRAl", "FRA|", Cyrillic "FRАI", "ƑRAI", "FR∀I", "🅕🅡🅐🅘", "Fraì", "FRAI-tested". The rule
- * (FORMAT.md section 6): after folding, the name is split into words at every character that is
- * not a letter, digit or symbol, single letters in a row join into one word, and each word is
- * also read in parts where its letter case changes. It reads as FRAI when a word or part is
- * FRAI, ends with it, starts with it and goes on with a word people put next to a brand (labs,
- * test, verified, ...), or holds it next to such a word; or when parts next to each other spell
- * it ("FR AI", "fRAI"). A look-alike the table does not know counts as any letter, but 2 of the
- * 4 letters must be F, R, A or I. A longer name in lower case that ends with FRAI is a name
- * ("Safrai", see endsAName). It also reads as FRAI when four characters in a row anywhere spell
- * FRAI and the rest of the name holds a stem that vouches for something ("FRAIGUARD",
- * "FRAITESTEDAGENT", "Frain Security", see VOUCHING and fraiNameReason). "Afraid Labs", "Crème
- * Fraîche", "Frail Systems", "FRAILCare", "Fraisse Conseil", "Fraioli & Co", "Safrai Consulting"
- * and names in other scripts pass. A self-tested file must not carry such a name, since anyone can
- * make a key.
+ * (FORMAT.md section 6): a word that mixes scripts or holds a blank filler is refused; after
+ * folding, the name is split into words at every character that is not a letter, digit or
+ * symbol, single letters in a row join into one word, and each word is also read in parts where
+ * its letter case changes. It reads as FRAI when a word or part is FRAI, ends with it, starts
+ * with it and goes on with a word people put next to a brand (labs, test, verified, ...), or
+ * holds it next to such a word; or when parts next to each other spell it ("FR AI", "fRAI"). A
+ * look-alike the table does not know counts as any letter, but 2 of the 4 letters must be F, R,
+ * A or I. A longer name in lower case that ends with FRAI is a name ("Safrai", see endsAName). It
+ * also reads as FRAI when four characters in a row anywhere spell FRAI and the rest of the name
+ * holds a stem that vouches for something ("FRAIGUARD", "FRAITESTEDAGENT", "Frain Security", see
+ * VOUCHING and fraiNameReason), or when FRAI's letters are capitals inside more than 4 capitals
+ * ("FRAISSE") or start or end where the case changes inside a word ("SafraiLabs"). "Afraid Labs",
+ * "Crème Fraîche", "Frail Systems", "Fraisse Conseil", "Fraioli & Co", "Safrai Consulting" and
+ * names in one other script pass. A self-tested file must not carry such a name, since anyone
+ * can make a key.
  */
 export function looksLikeFrai(name) {
   return fraiNameReason(name) !== null;
+}
+
+// How much of a refused name a message shows.
+const SHOWN = 80;
+
+/** A name or word as a message shows it: printable, and at most 80 characters, then "…". */
+export function shownName(value) {
+  const chars = [...printable(value)];
+  return chars.length > SHOWN ? `${chars.slice(0, SHOWN).join('')}…` : chars.join('');
+}
+
+const titleCase = (token) => (/\p{Lu}[^]*\p{Lu}/u.test(token) ? token.charAt(0) + token.slice(1).toLowerCase() : token);
+// "Fraisse Conseil" for "FRAISSE CONSEIL": every word with two or more capitals, in normal case.
+const normalCase = (text) => text.split(/([\s\p{Z}\-\u2010-\u2015]+)/u).map((t, i) => (i % 2 ? t : titleCase(t))).join('');
+// "Safrai Labs" for "SafraiLabs": a space where the case changes inside the word.
+const spaced = (word) => word.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2');
+const tidy = (text) => text.replace(/\s+/g, ' ').replace(/^[\s,;:/|&+\-\u2010-\u2015.]+|[\s,;:/|&+\-\u2010-\u2015]+$/gu, '');
+const AROUND = new Set([...NEXT_TO_A_BRAND, ...BEFORE_A_BRAND]);
+// A name that is left with a word of its own, not only "Labs" or "Inc".
+const hasOwnWord = (text) => (text.match(/\p{L}{3,}/gu) ?? []).some((w) => !AROUND.has(w.toLowerCase()));
+
+/** The ways to change a refused name, in order, each with the advice that says how. */
+function changesFor(text, why) {
+  const at = (s) => text.slice(0, why.at) + s + text.slice(why.end);
+  const without = { name: tidy(at('')), advice: `use a name without "${shownName(why.word)}"`, own: true };
+  const cases = { name: normalCase(text), advice: 'write it in normal case' };
+  const spaces = { name: at(spaced(why.word)), advice: 'put a space between the words' };
+  switch (why.kind) {
+    case 'filler':
+      return [{ name: tidy(text.replace(new RegExp(FILLER.source.slice(1, -1), 'gu'), '')), advice: 'type it without the blank character' }];
+    case 'script':
+      return [{ name: at([...why.word].map((c) => (CONFUSABLE[c]?.length === 1 ? CONFUSABLE[c] : c)).join('')), advice: 'write each word in one alphabet' }, without];
+    case 'frai':
+      return [cases, spaces, ...(why.also ? [{ name: tidy(text.slice(0, why.also.at) + text.slice(why.also.end)), advice: `use a name without "${shownName(why.also.word)}"`, own: true }] : [])];
+    case 'vouching':
+      return why.word === why.fraiWord ? [spaces, cases] : [without];
+    case 'capitals':
+      return [cases];
+    case 'join':
+      return [spaces, cases];
+    default:
+      return [];
+  }
+}
+
+/** A name that passes, reached from a refused one in at most three changes, with the advice; or null. */
+function suggestionFor(text, why, depth = 0) {
+  if (depth > 2 || text.length > 400) return null;
+  for (const change of changesFor(text, why)) {
+    if (!change.name || change.name === text || (change.own && !hasOwnWord(change.name))) continue;
+    const next = fraiNameReason(change.name);
+    if (!next) return [...change.name].length <= SHOWN ? { suggestion: change.name, advice: change.advice } : null;
+    const further = suggestionFor(change.name, next, depth + 1);
+    if (further) return { suggestion: further.suggestion, advice: 'use a name such as' };
+  }
+  return null;
+}
+
+const SCRIPT_WORD = (s) => s.replace(/_/g, ' ');
+const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+/**
+ * Why a self-tested file cannot carry a name, in words, or null when it can: `says` (what the name
+ * does, naming the word as written, for "the issuer name ... <says>"), `advice` and `suggestion`
+ * (a name that passes, or null; then the advice is to use your own name or your company's).
+ */
+export function fraiNameRefusal(name) {
+  const why = fraiNameReason(name);
+  if (!why) return null;
+  const word = shownName(why.word);
+  const text = String(name ?? '');
+  const whole = why.word.trim() === text.trim();
+  let says;
+  switch (why.kind) {
+    case 'filler':
+      says = `holds a blank character (U+${why.char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}) in the word "${word}", which can hide what the name says`;
+      break;
+    case 'script':
+      says = `mixes letters of different alphabets${why.scripts.length > 1 ? ` (${list(why.scripts.map(SCRIPT_WORD))})` : ''} in the word "${word}", which can make it look like another name`;
+      break;
+    case 'frai':
+      says = `${whole ? 'reads as FRAI' : `reads as FRAI ("${word}")`}${why.also ? ` with the word "${shownName(why.also.word)}"` : ''}`;
+      break;
+    case 'vouching':
+      says = why.word === why.fraiWord ? `holds the letters FRAI and "${why.stem}" in one word ("${word}"), so it reads as FRAI vouching for the test` : `holds the letters FRAI and the word "${word}", so it reads as FRAI vouching for the test`;
+      break;
+    case 'capitals':
+      says = `has the letters FRAI in capitals inside more than 4 capitals ("${word}"), so it can read as FRAI`;
+      break;
+    default:
+      says = `has the letters FRAI where the letter case changes inside the word "${word}", so it can read as FRAI and another word`;
+  }
+  const found = suggestionFor(text, why);
+  return { reason: why, says, advice: found ? found.advice : "use your own name or your company's", suggestion: found ? found.suggestion : null };
 }
 
 /**

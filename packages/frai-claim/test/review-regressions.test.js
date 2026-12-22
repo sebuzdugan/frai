@@ -317,7 +317,7 @@ describe('#7 self-tested files: key ID up front, no FRAI name (t1 A2b, A3, A3c)'
     const e = base();
     e.manifest.label = 'frai-tested';
     e.manifest.issuer = { type: 'frai', name: 'FRAI (frai.cc)' };
-    failsOn(check(resign(e)), /Signed by a FRAI key/);
+    failsOn(check(resign(e)), /Key is in the FRAI key set/);
   });
   it('A3c: a self-tested file whose issuer name says FRAI does not check out', () => {
     for (const name of ['FRAI (frai.cc)', 'frai labs', 'Tested by Frai']) {

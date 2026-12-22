@@ -89,7 +89,11 @@ show "ON|OFF|Verdict"
 say "7. frai seal"
 expect "seal --issuer F.R.A.I. (self-tested) -> refused before any key" 2 "reads as FRAI" -- npx --no-install frai seal --issuer "F.R.A.I." --out look-alike.frai
 [ -f look-alike.frai ] && bad "a look-alike FRAI file was written" || ok "no look-alike file written"
-expect "seal --issuer FRAITESTEDAGENT -> refused, naming the vouching word" 2 'holds the letters FRAI and the word "TESTEDAGENT".*Next: use a name without "TESTEDAGENT"' -- npx --no-install frai seal --issuer "FRAITESTEDAGENT" --out vouching.frai
+expect "seal --issuer FRAITESTEDAGENT -> refused, naming the whole word" 2 'the issuer name "FRAITESTEDAGENT" reads as FRAI.*Next: use your own name or your company.s: npx frai seal --issuer "<your name>"' -- npx --no-install frai seal --issuer "FRAITESTEDAGENT" --out vouching.frai
+# Round 8: a name in capitals with FRAI's letters, a word of mixed scripts, a blank filler letter.
+expect "seal --issuer 'FRAISSE CONSEIL' -> refused, with the name in normal case" 2 'in capitals inside more than 4 capitals \("FRAISSE"\).*Next: write it in normal case: npx frai seal --issuer .Fraisse Conseil.' -- npx --no-install frai seal --issuer "FRAISSE CONSEIL" --out caps.frai
+expect "seal --issuer with Cyrillic look-alikes in a word -> refused" 2 'mixes letters of different alphabets \(Latin and Cyrillic\) in the word "FRAIТЕЅТЕD"' -- npx --no-install frai seal --issuer "FRAIТЕЅТЕD" --out mixed-script.frai
+expect "seal --issuer with a Hangul filler in a word -> refused" 2 'holds a blank character \(U\+3164\)' -- npx --no-install frai seal --issuer "FRAITESㅤTED" --out filler.frai
 [ -f vouching.frai ] && bad "a FRAI-vouching file was written" || ok "no FRAI-vouching file written"
 [ -f "$FRAI_CONFIG_DIR/keys/self-tested-ed25519.pem" ] && bad "a key was made before the refusal" || ok "no key made for a refused seal"
 openssl genpkey -algorithm ed25519 -out "$WORK/own.pem" 2>/dev/null
@@ -158,7 +162,8 @@ if command -v python3 >/dev/null; then
   expect "KN5-1 seal --dir .frai-py says which folder and agent it signed" 0 "From +\.frai-py, agent http://127\.0\.0\.1:$PY_PORT, sandbox \"e2e-python\"" -- npx --prefix "$APP" --no-install frai seal --dir .frai-py --issuer "E2E Developer" --out py.frai
   # KN6-4: results one folder deeper (--out "out/py runs") are found and quoted; node_modules is not looked in.
   rm -rf "$WORK/py-deeper" && mkdir -p "$WORK/py-deeper/out" "$WORK/py-deeper/node_modules/x" && cp -R .frai-py "$WORK/py-deeper/out/py runs" && cp -R .frai-py "$WORK/py-deeper/node_modules/x/cache" && cd "$WORK/py-deeper"
-  expect "KN6-4 seal finds out/py runs one level deeper, quoted" 1 "Results are kept in other folders: 'out/py runs' \(approvals, audit-log\)\. Next: npx frai seal --dir 'out/py runs' signs the results in 'out/py runs'" -- npx --prefix "$APP" --no-install frai seal --issuer "E2E Developer"
+  # KN7-4: the folder is named as it is in the list; only the command quotes it for the shell.
+  expect "KN6-4 seal finds out/py runs one level deeper, quoted only in the command" 1 "Results are kept in other folders: out/py runs \(approvals, audit-log\)\. Next: npx frai seal --dir 'out/py runs' signs the results in out/py runs" -- npx --prefix "$APP" --no-install frai seal --issuer "E2E Developer"
   grep -q node_modules "$WORK/last.txt" && bad "KN6-4 a folder inside node_modules was named" || ok "KN6-4 node_modules is not looked in"
   cd "$APP"
   # KN6-5: results under two permits: the Next line names the permit file of the newest result,
