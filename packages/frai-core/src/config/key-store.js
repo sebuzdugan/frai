@@ -12,7 +12,7 @@ const ensureDir = (dirPath) => {
 
 const sanitizeValue = (value) => {
   if (!value) return null;
-  return value.trim().replace(/^['"]|['"]$/g, '');
+  return value.trim().replace(/^['"`]|['"`]$/g, '');
 };
 
 // One setting of a .env file, read as dotenv reads it: an optional "export", the name, and a value that
@@ -28,18 +28,30 @@ const withApiKey = (text, key) => {
     found = true;
     const old = value.trimEnd();
     const quote = /^(['"`]).*\1$/s.test(old) ? old[0] : '';
-    return `${before}${quote}${key}${quote}${line.slice(before.length + old.length)}`;
+    // An empty value: the key goes right after the "=", and a comment after it keeps a space before it,
+    // or a shell would read the two as one word or as a command.
+    const space = old ? '' : /(?<==)[ \t]*$/.exec(before)?.[0] ?? '';
+    const rest = line.slice(before.length + old.length);
+    return `${before.slice(0, before.length - space.length)}${quote}${key}${quote}${space || (!old && rest.startsWith('#') ? ' ' : '')}${rest}`;
   });
   if (found) return changed;
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   return `${text}${text && !text.endsWith('\n') ? eol : ''}OPENAI_API_KEY=${key}${eol}`;
 };
 
-/** The file a path stands for: a symlink is followed, also when the file it names is not there yet. */
-const realFile = (file) => {
+/** The file a path stands for: symlinks are followed, also when the file they lead to is not there yet. */
+const realFile = (file, links = 40) => {
   if (fs.existsSync(file)) return fs.realpathSync(file);
-  const link = fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink();
-  return link ? path.resolve(path.dirname(file), fs.readlinkSync(file)) : file;
+  if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return file;
+  if (links === 0) throw new Error(`${file} is a symlink that leads back to itself`);
+  return realFile(path.resolve(path.dirname(file), fs.readlinkSync(file)), links - 1);
+};
+
+/** The key as it is saved: trimmed, and one word, as anything else would be read back as another key or setting. */
+const cleanKey = (key) => {
+  const value = sanitizeValue(key);
+  if (!value || /[\s#'"`]/.test(value)) throw new Error('API key must be one word, without spaces, quotes or #');
+  return value;
 };
 
 /**
@@ -79,9 +91,7 @@ export const getLocalApiKey = (cwd = process.cwd()) => {
 
 export const setLocalApiKey = (key, cwd = process.cwd()) => {
   if (!key) throw new Error('API key is required');
-  const value = sanitizeValue(key);
-  // Anything else would be read back as another key, or as another setting.
-  if (!value || /[\s#'"`]/.test(value)) throw new Error('API key must be one word, without spaces, quotes or #');
+  const value = cleanKey(key);
   const envPath = resolveLocalEnvPath(cwd);
   const target = realFile(envPath);
   const bytes = fs.existsSync(target) ? fs.readFileSync(target) : Buffer.alloc(0);
@@ -109,6 +119,7 @@ export const getGlobalApiKey = (homeDir = process.env.HOME || process.env.USERPR
 
 export const setGlobalApiKey = (key, homeDir = process.env.HOME || process.env.USERPROFILE) => {
   if (!key) throw new Error('API key is required');
+  const value = cleanKey(key);
   const configDir = resolveGlobalConfigDir(homeDir);
   ensureDir(configDir);
   const configPath = resolveGlobalConfigPath(homeDir);
@@ -125,6 +136,6 @@ export const setGlobalApiKey = (key, homeDir = process.env.HOME || process.env.U
       throw new Error(`${configPath} is not a JSON object, so it was left as it is. Fix or remove it, then try again`);
     }
   }
-  replaceFile(target, JSON.stringify({ ...settings, OPENAI_API_KEY: key }, null, 2));
+  replaceFile(target, JSON.stringify({ ...settings, OPENAI_API_KEY: value }, null, 2));
   return configPath;
 };

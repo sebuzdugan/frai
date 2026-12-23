@@ -72,6 +72,8 @@ describe('config key store', () => {
       ['adds it to an empty file', '', 'OPENAI_API_KEY=new-key\n'],
       ['replaces only the value', 'A=1\n  export OPENAI_API_KEY = old  # work key\nB="x y"\n', 'A=1\n  export OPENAI_API_KEY = new-key  # work key\nB="x y"\n'],
       ['keeps the quotes', "A=1\r\nOPENAI_API_KEY='old'\r\nB=2", "A=1\r\nOPENAI_API_KEY='new-key'\r\nB=2"],
+      ['keeps backtick quotes, and reads the key back without them', 'OPENAI_API_KEY=`old`\n', 'OPENAI_API_KEY=`new-key`\n'],
+      ['fills an empty value before a comment, so a shell reads it too', 'OPENAI_API_KEY= # your key\nOPENAI_API_KEY=# your key\n', 'OPENAI_API_KEY=new-key # your key\nOPENAI_API_KEY=new-key # your key\n'],
       ['fills an empty value, never the next line', 'OPENAI_API_KEY=\nB=2\n', 'OPENAI_API_KEY=new-key\nB=2\n'],
       ['replaces every line that sets it, as readers differ on which one counts', 'OPENAI_API_KEY=a\nB=2\nOPENAI_API_KEY=b\n', 'OPENAI_API_KEY=new-key\nB=2\nOPENAI_API_KEY=new-key\n'],
       ['leaves a commented key and other names alone', '# OPENAI_API_KEY=old\nMY_OPENAI_API_KEY=m\nOPENAI_API_KEY_2=n\n', '# OPENAI_API_KEY=old\nMY_OPENAI_API_KEY=m\nOPENAI_API_KEY_2=n\nOPENAI_API_KEY=new-key\n'],
@@ -137,7 +139,23 @@ describe('config key store', () => {
       expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
       expect(fs.readFileSync(real, 'utf8')).toBe('A=1\nOPENAI_API_KEY=new-key\n');
       expect([fs.readdirSync(tmpCwd), fs.readdirSync(tmpHome)]).toEqual([['.env'], ['shared.env']]);
+      // A link to a link whose file is not there yet: both links stay.
+      fs.rmSync(real);
+      fs.symlinkSync('later.env', real);
+      setLocalApiKey('third', tmpCwd);
+      expect([file, real].map((f) => fs.lstatSync(f).isSymbolicLink())).toEqual([true, true]);
+      expect(fs.readFileSync(path.join(tmpHome, 'later.env'), 'utf8')).toBe('OPENAI_API_KEY=third\n');
+      fs.rmSync(path.join(tmpHome, 'later.env'));
+      fs.symlinkSync(real, path.join(tmpHome, 'later.env'));
+      expect(() => setLocalApiKey('fourth', tmpCwd)).toThrow('leads back to itself');
     });
+  });
+
+  it('the global config takes the same keys as .env: trimmed, one word', () => {
+    setGlobalApiKey(' global-key\n', tmpHome);
+    expect(JSON.parse(fs.readFileSync(resolveGlobalConfigPath(tmpHome), 'utf8'))).toEqual({ OPENAI_API_KEY: 'global-key' });
+    expect(() => setGlobalApiKey('a b', tmpHome)).toThrow('API key must be one word');
+    expect(getGlobalApiKey(tmpHome)).toBe('global-key');
   });
 
   it('the global config keeps its other settings, and one that cannot be read is not replaced', () => {
