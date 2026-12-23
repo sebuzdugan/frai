@@ -7,7 +7,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startRefAgent } from '../agents/node-ref-agent.js';
 import { createPermit } from './permit.js';
 import { getPack } from './packs/index.js';
 import { counted } from './text.js';
@@ -35,6 +34,7 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
   if (problem) throw new Error(problem);
   const st = style;
   const t0 = Date.now();
+  const { startRefAgent } = await import('../agents/node-ref-agent.js'); // it loads node:http, which slows every command's start
   // Words wrap at the screen width and are never split; a long path or URL gets a line of its own.
   const say = (text, indent = '') => {
     for (const l of wrapWords(text, width - indent.length)) log(`${indent}${l}`);

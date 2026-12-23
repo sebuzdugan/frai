@@ -10,8 +10,9 @@ import { runDraft } from './draft.js';
 import { addPermitOptions, registerClaimCommands, runInitPermit } from './claim.js';
 import { helpText, sayErr, screenWidth, wrapHelp } from './help.js';
 import { printable, whole, writeCommanderError } from './options.js';
-import inquirer from 'inquirer';
 import { Config, Documents, Eval, Finetune, Providers, Questionnaire, Rag, Scanners } from 'frai-core';
+/** The prompt package, loaded only by a command that asks something: it takes longer to load than all the rest. */
+const inquirer = async () => (await import('inquirer')).default;
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
 const DOC_FILENAMES = ['checklist.md', 'model_card.md', 'risk_file.md'];
@@ -138,7 +139,7 @@ function resolveConfiguredApiKey() {
     return Config.getGlobalApiKey();
 }
 async function promptForApiKey(scopeGlobal) {
-    const answers = await inquirer.prompt([
+    const answers = await (await inquirer()).prompt([
         {
             type: 'password',
             name: 'apiKey',
@@ -288,7 +289,7 @@ async function runGenerateFlow(options) {
             return;
         }
         if (scanResult && scanResult.aiFiles.length === 0 && !options.ci) {
-            const { proceed } = await inquirer.prompt([
+            const { proceed } = await (await inquirer()).prompt([
                 {
                     type: 'confirm',
                     name: 'proceed',
@@ -302,7 +303,7 @@ async function runGenerateFlow(options) {
             }
         }
     }
-    const answers = await Questionnaire.runQuestionnaire({ prompt: (questions) => inquirer.prompt(questions) });
+    const answers = await Questionnaire.runQuestionnaire({ prompt: async (questions) => (await inquirer()).prompt(questions) });
     log.info('Generating documentation artefacts...');
     const aiTips = await generateAITips(answers, apiKey ?? null, scanResult);
     const tipSections = extractTips(aiTips);
@@ -329,7 +330,7 @@ async function runSetupFlow(key, scopeGlobal = false) {
         return;
     }
     if (!scopeGlobal) {
-        const { scope } = await inquirer.prompt([
+        const { scope } = await (await inquirer()).prompt([
             {
                 type: 'list',
                 name: 'scope',

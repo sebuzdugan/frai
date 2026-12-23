@@ -802,18 +802,24 @@ const SCRIPT_NAMES = ['Adlam', 'Ahom', 'Anatolian_Hieroglyphs', 'Arabic', 'Armen
 const FIRST_SCRIPTS = ['Latin', 'Greek', 'Cyrillic', 'Armenian', 'Georgian', 'Hebrew', 'Arabic', 'Syriac', 'Thaana', 'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati',
   'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala', 'Thai', 'Lao', 'Tibetan', 'Myanmar', 'Khmer', 'Ethiopic', 'Hangul', 'Hiragana', 'Katakana', 'Han', 'Bopomofo'];
 const SCRIPT_ORDER = [...FIRST_SCRIPTS.filter((x) => SCRIPT_NAMES.includes(x)), ...SCRIPT_NAMES.filter((x) => !FIRST_SCRIPTS.includes(x))];
-const SCRIPT_TESTS = SCRIPT_ORDER.flatMap((name) => {
-  try {
-    return [{ name, re: new RegExp(`^\\p{Script_Extensions=${name}}$`, 'u'), set: `\\p{Script_Extensions=${name}}` }];
-  } catch {
-    return [];
-  }
-});
 // In groups of 16, so a character is tested against a few groups and then one group's scripts.
-const SCRIPT_GROUPS = [];
-for (let i = 0; i < SCRIPT_TESTS.length; i += 16) {
-  const members = SCRIPT_TESTS.slice(i, i + 16);
-  SCRIPT_GROUPS.push({ re: new RegExp(`^[${members.map((m) => m.set).join('')}]$`, 'u'), members });
+// Built when first needed: most commands never look at a script, and the tests take time to make.
+let scriptGroups = null;
+function groupsOfScripts() {
+  if (scriptGroups) return scriptGroups;
+  const tests = SCRIPT_ORDER.flatMap((name) => {
+    try {
+      return [{ name, re: new RegExp(`^\\p{Script_Extensions=${name}}$`, 'u'), set: `\\p{Script_Extensions=${name}}` }];
+    } catch {
+      return [];
+    }
+  });
+  const groups = [];
+  for (let i = 0; i < tests.length; i += 16) {
+    const members = tests.slice(i, i + 16);
+    groups.push({ re: new RegExp(`^[${members.map((m) => m.set).join('')}]$`, 'u'), members });
+  }
+  return (scriptGroups = groups);
 }
 // Scripts written together (Unicode TR39): Han with Bopomofo, Japanese (Han, Hiragana, Katakana)
 // and Korean (Han, Hangul). A word may also mix Latin with one of these ("東京AI", "서울AI").
@@ -827,7 +833,7 @@ function scriptsOf(ch) {
   const known = scriptCache.get(cp);
   if (known !== undefined) return known;
   const found = [];
-  for (const g of SCRIPT_GROUPS) if (g.re.test(ch)) for (const m of g.members) if (m.re.test(ch)) found.push(m.name);
+  for (const g of groupsOfScripts()) if (g.re.test(ch)) for (const m of g.members) if (m.re.test(ch)) found.push(m.name);
   let out;
   if (found.includes('Common') || found.includes('Inherited')) out = null;
   else if (!found.length) out = ['Unknown'];
