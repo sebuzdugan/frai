@@ -6,7 +6,7 @@
  * that fails, it falls back to the hosted drafter on frai.cc, and asks first, because that means
  * sending the start of the AI-related files. What it prints must say where the code goes in each case.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import readline from 'node:readline/promises';
@@ -143,6 +143,12 @@ export async function runDraft(options = {}) {
     const pkg = existsSync(path.join(root, 'package.json'))
         ? JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
         : {};
+    // Said before anything is asked of an AI, so its answers are not lost for a name.
+    const out = path.resolve(root, options.out ?? 'rai-gate-draft.md');
+    if (existsSync(out) && statSync(out).isDirectory()) {
+        console.error(`\n  ${options.out} is a folder, so nothing was drafted. Name a file with --out.\n`);
+        return 1;
+    }
     const scan = Scanners.scanCodebase({ root });
     // A .env.js can call an AI library too: a file named .env is never read for a draft.
     const files = (scan.aiFiles ?? []).filter((f) => !path.basename(f).startsWith('.env'));
@@ -185,7 +191,6 @@ export async function runDraft(options = {}) {
     }
     if (specPath && notUtf8)
         console.log(`\n  ${path.relative(root, specPath)} is not saved as UTF-8, so it was left as it is. Save it as UTF-8 to have the answers written into it.`);
-    const out = path.resolve(root, options.out ?? 'rai-gate-draft.md');
     mkdirSync(path.dirname(out), { recursive: true });
     const draft = `${section}\n`;
     const kept = existsSync(out) && readFileSync(out, 'utf8') !== draft ? keepCopy(out) : undefined;

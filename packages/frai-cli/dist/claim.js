@@ -585,9 +585,13 @@ async function runSeal(options, cliVersion) {
         }
     }
     const out = options.out ?? 'frai-evidence.frai';
-    const folder = missingFolder(out);
-    if (folder)
-        return refuse(`there is no folder ${folder}`, 'make that folder first, or choose another --out');
+    const noOut = whyNotWrite(out, 'signed file');
+    if (noOut)
+        return refuse(noOut, noOut.startsWith('there is no folder') ? 'make that folder first, or choose another --out' : 'choose another name with --out');
+    const htmlOut = options.html === false ? null : htmlPathFor(out);
+    const noHtml = htmlOut && whyNotWrite(htmlOut, 'report');
+    if (noHtml)
+        return refuse(`the report for people goes beside the signed file, but ${noHtml}`, 'choose another name with --out, or add --no-html');
     let key;
     try {
         key = options.key ? Claim.loadPrivateKeyFile(options.key) : Claim.loadOrCreateSelfKey();
@@ -627,7 +631,6 @@ async function runSeal(options, cliVersion) {
     const replaced = fs.existsSync(path.resolve(out));
     fs.writeFileSync(path.resolve(out), text);
     const fileSha = Claim.sha256Hex(text);
-    const htmlOut = options.html === false ? null : htmlPathFor(out);
     if (htmlOut)
         fs.writeFileSync(path.resolve(htmlOut), Claim.renderReportHtml(env, { fileName: path.basename(out), fileSha256: fileSha }));
     const st = style();
@@ -682,11 +685,36 @@ async function keySetFor(options) {
         return { fraiKeys: Claim.loadFraiKeySet(), fetchNote };
     }
 }
-/** The folder a file would be written into, when it does not exist. */
-const missingFolder = (file) => {
+function isSignedFile(text) {
+    try {
+        return String(JSON.parse(text)?.format).startsWith('frai-evidence/');
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * Why nothing may be written to `file`, or null when it may. A file that is there already is written
+ * over only when it is FRAI's own of that kind: anything else may be someone's only copy. The report
+ * names its maker, and a signed file its format.
+ */
+function whyNotWrite(file, kind) {
     const folder = path.dirname(file);
-    return fs.existsSync(folder) ? null : folder;
-};
+    if (!fs.existsSync(folder))
+        return `there is no folder ${folder}`;
+    if (!fs.statSync(folder).isDirectory())
+        return `${folder} is a file, not a folder`;
+    if (!fs.existsSync(file))
+        return null;
+    const st = fs.statSync(file);
+    if (st.isDirectory())
+        return `${file} is a folder`;
+    if (!st.isFile() || !st.size)
+        return null;
+    const text = fs.readFileSync(file, 'utf8');
+    const ours = kind === 'report' ? /^<!doctype html>[^]*<meta name="generator" content="frai">/.test(text.slice(0, 600)) : isSignedFile(text);
+    return ours ? null : `${file} is there already and is not a ${kind} made by frai`;
+}
 /** Whether two names lead to one file: another case on a Mac, or a link. */
 function sameFile(a, b) {
     if (path.resolve(a) === path.resolve(b))
@@ -824,11 +852,9 @@ async function runReport(file, options) {
         sayErr('', Claim.printable(`--out names the signed file itself, ${file}, so nothing was written: the report would replace it.`));
         return 1;
     }
-    const folder = missingFolder(out);
-    // Only an earlier page is written over: anything else, such as another signed file, may be the only copy.
-    const other = !folder && fs.existsSync(out) && fs.statSync(out).isFile() && /^\s*[^<\s]/.test(fs.readFileSync(out, 'utf8').slice(0, 200));
-    if (folder || other) {
-        sayErr('', Claim.printable(`${folder ? `There is no folder ${folder}` : `${out} is there already and is not a web page`}, so nothing was written. Choose another name with --out.`));
+    const noOut = whyNotWrite(out, 'report');
+    if (noOut) {
+        sayErr('', Claim.printable(`${noOut.replace(/^t/, 'T')}, so nothing was written. Choose another name with --out.`));
         return 1;
     }
     fs.writeFileSync(path.resolve(out), Claim.renderReportHtml(JSON.parse(bytes.toString('utf8')), { fileName: path.basename(file), fileSha256: v.fileSha256, keySet: { official: fraiKeys.official, source: fraiKeys.source, testKey: v.issuer?.test_key === true } }));

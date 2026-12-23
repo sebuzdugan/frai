@@ -384,6 +384,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="generator" content="frai">
 <meta name="color-scheme" content="light dark">
 <title>${supplied ? 'Claim test, not shown to be signed by FRAI' : `${esc(labelWords)} claim test`}: ${esc(agentName)}</title>
 <style>

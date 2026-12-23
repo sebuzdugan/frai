@@ -127,9 +127,17 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
         expect(run(dir, 'report', 'mine.frai', '--out', out)).toMatchObject({ code: 1, out: expect.stringContaining('nothing was written') });
       }
       writeFileSync(path.join(dir, 'other.frai'), bytes);
-      expect(run(dir, 'report', 'mine.frai', '--out', 'other.frai')).toMatchObject({ code: 1, out: expect.stringContaining('other.frai is there already and is not a web page, so nothing was written') });
+      expect(run(dir, 'report', 'mine.frai', '--out', 'other.frai')).toMatchObject({ code: 1, out: expect.stringContaining('other.frai is there already and is not a report made by frai, so nothing was written') });
       expect(readFileSync(path.join(dir, 'other.frai')).equals(bytes)).toBe(true);
       expect(run(dir, 'report', 'mine.frai', '--out', 'none/r.html')).toMatchObject({ code: 1, out: expect.stringContaining('There is no folder none, so nothing was written') });
+      // A README often starts with a tag, and a page can be someone's own.
+      for (const [name, own] of [['README.md', '<p align="center">Mine</p>\n'], ['own.html', '<!doctype html>\n<title>Mine</title>\n']]) {
+        writeFileSync(path.join(dir, name), own);
+        expect(run(dir, 'report', 'mine.frai', '--out', name)).toMatchObject({ code: 1, out: expect.stringContaining(`${name} is there already and is not a report made by frai`) });
+        expect(readFileSync(path.join(dir, name), 'utf8')).toBe(own);
+      }
+      expect(run(dir, 'report', 'mine.frai', '--out', 'sub')).toMatchObject({ code: 1, out: expect.stringContaining('sub is a folder, so nothing was written') });
+      expect(run(dir, 'report', 'mine.frai', '--out', 'mine.frai/r.html')).toMatchObject({ code: 1, out: expect.stringContaining('mine.frai is a file, not a folder') });
       for (const again of [1, 2]) expect([again, run(dir, 'report', 'mine.frai', '--out', 'r.html').code]).toEqual([again, 0]);
       // The name does not decide: a signed file called .html is still checked.
       writeFileSync(path.join(dir, 'signed.html'), bytes);
@@ -287,7 +295,16 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
 
       const noFolder = sh('seal', '--dir', 'runs', '--issuer', 'Ana Developer', '--out', 'none/ok.frai');
       expect([noFolder.status, noFolder.stderr]).toEqual([2, expect.stringContaining('there is no folder none')]);
-      expect(sh('seal', '--dir', 'runs', '--issuer', 'Ana Developer', '--out', 'ok.frai').status).toBe(0);
+      // Seal writes the signed file and the report beside it: neither may replace a file that is not FRAI's.
+      for (const [name, own] of [['ok.html', '<!doctype html>\n<title>Mine</title>\n'], ['notes.md', 'my notes\n']]) {
+        writeFileSync(path.join(dir, name), own);
+        const other = sh('seal', '--dir', 'runs', '--issuer', 'Ana Developer', '--out', name === 'ok.html' ? 'ok.frai' : name);
+        expect([other.status, other.stderr.replace(/\s+/g, ' ')]).toEqual([2, expect.stringContaining(`${name} is there already and is not a`)]);
+        expect(readFileSync(path.join(dir, name), 'utf8')).toBe(own);
+      }
+      expect(existsSync(path.join(dir, 'ok.frai'))).toBe(false);
+      rmSync(path.join(dir, 'ok.html'));
+      for (const again of [1, 2]) expect([again, sh('seal', '--dir', 'runs', '--issuer', 'Ana Developer', '--out', 'ok.frai').status]).toEqual([again, 0]);
       // Nothing listens on port 1: the report says so, uses the bundled key set and is written.
       const rep = sh('report', 'ok.frai', '--fetch-keys', 'http://127.0.0.1:1/keys.json', '--out', 'ok.html');
       expect(rep.status).toBe(0);

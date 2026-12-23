@@ -1,5 +1,5 @@
 /** What frai draft says about where the code goes: true with the user's own Claude, on frai.cc, and when one follows the other. */
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
 import { tmpdir } from 'os';
 import path from 'path';
@@ -47,6 +47,12 @@ describe('frai draft says where the code goes', () => {
     expect(sent).not.toHaveBeenCalled();
     expect(said).toContain('Using your own Claude. The code it reads is sent to Anthropic, or to the Claude service you set\n  up, under your own account. frai.cc is used only if that fails and you say yes.');
     expect(said).not.toMatch(/nothing leaves/i);
+  });
+
+  it('--out that names a folder is said before anything is asked', async () => {
+    mkdirSync(path.join(root, 'docs'));
+    expect(await draft({ yes: true, print: false, out: 'docs' })).toBe(1);
+    expect(existsSync(path.join(root, 'rai-gate-draft.md'))).toBe(false);
   });
 
   it('a folder named with --out is made, so the answers are not lost', async () => {

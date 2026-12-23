@@ -16,7 +16,9 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - `frai verify`, `report`, `test` and `demo` refuse a second file or pack on the line. Before, `frai verify *.frai` checked only the first file.
 - The name rules give the same answer on every Node version. Before, a name such as "FR★I" was refused on Node 24 and passed on Node 20.
 - With a permit of another name, every `Next:` line names that permit.
-- `frai report --out` never writes over a signed file, only over an earlier page, and a control or log address with a user name or password is refused when the permit is written.
+- `frai report` and `frai seal` write only over files that frai made: a README, a page of your own or your notes are refused, not replaced. `frai draft --out` makes a missing folder.
+- When a control is switched by a command, one Ctrl-C is enough even if the command is slow, and a command that hangs is stopped after 30 seconds.
+- A control or log address with a user name or password is refused when the permit is written.
 - `frai draft` replaces only the gate section of `FRAI-SPEC.md`. Before, it could drop the sections after it. Unless that section is still the untouched template, the file as it was is kept as `FRAI-SPEC.before-draft.md`. A file it would write over (`--out`, `rai-gate-draft.md`) is kept the same way.
 - `frai demo`: tests a bundled test agent with two planted bugs, offline, in under a minute. `--fixed` for the build without them.
 - `frai init --permit`: writes `frai.permit.json` (agent, sandbox, who authorised the test, run budget, expiry, allowed hosts). Nothing runs without it. Plain `frai init` still writes `FRAI-SPEC.md`.
