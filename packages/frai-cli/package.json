@@ -16,7 +16,6 @@
   },
   "dependencies": {
     "commander": "^11.1.0",
-    "dotenv": "^16.5.0",
     "frai-claim": "^0.2.0",
     "frai-core": "^0.0.5",
     "frai-gate": "^0.0.4",

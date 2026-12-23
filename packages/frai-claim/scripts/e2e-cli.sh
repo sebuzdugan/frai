@@ -36,6 +36,9 @@ expect() {
 show() { grep -E -- "$1" "$WORK/last.txt" | sed 's/^/      /'; }
 wait_for() { for _ in $(seq 1 50); do curl -fs "$1" >/dev/null 2>&1 && return 0; sleep 0.2; done; return 1; }
 start_node_agent() { (cd "$APP" && exec npx --no-install frai demo-agent --port "$NODE_PORT" "$@") > "$WORK/node-agent.log" 2>&1 & PIDS+=($!); wait_for "http://127.0.0.1:$NODE_PORT/frai/info"; }
+# npx adds about 0.2 s to a call. The demo, the colour checks and the agent start go through the real
+# one; every other "npx [--prefix "$APP"] --no-install frai ..." below runs the command it would find.
+npx() { [ "$1" = --prefix ] && shift 2; shift 2; "$APP/node_modules/.bin/frai" "$@"; }
 stop_node_agent() { kill "${PIDS[${#PIDS[@]}-1]}" 2>/dev/null; wait "${PIDS[${#PIDS[@]}-1]}" 2>/dev/null; unset 'PIDS[${#PIDS[@]}-1]'; sleep 0.3; }
 
 echo "repo: $REPO"
@@ -53,12 +56,15 @@ say "2. install the tarballs into a fresh directory"
 mkdir -p "$APP" && cd "$APP" && npm init -y >/dev/null
 expect "npm install tarballs" 0 "added" -- npm install --no-audit --no-fund "$WORK"/tgz/*.tgz
 expect "installed frai is the packed one" 0 "frai-claim" -- node -e "const p=require('frai/package.json');console.log(p.version, Object.keys(p.dependencies).join(','))"
+node -e "const fs=require('fs'),p=require('path');const d='node_modules/frai-claim';const bad=fs.readdirSync(d).filter(f=>f.endsWith('.md')).flatMap(f=>[...fs.readFileSync(p.join(d,f),'utf8').matchAll(/\]\((?!https?:|#|mailto:)([^)#]+)/g)].map(m=>m[1]).filter(l=>!fs.existsSync(p.join(d,l))).map(l=>f+' -> '+l));console.log(bad.join('\n'));process.exit(bad.length?1:0)" > "$WORK/last.txt" && ok "every file the frai-claim docs link to is in the package" || { bad "the frai-claim docs link to files that are not in the package"; cat "$WORK/last.txt"; }
 
 say "3. npx frai demo (zero setup, offline, under 2 minutes)"
 START=$(date +%s)
-expect "frai demo" 0 "Fails" -- npx --no-install frai demo
+expect "frai demo" 0 "Fails" -- command npx --no-install frai demo
 echo "      took $(( $(date +%s) - START ))s"
 show "Verdict|waited|missing|logged|Missing|took|point-in-time"
+command npx --no-install frai demo 2>"$WORK/cut.txt" | head -3 >/dev/null
+[ "${PIPESTATUS[0]}" = 0 ] && ! [ -s "$WORK/cut.txt" ] && ok "npx frai demo | head -3 ends quietly" || { bad "npx frai demo | head -3 printed an error"; head -5 "$WORK/cut.txt"; }
 
 say "4. existing commands still work"
 expect "frai --help lists old and new commands" 0 "gate" -- npx --no-install frai --help
@@ -136,7 +142,7 @@ expect "frai verify tampered -> ✗ and exit 1" 1 "✗" -- npx --no-install frai
 show "✗|=>"
 
 say "10. a file signed with a FRAI test key"
-FIX="$APP/node_modules/frai-claim/fixtures"
+FIX="$REPO/packages/frai-claim/fixtures"   # not in the npm package: only people who write a second verifier need them
 expect "frai verify --keys -> FRAI issuer" 0 "FRAI \\(TEST KEY" -- npx --no-install frai verify "$FIX/frai-test-key.frai" --keys "$FIX/frai-test-keys.json"
 show "Signed by|Issuer|issuer|withheld|=>"
 expect "same file without the test keys -> ✗" 1 "✗" -- npx --no-install frai verify "$FIX/frai-test-key.frai"

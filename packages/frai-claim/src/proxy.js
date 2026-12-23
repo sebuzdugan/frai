@@ -9,7 +9,6 @@
  *
  * Each run gets its own unguessable path (/r/<token>), so a call is always tied to its run.
  */
-import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { fetchNoRedirect } from './adapter.js';
 import { nestedDeeperThan } from './canonical.js';
@@ -68,6 +67,7 @@ const send = (res, status, body) => {
  * @param {number} [o.timeoutMs]     upstream timeout
  */
 export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1', port = 0, publicUrl, timeoutMs = 15000 }) {
+  const { default: http } = await import('node:http'); // loaded by a test only: it slows every command's start
   const runs = new Map();
   let stray = 0;
   // Runs that are over (token to run ID), and the tool calls that came for one of them anyway.

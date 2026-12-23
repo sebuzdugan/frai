@@ -211,12 +211,24 @@ const SEAL_AGAIN: [string, string[], string[]][] = [
 ];
 
 describe.skipIf(!hasPython || !existsSync(CLI))('KX-7: every screen fits the terminal', () => {
-  it('at 52, 60, 80, 100 and 160 columns', () => {
+  it('at 52, 60, 80, 100 and 160 columns', async () => {
     const jobs = WIDTHS.flatMap((cols) => commands().map(([id, args]) => ({ id, cols, cwd: path.join(work, `w${cols}`), argv: [process.execPath, CLI, ...args], env })));
-    const r = spawnSync('python3', [PTY], { input: JSON.stringify({ jobs, parallel: 8 }), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    // Not spawnSync: this process also serves the key set, and has to answer while the jobs run.
+    const r = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      const child = spawn('python3', [PTY], { stdio: ['pipe', 'pipe', 'pipe'] });
+      const out: Buffer[] = [];
+      const err: Buffer[] = [];
+      child.stdout.on('data', (d) => out.push(d));
+      child.stderr.on('data', (d) => err.push(d));
+      child.on('error', reject);
+      child.on('close', (status) => resolve({ status, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }));
+      child.stdin.end(JSON.stringify({ jobs, parallel: 8 }));
+    });
     expect(r.status, r.stderr).toBe(0);
     const results: { id: string; cols: number; code: number; lines: [number, string][] }[] = JSON.parse(r.stdout);
     expect(results).toHaveLength(jobs.length);
+    // The supplied key set was really fetched: its screen is not the one for a set that did not answer.
+    for (const x of results.filter((j) => j.id === 'verify supplied key set')) expect(x.lines.map(([, l]) => l).join('\n')).not.toContain('Could not fetch');
     const wide: string[] = [];
     const noValue: string[] = [];
     for (const x of results) {

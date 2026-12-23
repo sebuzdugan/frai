@@ -7,7 +7,7 @@ The signed file that `frai seal` writes and `frai verify` re-checks. One format 
 
 A file says which claims were tested, the pass rule fixed before the first run, what every run looked like (as salted hashes, with runs disclosed or withheld), the counts, the verdict per claim (**Holds**, **Fails** or **Too close to call**) and who signed it. Anyone can re-check it offline. It is a point-in-time test of the listed claims and build, not a certification, audit, or legal opinion.
 
-JSON Schema: [`schema/frai-evidence-v1.schema.json`](schema/frai-evidence-v1.schema.json). Reference implementation: `src/verify.js`. Golden files: [`fixtures/`](fixtures/README.md).
+JSON Schema: [`schema/frai-evidence-v1.schema.json`](schema/frai-evidence-v1.schema.json). Reference implementation: `src/verify.js`. Golden files: [`fixtures/`](https://github.com/sebuzdugan/frai/tree/main/packages/frai-claim/fixtures).
 
 ## 1. Primitives
 

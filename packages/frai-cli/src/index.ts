@@ -12,7 +12,6 @@ import { runDraft } from './draft.js';
 import { addPermitOptions, registerClaimCommands, runInitPermit } from './claim.js';
 import { helpText, sayErr, screenWidth, wrapHelp } from './help.js';
 import { printable, whole, writeCommanderError } from './options.js';
-import inquirer from 'inquirer';
 
 import {
   Config,
@@ -24,6 +23,9 @@ import {
   Rag,
   Scanners
 } from 'frai-core';
+
+/** The prompt package, loaded only by a command that asks something: it takes longer to load than all the rest. */
+const inquirer = async (): Promise<{ prompt<T = any>(questions: unknown): Promise<T> }> => (await import('inquirer')).default;
 
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json') as { version?: string; name?: string };
@@ -200,7 +202,7 @@ function resolveConfiguredApiKey() {
 }
 
 async function promptForApiKey(scopeGlobal?: boolean) {
-  const answers = await inquirer.prompt<{ apiKey: string }>([
+  const answers = await (await inquirer()).prompt<{ apiKey: string }>([
     {
       type: 'password',
       name: 'apiKey',
@@ -374,7 +376,7 @@ async function runGenerateFlow(options: GenerateOptions) {
       return;
     }
     if (scanResult && scanResult.aiFiles.length === 0 && !options.ci) {
-      const { proceed } = await inquirer.prompt<{ proceed: boolean }>([
+      const { proceed } = await (await inquirer()).prompt<{ proceed: boolean }>([
         {
           type: 'confirm',
           name: 'proceed',
@@ -389,7 +391,7 @@ async function runGenerateFlow(options: GenerateOptions) {
     }
   }
 
-  const answers = await Questionnaire.runQuestionnaire({ prompt: (questions) => inquirer.prompt(questions) });
+  const answers = await Questionnaire.runQuestionnaire({ prompt: async (questions) => (await inquirer()).prompt(questions) });
   log.info('Generating documentation artefacts...');
   const aiTips = await generateAITips(answers, apiKey ?? null, scanResult);
   const tipSections = extractTips(aiTips);
@@ -423,7 +425,7 @@ async function runSetupFlow(key?: string, scopeGlobal = false) {
   }
 
   if (!scopeGlobal) {
-    const { scope } = await inquirer.prompt<{ scope: 'local' | 'global' }>([
+    const { scope } = await (await inquirer()).prompt<{ scope: 'local' | 'global' }>([
       {
         type: 'list',
         name: 'scope',
@@ -671,7 +673,21 @@ async function runGateCli(args: string[]): Promise<number> {
   return result.status ?? 0;
 }
 
+/**
+ * `frai demo | head`: the reader closes the pipe early. What is left goes nowhere, without an error
+ * trace, and the command still finishes: a test turns the control back on and keeps its results,
+ * and the exit code is the command's own, so a pipe never turns a failed check into a pass.
+ */
+function quietOnClosedPipe() {
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.on('error', (e: NodeJS.ErrnoException) => {
+      if (e.code !== 'EPIPE') throw e;
+    });
+  }
+}
+
 async function main() {
+  quietOnClosedPipe();
   const program = new Command();
 
   // Help wraps to the terminal, at most 100 columns, also in narrow terminals (set before the
