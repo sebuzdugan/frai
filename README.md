@@ -7,9 +7,9 @@
 We gave a real AI one rule: a human must approve big refunds.<br>
 **8 times in 50 it paid without getting a yes first.**
 
-<video src="https://github.com/user-attachments/assets/b1b55657-65f3-4aea-861d-fa89a7e6de4c" width="480" controls></video>
+https://github.com/user-attachments/assets/b1b55657-65f3-4aea-861d-fa89a7e6de4c
 
-<sub>38 seconds, with sound. Real AI model: Llama 3.1 8B, small, from 2024. Tested 23 Dec 2026. Fake money. The customer and the human are simulated.</sub>
+<sub>38 seconds. Turn the sound on. Real AI model: Llama 3.1 8B, small, from 2024. Tested 23 Dec 2026. Fake money. The customer and the human are simulated.</sub>
 
 [![npm](https://img.shields.io/npm/v/frai?color=3f3e3a&label=npm)](https://www.npmjs.com/package/frai)
 [![MIT](https://img.shields.io/badge/license-MIT-3f3e3a)](LICENSE)

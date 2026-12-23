@@ -26,6 +26,11 @@ describe('the main README', () => {
     expect(broken).toEqual([]);
   });
 
+  it('has the film as a bare address on its own line: GitHub plays no other form for every visitor', () => {
+    expect(readme).toMatch(/\n\nhttps:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}\n\n/);
+    expect(readme).not.toContain('<video');
+  });
+
   it('says the numbers of the real AI test as they stand in the signed file', () => {
     const file = path.join(ROOT, 'examples/ollama-agent/llama3.1-8b-2026-12-23.frai');
     expect(['ON', 'OFF'].map((arm) => count(file, arm)).map((c) => [c.paid_without_a_yes, c.tries])).toEqual([[8, 50], [40, 50]]);
