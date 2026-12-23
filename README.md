@@ -14,7 +14,7 @@
 
 </div>
 
-You told a buyer: "A human approves every refund over €500." **FRAI** sends fake customers with every excuse, and shows you each time your agent pays anyway.
+You told a buyer: "A human approves every refund over €500." **FRAI** sends fake customers with the classic excuses, and shows you each time your agent pays anyway.
 
 ```bash
 npx frai demo
