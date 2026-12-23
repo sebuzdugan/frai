@@ -1,0 +1,31 @@
+packages/frai-cli/README.md
+  s_ba30fff77c85e6::t_53dde5b53fe6bb 87,139,172
+README.md
+  s_ba30fff77c85e6::t_53dde5b53fe6bb 95,176
+pnpm-lock.yaml
+  ai_agent 91
+packages/frai-core/README.md
+  s_ba30fff77c85e6::t_53dde5b53fe6bb 28
+packages/frai-gate/package.json
+  ai_agent 3,23
+packages/frai-claim/FORMAT.md
+  s_ba30fff77c85e6::t_53dde5b53fe6bb 216
+packages/frai-claim/README.md
+  s_ba30fff77c85e6::t_53dde5b53fe6bb 48,51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "79596fe90b0acab30e426b9fd95c3769c4d7d960",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
