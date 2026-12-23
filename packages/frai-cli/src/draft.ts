@@ -161,13 +161,13 @@ export async function runDraft(options: DraftOptions = {}): Promise<number> {
     : {};
   // Said before anything is asked of an AI, so its answers are not lost for a name.
   const out = path.resolve(root, options.out ?? 'rai-gate-draft.md');
-  if (existsSync(out) && statSync(out).isDirectory()) {
-    console.error(`\n  ${options.out} is a folder, so nothing was drafted. Name a file with --out.\n`);
+  if (!options.print && existsSync(out) && statSync(out).isDirectory()) {
+    console.error(`\n  ${path.relative(root, out)} is a folder, so nothing was drafted. Name a file with --out.\n`);
     return 1;
   }
   let folder = path.dirname(out);
   while (!existsSync(folder)) folder = path.dirname(folder);
-  if (!statSync(folder).isDirectory()) {
+  if (!options.print && !statSync(folder).isDirectory()) {
     console.error(`\n  ${path.relative(root, folder)} is a file, not a folder, so nothing was drafted. Choose another name with --out.\n`);
     return 1;
   }

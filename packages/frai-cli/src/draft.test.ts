@@ -24,9 +24,10 @@ describe('frai draft says where the code goes', () => {
     root = mkdtempSync(path.join(tmpdir(), 'frai-draft-'));
     writeFileSync(path.join(root, 'chat.js'), 'import OpenAI from "openai";\nnew OpenAI();\n');
     said = '';
-    vi.spyOn(console, 'log').mockImplementation((s = '') => {
-      said += `${s}\n`.replace(/\x1b?\[\d+m/g, '');
-    });
+    for (const say of ['log', 'error'] as const)
+      vi.spyOn(console, say).mockImplementation((s = '') => {
+        said += `${s}\n`.replace(/\x1b?\[\d+m/g, '');
+      });
     vi.stubGlobal('fetch', sent);
     for (const name of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) vi.stubEnv(name, '');
     for (const mock of [ownClaude, answer, sent]) mock.mockClear();
@@ -52,14 +53,23 @@ describe('frai draft says where the code goes', () => {
   it('--out that names a folder is said before anything is asked', async () => {
     mkdirSync(path.join(root, 'docs'));
     expect(await draft({ yes: true, print: false, out: 'docs' })).toBe(1);
+    expect(said).toContain('docs is a folder, so nothing was drafted');
+    expect(sent).not.toHaveBeenCalled();
     expect(existsSync(path.join(root, 'rai-gate-draft.md'))).toBe(false);
+  });
+
+  it('a folder under the usual name is named, and does not matter when the draft is only printed', async () => {
+    mkdirSync(path.join(root, 'rai-gate-draft.md'));
+    expect(await draft({ yes: true, print: false })).toBe(1);
+    expect(said).toContain('rai-gate-draft.md is a folder, so nothing was drafted');
+    expect(await draft({ yes: true, print: true })).toBe(0);
   });
 
   it('--out inside a file is said before anything is asked', async () => {
     writeFileSync(path.join(root, 'README.md'), 'Ours.\n');
     expect(await draft({ yes: true, print: false, out: 'README.md/sub/x.md' })).toBe(1);
     expect(readFileSync(path.join(root, 'README.md'), 'utf8')).toBe('Ours.\n');
-    expect(said).not.toContain('frai.cc');
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it('a folder named with --out is made, so the answers are not lost', async () => {
