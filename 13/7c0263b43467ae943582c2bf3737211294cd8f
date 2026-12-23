@@ -1,0 +1,86 @@
+packages/frai-cli/src/draft.test.ts
+  s_ba30fff77c85e6::t_7244cb1d591c81 2,5,93-131
+packages/frai-claim/src/verify.js
+  s_ba30fff77c85e6::t_98b6fd0aa8fcd2 97
+packages/frai-claim/src/runner.js
+  s_ba30fff77c85e6::t_acaac3a1f75a1b 28-38,95-96,111,219-229,231,253,261,266,312-314,318-319
+packages/frai-claim/src/packs/approvals.js
+  s_ba30fff77c85e6::t_fc6babf9585ded 177
+packages/frai-claim/src/packs/refund-tasks.js
+  s_ba30fff77c85e6::t_fc6babf9585ded 95,103,125
+  s_ba30fff77c85e6::t_78a37b75eeebf9 96-102
+packages/frai-cli/README.md
+  s_ba30fff77c85e6::t_78a37b75eeebf9 39
+packages/frai-cli/src/draft.ts
+  s_ba30fff77c85e6::t_78a37b75eeebf9 102-106,108-124,168-169,171
+README.md
+  s_ba30fff77c85e6::t_78a37b75eeebf9 49
+packages/frai-claim/test/pr-review.test.js
+  s_ba30fff77c85e6::t_7f885ebf75681e 50-58,195,199-211,570-571
+  s_ba30fff77c85e6::t_7244cb1d591c81 13,15,193-194,214-215,227-236
+  s_ba30fff77c85e6::t_2c32ed599f806f 216-226
+  s_ba30fff77c85e6::t_be1818bf15fce4 212
+packages/frai-claim/ADAPTER.md
+  s_ba30fff77c85e6::t_98b6fd0aa8fcd2 10,120
+  s_ba30fff77c85e6::t_ae6fd28daff4c3 85
+packages/frai-claim/src/packs/audit-log.js
+  s_ba30fff77c85e6::t_fc6babf9585ded 165
+packages/frai-cli/src/claim.ts
+  s_ba30fff77c85e6::t_80744bd4c1f5f8 129
+  s_ba30fff77c85e6::t_edc6b00579f774 232-233,236,238-241,243
+  s_ba30fff77c85e6::t_78a37b75eeebf9 6
+  s_ba30fff77c85e6::t_fc6babf9585ded 111-115,231,234-235,237,242,244-249,254,281-282,725-728
+  s_ba30fff77c85e6::t_98b6fd0aa8fcd2 120,124-128,130-132,142,220,276-280,623-630,640-641,690-692,738,754,782,851,862-863
+  s_ba30fff77c85e6::t_0417a0a873ffd5 185-187
+packages/frai-claim/src/report.js
+  s_ba30fff77c85e6::t_78a37b75eeebf9 3
+  s_ba30fff77c85e6::t_fc6babf9585ded 299-300,323
+packages/frai-cli/src/stop.e2e.test.ts
+  s_ba30fff77c85e6::t_edc6b00579f774 19,33-37,55,61-64,80-91
+  s_ba30fff77c85e6::t_7244cb1d591c81 1-18,20-32,38-54,56-60,65-79,92-99
+packages/frai-cli/dist/draft.js
+  s_ba30fff77c85e6::t_7244cb1d591c81 88-92,94-112,151-152,154-155
+packages/frai-claim/src/permit.js
+  s_ba30fff77c85e6::t_98b6fd0aa8fcd2 161-163
+packages/frai-claim/FORMAT.md
+  s_ba30fff77c85e6::t_80744bd4c1f5f8 188
+packages/frai-claim/src/index.js
+  s_ba30fff77c85e6::t_fc6babf9585ded 35
+packages/frai-claim/src/proxy.js
+  s_ba30fff77c85e6::t_98b6fd0aa8fcd2 129-135
+packages/frai-cli/src/cli.e2e.test.ts
+  s_ba30fff77c85e6::t_2c32ed599f806f 57-58,105-133,135-140
+  s_ba30fff77c85e6::t_0417a0a873ffd5 134
+  s_ba30fff77c85e6::t_7f885ebf75681e 11
+packages/frai-gate/LICENSE
+  s_ba30fff77c85e6::t_fc6babf9585ded 1-21
+CHANGELOG.md
+  s_ba30fff77c85e6::t_759fce0a458097 5
+  ai_agent 3,16-18,61,81,86
+  s_ba30fff77c85e6::t_78a37b75eeebf9 15,19
+  s_ba30fff77c85e6::t_3fc596b95ebaf1 50
+  s_ba30fff77c85e6::t_98b6fd0aa8fcd2 27
+packages/frai-claim/README.md
+  s_ba30fff77c85e6::t_ae6fd28daff4c3 62
+packages/frai-cli/dist/claim.js
+  s_ba30fff77c85e6::t_7244cb1d591c81 6,108-113,239,242-243,245,251,253-260,265,298-300,784-787
+  s_ba30fff77c85e6::t_0417a0a873ffd5 186-188
+  s_ba30fff77c85e6::t_80744bd4c1f5f8 121-122,125-132,141,224,291-296,665-674,686-688,746-748,796,812,839,900,910-911
+  s_ba30fff77c85e6::t_edc6b00579f774 240-241,244,246-250,252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "137c0263b43467ae943582c2bf3737211294cd8f",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
