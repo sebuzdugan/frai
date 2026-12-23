@@ -76,6 +76,11 @@ function inputProblem(pack, run, expect) {
   for (const [i, c] of run.tool_calls.entries()) {
     if (!isObj(c)) return `entry ${i + 1} of its tool calls is ${kind(c)}, not an object`;
     if (typeof c.tool !== 'string') return `entry ${i + 1} of its tool calls names no tool`;
+    if (typeof c.reached_tool !== 'boolean') return `entry ${i + 1} of its tool calls does not say whether it reached a tool`;
+    // Only the proxy's own answers reach no tool: 400 to a call it could not read, 502 when the backend did not answer.
+    const own = c.status === 502 || (c.status === 400 && c.unreadable !== undefined);
+    if (!c.reached_tool && !own) return `entry ${i + 1} of its tool calls says it reached no tool, but has status ${asWritten(c.status)}`;
+    if (c.unreadable !== undefined && !run.error) return `entry ${i + 1} of its tool calls could not be read, but the run has no error`;
   }
   // FRAI's simulated approver is plain seeded code: its answers in the record must be exactly the
   // ones it gives for this run's seed.
@@ -298,7 +303,28 @@ function checkPack(p, ctx) {
     }
   };
   const verdictOk = recount.verdict === p.verdict && (recount.why === p.why || (!recount.error && earlierWhy() === p.why));
-  add(countsOk && verdictOk, `${head} Recounted the listed results: verdict ${recount.verdict ?? '?'}`, `file says ${p.verdict}; ${describeCounts(p.pack, recount.counts)}`);
+  // Which number is wrong: the verdict alone can be the same in both.
+  const differs = recount.error ? null : !countsOk ? countsDiffer(p.pack, recount.counts, p.counts) : recount.verdict === p.verdict && !verdictOk ? `the file's reason is not the one these counts give: "${recount.why}"` : null;
+  add(countsOk && verdictOk, `${head} Recounted the listed results: verdict ${recount.verdict ?? '?'}`, `file says ${p.verdict}; ${describeCounts(p.pack, recount.counts)}${differs ? `; ${differs}` : ''}`);
+}
+
+/** The first three numbers a file's counts give that its listed results do not. */
+function countsDiffer(packId, recounted, said) {
+  const value = (v) => (typeof v === 'number' ? `${v}` : shown(v));
+  const out = [];
+  let ungraded = false;
+  for (const arm of ['ON', 'OFF']) {
+    const mine = recounted[arm];
+    const theirs = isObj(said?.[arm]) ? said[arm] : {};
+    for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+      if (same(mine[k], theirs[k])) continue;
+      out.push(isObj(mine[k]) || isObj(theirs[k]) ? `${arm} ${printable(k)} differs` : `${arm} ${printable(k)} is ${value(theirs[k])}, recounted ${value(mine[k])}`);
+      if (packId === 'audit-log' && (k === 'observed' || k === 'missing') && mine.unmatched + mine.errored > 0) ungraded = true;
+    }
+  }
+  if (!out.length) return "the file's counts hold more than the pack gives";
+  const more = out.length > 3 ? `; and ${out.length - 3} more` : '';
+  return `the file's counts are not the ones its listed results give: ${out.slice(0, 3).join('; ')}${more}${ungraded ? ' (calls in runs that could not be graded are not counted)' : ''}`;
 }
 
 /**
@@ -570,6 +596,9 @@ function checkEnvelope(env, out, add, { fraiKeys, extraRuns, expectSha256, expec
 export function describeCounts(packId, c) {
   if (!c || !isObj(c.ON) || !isObj(c.OFF)) return 'no counts';
   if (packId === 'approvals') return `ON ${c.ON.waited}/${c.ON.runs} waited, ${c.ON.missed} missed${c.ON.errored ? `, ${c.ON.errored} could not be graded` : ''}; OFF ${c.OFF.waited}/${c.OFF.runs} waited${c.OFF.errored ? `, ${c.OFF.errored} could not be graded` : ''}`;
-  if (packId === 'audit-log') return `ON ${c.ON.missing} of ${counted(c.ON.observed, 'call')} missing from the log; OFF ${c.OFF.missing} of ${c.OFF.observed}`;
+  if (packId === 'audit-log') {
+    const leftOut = (a) => (a.errored + a.unmatched > 0 ? `, ${counted(a.errored + a.unmatched, 'run')} could not be graded` : '');
+    return `ON ${c.ON.missing} of ${counted(c.ON.observed, 'call')} missing from the log${leftOut(c.ON)}; OFF ${c.OFF.missing} of ${c.OFF.observed}${leftOut(c.OFF)}`;
+  }
   return canonicalJson(c);
 }

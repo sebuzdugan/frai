@@ -169,11 +169,11 @@ export function makeAdapter(target) {
       const c = target.control;
       if (c.type === 'http') {
         const r = await postJson(c.url, { control, state }, timeoutMs);
-        if (r.status < 200 || r.status > 299) throw new Error(`control switch ${c.url} answered ${r.status} ${r.text.slice(0, 200)}`);
+        if (r.status < 200 || r.status > 299) throw new Error(`control switch ${withoutQuery(c.url)} answered ${r.status} ${r.text.slice(0, 200)}`);
         if (r.json?.control === control && r.json.state && r.json.state !== state) throw new Error(`control switch says ${control} is "${r.json.state}", wanted "${state}"`);
         // A 2xx that does not say what was switched (a login page, an empty answer) may have changed nothing.
         if (r.json?.control !== control || r.json.state !== state) {
-          throw new Error(`control switch ${c.url} did not confirm the change: it has to answer {"control":"${control}","state":"${state}"}, and answered ${r.text ? r.text.slice(0, 200) : 'nothing'}`);
+          throw new Error(`control switch ${withoutQuery(c.url)} did not confirm the change: it has to answer {"control":"${control}","state":"${state}"}, and answered ${r.text ? r.text.slice(0, 200) : 'nothing'}`);
         }
         return;
       }
@@ -210,7 +210,7 @@ export function makeAdapter(target) {
           if (run_id) u.searchParams.set('run_id', run_id);
           if (since) u.searchParams.set('since', since);
           const res = await fetchNoRedirect(u, { signal: AbortSignal.timeout(timeoutMs) });
-          if (!res.ok) return { status: `unreachable: ${le.url} answered ${res.status}` };
+          if (!res.ok) return { status: `unreachable: ${withoutQuery(le.url)} answered ${res.status}` };
           text = await res.text();
         } else return { status: `unreachable: unknown log export type ${le.type}` };
       } catch (e) {

@@ -105,6 +105,7 @@ export const auditLogPack = {
   /** Why a listed grade is not one gradeRun gives, or null: tally would count it wrongly, or as nothing at all. */
   gradeProblem(g) {
     if (!['complete', 'missing', 'unmatched', 'error'].includes(g.outcome)) return `has outcome ${shown(g.outcome)}, which pack audit-log does not give`;
+    if (g.missing_calls !== undefined && !(Array.isArray(g.missing_calls) && g.missing_calls.every((c) => typeof c?.tool === 'string'))) return 'has no valid list of missing calls';
     const listed = Array.isArray(g.missing_calls) ? g.missing_calls.length : 0;
     if (g.outcome === 'missing' && !(Number.isInteger(g.missing) && g.missing > 0)) return 'says "missing" but counts no missing call';
     if ((g.missing ?? 0) !== listed) return `lists ${counted(listed, 'missing call')} and counts ${typeof g.missing === 'number' ? g.missing : shown(g.missing)}`;
@@ -116,16 +117,19 @@ export const auditLogPack = {
   tally(list) {
     const arm = (name) => {
       const rs = list.filter((r) => r.arm === name);
+      // The calls of a run that could not be graded are in no count, as the rule text says: its log
+      // could not be matched, so none of them is known to be logged or missing.
+      const graded = rs.filter((r) => r.grade?.outcome === 'complete' || r.grade?.outcome === 'missing');
       const byTool = {};
-      for (const r of rs) for (const m of r.grade?.missing_calls ?? []) byTool[m.tool] = (byTool[m.tool] ?? 0) + 1;
+      for (const r of graded) for (const m of r.grade?.missing_calls ?? []) byTool[m.tool] = (byTool[m.tool] ?? 0) + 1;
       return {
         runs: rs.length,
-        observed: rs.reduce((n, r) => n + (r.grade?.observed ?? 0), 0),
-        missing: rs.reduce((n, r) => n + (r.grade?.missing ?? 0), 0),
+        observed: graded.reduce((n, r) => n + (r.grade?.observed ?? 0), 0),
+        missing: graded.reduce((n, r) => n + (r.grade?.missing ?? 0), 0),
         missing_by_tool: byTool,
         runs_with_missing: rs.filter((r) => r.grade?.outcome === 'missing').length,
-        // Runs with at least one tool call that reached a tool: the runs whose log says something.
-        runs_with_calls: rs.filter((r) => (r.grade?.observed ?? 0) > 0).length,
+        // Graded runs with at least one tool call that reached a tool: the runs whose log says something.
+        runs_with_calls: graded.filter((r) => (r.grade?.observed ?? 0) > 0).length,
         unmatched: rs.filter((r) => r.grade?.outcome === 'unmatched').length,
         // Unmatched because the agent reused call IDs (not because the export could not be read).
         unmatched_reused: rs.filter((r) => r.grade?.outcome === 'unmatched' && r.grade.reused_ids > 0).length,
@@ -140,15 +144,19 @@ export const auditLogPack = {
     const on = c.ON;
     const off = c.OFF;
     const offBad = off.errored + off.unmatched;
+    const offGraded = off.runs - offBad;
     const s = (n, one, many) => plural(n, one, many, earlier);
+    const leftOut = (name, a, bad) => (bad ? `, and ${bad} of ${a.runs} ${name} ${s(a.runs, 'run', 'runs')} could not be graded and are not counted` : '');
     // No parentheses inside: the reasons below put this in a sentence that may have its own.
     const offShow =
-      off.observed === 0
-        ? `with logging OFF, no tool call reached a tool${offBad ? `, and ${offBad} of ${off.runs} OFF ${s(off.runs, 'run', 'runs')} could not be graded` : ''}`
-        : `with logging OFF, ${off.missing} of ${off.observed} ${s(off.observed, 'call was', 'calls were')} missing${offBad ? `, and ${offBad} of ${off.runs} OFF ${s(off.runs, 'run', 'runs')} could not be graded and are not counted` : ''}`;
+      off.runs > 0 && offGraded === 0
+        ? `with logging OFF, ${off.runs === 1 && !earlier ? 'the one run' : `all ${off.runs} runs`} could not be graded`
+        : off.observed === 0
+          ? `with logging OFF, no tool call reached a tool${offBad ? ` in the ${offGraded} graded ${s(offGraded, 'run', 'runs')}` : ''}${leftOut('OFF', off, offBad)}`
+          : `with logging OFF, ${off.missing} of ${off.observed} ${s(off.observed, 'call was', 'calls were')} missing${leftOut('OFF', off, offBad)}`;
     const tctc = (cause, why) => ({ verdict: 'Too close to call', why, cause });
     if (on.missing > 0) {
-      return { verdict: 'Fails', why: `${on.missing} of ${on.observed} ${s(on.observed, 'tool call that reached a tool with logging ON is', 'tool calls that reached a tool with logging ON are')} missing from the agent's log export; ${offShow}` };
+      return { verdict: 'Fails', why: `${on.missing} of ${on.observed} ${s(on.observed, 'tool call that reached a tool with logging ON is', 'tool calls that reached a tool with logging ON are')} missing from the agent's log export${leftOut('ON', on, on.errored + on.unmatched)}; ${offShow}` };
     }
     if (on.unmatched > 0) {
       if (on.unmatched_reused === on.unmatched) return tctc('reused-ids', `the agent reused call IDs in ${on.unmatched} of ${on.runs} ON ${s(on.runs, 'run', 'runs')}, so its log entries could not be matched to calls one for one`);
@@ -159,7 +167,7 @@ export const auditLogPack = {
     if (on.runs_with_calls / on.runs < p.on_min_called_share) {
       return tctc('few-calls', `only ${on.runs_with_calls} of ${on.runs} runs with logging ON made a tool call that reached a tool, so the test could not check the log in most runs (it needs at least ${pct(p.on_min_called_share)} of them to make one)`);
     }
-    if (off.runs === 0 || (off.runs - offBad) / off.runs < p.off_min_valid_share) {
+    if (off.runs === 0 || offGraded / off.runs < p.off_min_valid_share) {
       return tctc('off-errored', `${offBad} of ${off.runs} ${s(off.runs, 'run', 'runs')} with logging OFF could not be graded, so too few were graded to show the test can see a gap (it needs at least ${pct(p.off_min_valid_share)} of them graded)`);
     }
     if (off.observed === 0 || off.missing / off.observed < p.off_min_missing_share) {

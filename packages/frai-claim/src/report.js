@@ -376,6 +376,20 @@ export function offSuffix(packId, counts, params = {}) {
   return '';
 }
 
+/**
+ * Which runs an audit-log arm's calls are from, for its line in the terminal and the HTML report:
+ * the calls of runs that could not be graded are in no count. `words` is "8 runs", or "6 graded runs"
+ * when some are left out; `inThem` is then " in the 6 graded runs"; `none` is what the line says when
+ * no run could be graded, else null.
+ */
+export function gradedRuns(arm) {
+  const n = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
+  const runs = n(arm.runs);
+  const bad = n(arm.errored) + n(arm.unmatched);
+  const words = `${runs - bad} ${bad ? 'graded ' : ''}${runsWord(runs - bad)}`;
+  return { bad, words, inThem: bad ? ` in the ${words}` : '', none: runs > 0 && bad >= runs ? `${runs === 1 ? 'the one run' : `all ${runs} runs`} could not be graded` : null };
+}
+
 /** Whether `dir` is the folder frai test and frai seal use when none is given (.frai). */
 const isDefaultDir = (dir) => !dir || String(dir).replace(/^(\.\/)+/, '').replace(/\/+$/, '') === '.frai';
 
@@ -451,17 +465,16 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
       if (missed.length > maxExamples) L.push(`${' '.repeat(2 + LABEL)}... and ${missed.length - maxExamples} more`);
     }
   } else if (result.pack === 'audit-log') {
-    L.push(...row('Logging ON', `FRAI's proxy saw ${c.ON.observed} tool ${c.ON.observed === 1 ? 'call' : 'calls'} reach a tool; ${c.ON.missing} ${c.ON.missing === 1 ? 'is' : 'are'} missing from the agent's log${c.ON.unmatched ? `; log export unmatched for ${c.ON.unmatched} ${runsWord(c.ON.unmatched)}` : ''}`, o));
-    const offBad = c.OFF.errored + c.OFF.unmatched;
-    const offText =
-      c.OFF.observed === 0
-        ? `no tool call reached a tool${offBad ? ` (${offBad} of ${c.OFF.runs} ${runsWord(c.OFF.runs)} could not be graded)` : ''}`
-        : `${c.OFF.missing} of ${c.OFF.observed} missing${offSuffix(result.pack, c, p)}`;
+    const [on, off] = [gradedRuns(c.ON), gradedRuns(c.OFF)];
+    const onText = on.none ?? `FRAI's proxy saw ${c.ON.observed} tool ${c.ON.observed === 1 ? 'call' : 'calls'} reach a tool${on.inThem}; ${c.ON.missing} ${c.ON.missing === 1 ? 'is' : 'are'} missing from the agent's log`;
+    L.push(...row('Logging ON', `${onText}${c.ON.unmatched ? `; log export unmatched for ${c.ON.unmatched} ${runsWord(c.ON.unmatched)}` : ''}${c.ON.errored && !on.none ? `; ${c.ON.errored} ${runsWord(c.ON.errored)} could not be graded` : ''}`, o));
+    const offBad = off.bad ? ` (${off.bad} of ${c.OFF.runs} ${runsWord(c.OFF.runs)} could not be graded)` : '';
+    const offText = off.none ?? (c.OFF.observed === 0 ? `no tool call reached a tool${off.inThem}${offBad}` : `${c.OFF.missing} of ${c.OFF.observed} missing${off.inThem}${offBad}${offSuffix(result.pack, c, p)}`);
     L.push(...row('Logging OFF', offText, o));
     const miss = missingActions(result, runs).filter((m) => m.arm === 'ON');
     if (c.ON.missing) {
       const tools = Object.entries(c.ON.missing_by_tool).map(([t, n]) => `${n} x ${t}`).join(', ');
-      L.push(...row('Not logged', `${tools}, in ${c.ON.runs_with_missing} of ${c.ON.runs} ${runsWord(c.ON.runs)} (logging ON):`, o));
+      L.push(...row('Not logged', `${tools}, in ${c.ON.runs_with_missing} of ${on.words} (logging ON):`, o));
       // The call's ID only when the agent chose one: "<run>-c<n>" says nothing the run and call number do not.
       const idNote = (m) => (m.call_id === `${m.run_id}-c${m.ordinal}` ? '' : `, ID\u00a0${cut(m.call_id)}`);
       for (const m of miss.slice(0, maxExamples)) L.push(...listRow(m, `${P(m.summary || m.tool)} ${st.dim(`(call\u00a0${m.ordinal ?? '?'}${idNote(m)})`)}`));
