@@ -7,8 +7,12 @@ import { createRequire } from 'module';
 import { Command, Option } from 'commander';
 import { runReview } from './review.js';
 import { runDraft } from './draft.js';
-import inquirer from 'inquirer';
+import { addPermitOptions, registerClaimCommands, runInitPermit } from './claim.js';
+import { helpText, sayErr, screenWidth, wrapHelp } from './help.js';
+import { printable, whole, writeCommanderError } from './options.js';
 import { Config, Documents, Eval, Finetune, Providers, Questionnaire, Rag, Scanners } from 'frai-core';
+/** The prompt package, loaded only by a command that asks something: it takes longer to load than all the rest. */
+const inquirer = async () => (await import('inquirer')).default;
 const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
 const DOC_FILENAMES = ['checklist.md', 'model_card.md', 'risk_file.md'];
@@ -135,7 +139,7 @@ function resolveConfiguredApiKey() {
     return Config.getGlobalApiKey();
 }
 async function promptForApiKey(scopeGlobal) {
-    const answers = await inquirer.prompt([
+    const answers = await (await inquirer()).prompt([
         {
             type: 'password',
             name: 'apiKey',
@@ -285,7 +289,7 @@ async function runGenerateFlow(options) {
             return;
         }
         if (scanResult && scanResult.aiFiles.length === 0 && !options.ci) {
-            const { proceed } = await inquirer.prompt([
+            const { proceed } = await (await inquirer()).prompt([
                 {
                     type: 'confirm',
                     name: 'proceed',
@@ -299,7 +303,7 @@ async function runGenerateFlow(options) {
             }
         }
     }
-    const answers = await Questionnaire.runQuestionnaire({ prompt: (questions) => inquirer.prompt(questions) });
+    const answers = await Questionnaire.runQuestionnaire({ prompt: async (questions) => (await inquirer()).prompt(questions) });
     log.info('Generating documentation artefacts...');
     const aiTips = await generateAITips(answers, apiKey ?? null, scanResult);
     const tipSections = extractTips(aiTips);
@@ -326,7 +330,7 @@ async function runSetupFlow(key, scopeGlobal = false) {
         return;
     }
     if (!scopeGlobal) {
-        const { scope } = await inquirer.prompt([
+        const { scope } = await (await inquirer()).prompt([
             {
                 type: 'list',
                 name: 'scope',
@@ -488,8 +492,9 @@ async function handleCompatibilityOptions(options) {
     await runGenerateFlow(options);
 }
 /**
- * The gate's own workflow checks only the spec. With frai installed, CI can check more: the gate,
- * AI code without a spec, and a spec that no longer names the AI the code uses. It stays offline
+ * The gate's own workflow checks only the spec. With frai installed, CI can check more: AI code
+ * with no notice in it, a spec that says users are told when the code does not, the gate, AI code
+ * without a spec, and a spec that no longer names the AI the code uses. It stays offline
  * so a network hiccup never fails a build; the live-site check is one flag away.
  */
 function upgradeWorkflow(specFile) {
@@ -503,13 +508,16 @@ function upgradeWorkflow(specFile) {
     const upgraded = text
         .replace('      # Blocks the build until every Responsible AI Gate check in the spec is answered.\n', '')
         .replace(gateLine, [
-        '      # Fails when the spec has unanswered questions, when AI code has no spec, or when the',
-        '      # spec no longer names an AI provider the code uses. To also fail when the live site',
-        '      # has no AI notice, replace --offline with --url https://your.site',
+        '      # Fails when AI code has no notice telling people it is AI, when the spec says users',
+        '      # are told but the code shows no notice, when AI code has no spec, when the spec has',
+        '      # unanswered questions, or when the spec no longer names an AI provider the code uses.',
+        '      # Notice shown outside this repo (a hosted widget\'s settings)? Add',
+        '      # --notice-elsewhere "<where>"; CI prints it on every run.',
+        '      # To also fail when the live site has no AI notice, replace --offline with --url https://your.site',
         `      - run: npx frai@latest --ci --offline${specFile === 'FRAI-SPEC.md' ? '' : ` --spec ${specFile}`}`,
     ].join('\n'));
     fs.writeFileSync(file, upgraded);
-    console.log('CI will run: npx frai@latest --ci --offline (gate, missing spec, out-of-date spec).');
+    console.log('CI will run: npx frai@latest --ci --offline (notice in code, spec matches code, gate, missing spec, out-of-date spec).');
 }
 /** Writes the frai CI workflow when the repo has none, or upgrades the gate-only one. */
 function ensureWorkflow(specFile) {
@@ -558,11 +566,30 @@ async function runGateCli(args) {
     const result = spawnSync(process.execPath, [gateCli, ...args], { stdio: 'inherit' });
     return result.status ?? 0;
 }
+/**
+ * `frai demo | head`: the reader closes the pipe early. Or the terminal window is closed (EIO). What is left goes nowhere, without an error
+ * trace, and the command still finishes: a test turns the control back on and keeps its results,
+ * and the exit code is the command's own, so a pipe never turns a failed check into a pass.
+ */
+function quietOnClosedPipe() {
+    for (const stream of [process.stdout, process.stderr]) {
+        stream.on('error', (e) => {
+            if (e.code !== 'EPIPE' && e.code !== 'EIO')
+                throw e;
+        });
+    }
+}
 async function main() {
+    quietOnClosedPipe();
     const program = new Command();
+    // Help wraps to the terminal, at most 100 columns, also in narrow terminals (set before the
+    // commands are added, so each of them inherits it).
+    program.configureHelp({ helpWidth: screenWidth(), wrap: wrapHelp });
+    // Commander's errors (a bad number, an unknown option) in plain words, wrapped to stderr.
+    program.configureOutput({ outputError: writeCommanderError });
     program
         .name('frai')
-        .description('Checks whether your product tells people it uses AI, and what to fix.')
+        .description('Tests the Yes answers you gave about your AI agent (start with: npx frai demo), and checks whether your product tells people it uses AI.')
         .version(pkg.version ?? '0.0.0')
         .usage('[options] [command]')
         .option('--ci', 'Exit 1 when something needs fixing (CI)')
@@ -581,11 +608,14 @@ async function main() {
         .option('--offline', 'Skip the hosted site check')
         .option('--spec <file>', 'Spec file, when it is not FRAI-SPEC.md')
         .option('--any-language', 'Also read notices in languages the rules do not: sends UI strings (no code) to frai.cc')
+        .option('--notice-elsewhere <where>', 'The AI notice is shown outside this repo (e.g. a hosted widget\'s settings): say where. CI trusts it and prints it')
         .argument('[command]')
-        .action(async (unknown, options) => {
+        .action(async (unknown, options, cmd) => {
         // "frai chek example.com" or "frai ci" must not quietly run a review and pass.
         if (unknown) {
-            console.error(`Unknown command: ${unknown}. Run "frai --help" for the list. Did you mean "frai check ${unknown}" or "frai --ci"?`);
+            const site = [unknown, ...(cmd?.args ?? [])].find((a) => /^[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(a));
+            sayErr('', `Unknown command: ${unknown}. Run npx frai --help for the list.`);
+            sayErr('Next: ', site ? `npx frai check ${site}   (check whether a site tells people it uses AI)` : unknown === 'ci' ? 'npx frai --ci   (review this project, exit 1 when something needs fixing)' : 'npx frai demo   (see the claim kit work on a bundled test agent)');
             process.exitCode = 1;
             return;
         }
@@ -593,7 +623,15 @@ async function main() {
             options.exportPdf || options.showConfig || options.update);
         if (!usedLegacyFlag) {
             // Bare `frai` (or `frai --ci`) reviews the project: scan, site check, gate, next step.
-            const code = await runReview({ url: options.url, json: options.json, ci: options.ci, offline: options.offline, spec: options.spec, anyLanguage: options.anyLanguage });
+            const code = await runReview({
+                url: options.url,
+                json: options.json,
+                ci: options.ci,
+                offline: options.offline,
+                spec: options.spec,
+                anyLanguage: options.anyLanguage,
+                noticeElsewhere: options.noticeElsewhere,
+            });
             if (code !== 0)
                 process.exitCode = code;
             return;
@@ -611,6 +649,8 @@ async function main() {
             update: options.update
         });
     });
+    // The claim kit's commands come first in frai --help.
+    registerClaimCommands(program, pkg.version ?? '0.0.0');
     program
         .command('review')
         .description('Look at this project and say what to fix: code scan, site check, gate, next step.')
@@ -620,6 +660,7 @@ async function main() {
         .option('--offline', 'Skip the hosted site check')
         .option('--spec <file>', 'Spec file, when it is not FRAI-SPEC.md')
         .option('--any-language', 'Also read notices in languages the rules do not: sends UI strings (no code) to frai.cc')
+        .option('--notice-elsewhere <where>', 'The AI notice is shown outside this repo (e.g. a hosted widget\'s settings): say where. CI trusts it and prints it')
         .action(async (options) => {
         const code = await runReview(options);
         if (code !== 0)
@@ -706,7 +747,7 @@ async function main() {
         .description('Create a vector index for documents.')
         .option('--input <path>', 'Input file or directory (default: cwd)')
         .option('--output <path>', 'Output vector store JSON (default: frai-index.json)')
-        .option('--chunk-size <words>', 'Words per chunk (default: 800)', (value) => Number.parseInt(value, 10))
+        .option('--chunk-size <words>', 'Words per chunk (default: 800)', whole('--chunk-size', 1))
         .option('--extensions <list>', 'Comma-separated list of allowed file extensions', (value) => value.split(',').map((ext) => ext.trim().toLowerCase()))
         .action((options) => {
         runRagIndexCommand({
@@ -742,11 +783,16 @@ async function main() {
         runFinetuneValidateCommand(plan, options);
     });
     program.enablePositionalOptions();
-    program
+    const initCommand = program
         .command('init')
-        .description('Add FRAI-SPEC.md and the CI check to this repo.')
-        .option('--out <file>', 'Write the spec somewhere else than FRAI-SPEC.md')
+        .description('Add FRAI-SPEC.md and the CI check to this repo. With --permit: write a test permit for npx frai test.')
+        .option('--out <file>', 'Write the spec somewhere else than FRAI-SPEC.md');
+    addPermitOptions(initCommand);
+    initCommand
         .action(async (options) => {
+        if (options.permit !== undefined) {
+            process.exit(runInitPermit(options));
+        }
         const spec = options.out ?? 'FRAI-SPEC.md';
         // An existing spec is kept as it is, but CI is still set up: re-running init is how a repo
         // that already has a spec gets the workflow.
@@ -777,22 +823,31 @@ async function main() {
         .action(() => {
         checkForUpdates();
     });
-    program.addHelpText('after', `
-Start here:
-  frai                       review this project: code, live site, spec, next step
-  frai check example.com     check any site, no repo and no key needed
-  frai check example.com --email you@co.com   the full page-by-page report by email
-  frai init                  add FRAI-SPEC.md and the CI check
-  frai draft                 fill the spec answers from your code
-  frai gate check FRAI-SPEC.md   run the gate (exits 1 on BLOCK)
-`);
+    program.addHelpText('after', helpText([
+        { p: "Start here: test your agent's Yes answers (offline, no AI model in the harness)" },
+        { cmd: 'npx frai demo', what: 'see it work on a bundled test agent with planted bugs' },
+        { cmd: 'npx frai demo-agent', what: 'start that test agent, to run the commands below against it' },
+        { cmd: 'npx frai init --permit --agent <url> --sandbox <name> --owner "<you>" --authorised' },
+        { cmd: 'npx frai test approvals', what: 'control ON then OFF, many runs: Holds / Fails / Too close to call' },
+        { cmd: 'npx frai test audit-log', what: "every tool call must be in the agent's log" },
+        { cmd: 'npx frai seal', what: 'sign the results (self-tested, your own key), plus an HTML report' },
+        { cmd: 'npx frai verify <file>', what: 're-check a signed file offline' },
+        { p: 'Wire your own agent: https://github.com/sebuzdugan/frai/blob/main/packages/frai-claim/ADAPTER.md', indent: 2 },
+        '',
+        { p: 'Does your product tell people it uses AI?' },
+        { cmd: 'npx frai', what: 'review this project: code, live site, spec, next step' },
+        { cmd: 'npx frai check example.com', what: 'check any site, no repo and no key needed' },
+        { cmd: 'npx frai check example.com --email you@co.com', what: 'the full page-by-page report by email' },
+        { cmd: 'npx frai init', what: 'add FRAI-SPEC.md and the CI check' },
+        { cmd: 'npx frai draft', what: 'fill the spec answers from your code' },
+        { cmd: 'npx frai gate check FRAI-SPEC.md', what: 'run the gate (exits 1 on BLOCK)' },
+    ]));
     try {
         await program.parseAsync(process.argv);
     }
     catch (error) {
-        log.error('CLI execution failed.', {
-            error: error instanceof Error ? error.message : String(error)
-        });
+        // A plain line, never a log line with a timestamp and JSON (KN4-1).
+        sayErr('frai: ', printable(error instanceof Error ? error.message : String(error)));
         process.exit(1);
     }
 }

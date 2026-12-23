@@ -6,6 +6,7 @@ import { validateSpec } from './gate/validate.js';
 import { renderJson, renderText } from './gate/report.js';
 import { verdictFrom } from './gate/schema.js';
 import { draftGateSection, smartReview } from './pipeline/agent.js';
+import { helpText, screenWidth } from './help.js';
 
 const TEMPLATE_PATH = fileURLToPath(new URL('../assets/rai-spec-template.md', import.meta.url));
 
@@ -26,22 +27,7 @@ jobs:
       - run: npx frai-gate check FRAI-SPEC.md
 `;
 
-const HELP = `frai-gate - the FRAI Gate: a Responsible AI Gate for specs
-
-Usage:
-  frai-gate init [--out <file>] [--ci]   Drop the RAI spec template into the repo (default: FRAI-SPEC.md);
-                                         --ci also writes .github/workflows/rai-gate.yml so the gate
-                                         runs on every PR
-  frai-gate check <spec.md> [options]    Validate the spec's Responsible AI Gate
-      --smart                            Add an AI quality review of the gate answers (Claude Agent SDK)
-      --json                             Machine-readable output
-  frai-gate draft [--out <file>] [--print]
-                                         Scan this repo with a read-only agent and draft a filled-in
-                                         gate section grounded in the code (default out: rai-gate-draft.md)
-
-Exit codes: 0 = PASS/WARN, 1 = BLOCK, 2 = usage/error.
-The smart commands (draft, check --smart) use the Claude Agent SDK and need Claude Code
-authentication or ANTHROPIC_API_KEY. Model override: FRAI_GATE_MODEL (default claude-opus-5).`;
+const HELP = () => helpText(screenWidth());
 
 interface Args {
   command: string | undefined;
@@ -142,7 +128,17 @@ async function cmdDraft(args: Args): Promise<number> {
   return 0;
 }
 
+/** `frai gate init | head`: the reader closes the pipe early. The rest goes nowhere, without an error trace, and the command still finishes. */
+function quietOnClosedPipe(): void {
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.on('error', (e: NodeJS.ErrnoException) => {
+      if (e.code !== 'EPIPE') throw e;
+    });
+  }
+}
+
 async function main(): Promise<void> {
+  quietOnClosedPipe();
   const args = parseArgs(process.argv.slice(2));
   let code = 0;
   switch (args.command) {
@@ -158,11 +154,11 @@ async function main(): Promise<void> {
     case undefined:
     case 'help':
     case '--help':
-      console.log(HELP);
+      console.log(HELP());
       break;
     default:
       console.error(`Unknown command: ${args.command}\n`);
-      console.log(HELP);
+      console.log(HELP());
       code = 2;
   }
   process.exitCode = code;

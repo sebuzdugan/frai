@@ -73,7 +73,34 @@ function walk(root, dir, files) {
 /** Finds notice wording anywhere a user-facing string can live: components, templates, locale files. */
 /** A line that holds a system prompt or model instructions rather than text shown to people. */
 const PROMPT_LINE = /\b(?:system_?prompt|system_?message|SYSTEM_PROMPT|instructions)\b\s*[:=]|role\s*:\s*['"]system['"]|\bsystem\s*=\s*['"`]/i;
-/** Every line of product code a person could see: no tests, docs, prompts or comments. */
+/** A Python line that opens with triple quotes, and a line after which such a string is a value, not a docstring. */
+const OPENS_WITH_TRIPLE_QUOTE = /^\s*[rub]{0,2}(?:"""|''')/i;
+const TAKES_A_VALUE = /[([{,=+%\\]\s*$/;
+/** The 1-based lines of Python source that are docstrings: text for developers, which no visitor sees. */
+function docstringLines(lines) {
+    const out = new Set();
+    let open = ''; // the quotes of a string that runs on from the line before
+    let docstring = false;
+    let before = '';
+    lines.forEach((source, i) => {
+        if (!open && /^\s*#/.test(source))
+            return;
+        const line = source.replace(/'"""'|"'''"/g, ''); // quotes that are themselves in quotes
+        const quote = open || line.match(/"""|'''/)?.[0];
+        if (quote) {
+            if (!open)
+                docstring = OPENS_WITH_TRIPLE_QUOTE.test(line) && !TAKES_A_VALUE.test(before);
+            if (docstring)
+                out.add(i + 1);
+            if (line.split(quote).length % 2 === 0)
+                open = open ? '' : quote;
+        }
+        if (line.trim())
+            before = line;
+    });
+    return out;
+}
+/** Every line of product code a person could see: no tests, docs, prompts, docstrings or comments. */
 function* productLines(root) {
     const files = [];
     walk(root, root, files);
@@ -93,7 +120,10 @@ function* productLines(root) {
             continue;
         const lines = text.split('\n');
         let inPrompt = false;
+        const docstrings = /\.py$/i.test(file) ? docstringLines(lines) : null;
         for (let i = 0; i < lines.length; i++) {
+            if (docstrings?.has(i + 1))
+                continue;
             if (inPrompt) {
                 if (lines[i].includes('`'))
                     inPrompt = false;
@@ -186,15 +216,25 @@ export function locateQuote(texts, quote) {
 const VENDOR_WORDS = [
     { match: /openai|@azure\/openai/i, name: 'OpenAI', words: /openai|gpt|chatgpt|azure openai/i },
     { match: /anthropic|claude/i, name: 'Anthropic', words: /anthropic|claude/i },
-    { match: /google\.generativeai|google\.genai|@google\/(generative-ai|genai)|vertexai/i, name: 'Google Gemini', words: /gemini|google|vertex/i },
+    { match: /google\.generativeai|google\.genai|@google\/(generative-ai|genai)|vertexai|vertex[ _]ai|gemini|google_(?:genai|ai)_/i, name: 'Google Gemini', words: /gemini|google|vertex/i },
     { match: /cohere/i, name: 'Cohere', words: /cohere/i },
     { match: /mistral/i, name: 'Mistral', words: /mistral/i },
     { match: /groq/i, name: 'Groq', words: /groq/i },
     { match: /replicate/i, name: 'Replicate', words: /replicate/i },
-    { match: /huggingface|transformers/i, name: 'Hugging Face', words: /hugging\s?face|transformers/i },
+    { match: /huggingface|hugging face|hf_inference|transformers/i, name: 'Hugging Face', words: /hugging\s?face|\bhf[\s_-]inference|transformers/i },
     { match: /ollama/i, name: 'Ollama', words: /ollama|llama/i },
     { match: /langchain/i, name: 'LangChain', words: /langchain/i },
     { match: /llama_index|llamaindex/i, name: 'LlamaIndex', words: /llama\s?index/i },
+    // Providers called over plain HTTP (the scanner's endpoint names and base-URL env vars).
+    { match: /together/i, name: 'Together AI', words: /together/i },
+    { match: /deepseek/i, name: 'DeepSeek', words: /deepseek/i },
+    { match: /openrouter/i, name: 'OpenRouter', words: /openrouter/i },
+    { match: /perplexity/i, name: 'Perplexity', words: /perplexity/i },
+    { match: /^xai\b|xai api|^(?:[A-Z0-9]+_)*(?:XAI|GROK)_/i, name: 'xAI', words: /\bxai\b|x\.ai|grok/i },
+    { match: /bedrock/i, name: 'Amazon Bedrock', words: /bedrock|amazon|aws/i },
+    { match: /azure ai foundry/i, name: 'Azure AI Foundry', words: /azure/i },
+    { match: /fireworks/i, name: 'Fireworks AI', words: /fireworks/i },
+    { match: /litellm/i, name: 'LiteLLM', words: /litellm/i },
     { match: /@ai-sdk\/|^ai$/i, name: 'the Vercel AI SDK', words: /ai sdk|vercel ai|ai-sdk/i },
 ];
 /** AI providers the code uses that the spec never names. Empty when the spec covers them all. */
@@ -206,4 +246,46 @@ export function unmentionedInSpec(libraries, specText) {
             missing.add(vendor.name);
     }
     return [...missing];
+}
+/** A field line in the spec: `- **User disclosure**: "AI assistant" label`, also `- **Label:** value`. */
+const FIELD_LINE = /^\s*[-*]\s*\*\*([^*]+?):?\*\*\s*(?:\([^)]*\))?\s*:?\s*(.*)$/;
+/** The spec field for a notice that lives outside this repository, e.g. in a hosted widget's settings. */
+export const NOTICE_ELSEWHERE_FIELD = 'Notice outside this repo';
+const ELSEWHERE_LABEL = /\b(?:notice|disclosure)\b.*\b(?:outside|elsewhere)\b/i;
+const DISCLOSURE_LABEL = /disclos|users?\s+(?:know|are\s+told|learn)|\bnotice\b|\bai\s+label\b/i;
+/** Labels that can only mean "are users told it is AI?"; "Incident notice" also has the word notice. */
+const USERS_TOLD_LABEL = /\busers?\s+(?:disclosure|know|are\s+told|learn)|\bai\s+(?:label|notice|disclosure)\b/i;
+const NOT_AN_ANSWER = /NEEDS HUMAN INPUT|\b(?:TBD|TODO|FIXME|XXX)\b|^\s*[<[(]?\s*fill\s+(?:this\s+)?in\b/i;
+/** "none", "n/a", "no notice yet", "none exists": the spec admits there is no notice. */
+const SAYS_NONE = /^(?:none|no|n\/?a|nothing|not\s+yet|not\s+applicable)\b|\bnone\s+(?:exists|yet|today|so\s+far)\b|\bno\s+(?:notice|disclosure|label|banner)\b|\bnot\s+(?:yet\s+)?(?:shown|disclosed|told|displayed|implemented)\b|\bno\s+(?:way|user-facing)\b/i;
+/** A field's answer without markdown emphasis. */
+const plain = (value) => value.replace(/\*\*?|__/g, '').trim();
+/** Spec field lines (comments removed, line numbers kept) whose label matches. */
+function specFields(specText, label) {
+    const text = specText.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, ' '));
+    const out = [];
+    text.split('\n').forEach((line, i) => {
+        const m = line.match(FIELD_LINE);
+        if (m && label.test(m[1]))
+            out.push({ label: m[1].trim(), value: plain(m[2] ?? ''), line: i + 1 });
+    });
+    return out;
+}
+const answered = (value) => value.length >= 3 && !NOT_AN_ANSWER.test(value) && !SAYS_NONE.test(value);
+/**
+ * What the spec says about telling users, from its transparency answer ("User disclosure",
+ * "How users know AI is involved"). `claimed` is true when the answer says a notice exists:
+ * not empty, not a placeholder or NEEDS HUMAN INPUT, and not "none".
+ */
+export function specDisclosure(specText) {
+    const fields = specFields(specText, DISCLOSURE_LABEL).filter((f) => !ELSEWHERE_LABEL.test(f.label));
+    const field = fields.find((f) => USERS_TOLD_LABEL.test(f.label)) ?? fields[0];
+    return field ? { ...field, claimed: answered(field.value) } : null;
+}
+/**
+ * The spec's declaration that the notice is shown outside this repository:
+ * `- **Notice outside this repo**: Intercom > Messenger > greeting`. Null when absent or unanswered.
+ */
+export function specNoticeElsewhere(specText) {
+    return specFields(specText, ELSEWHERE_LABEL).find((f) => answered(f.value)) ?? null;
 }

@@ -23,11 +23,9 @@ describe('OpenAI provider', () => {
   it('requires a fetch implementation when global fetch is unavailable', () => {
     const originalFetch = globalThis.fetch;
     try {
-      // eslint-disable-next-line no-global-assign
       globalThis.fetch = undefined;
       expect(() => createOpenAIProvider({ apiKey: 'test-key' })).toThrow(/fetch/i);
     } finally {
-      // eslint-disable-next-line no-global-assign
       globalThis.fetch = originalFetch;
     }
   });

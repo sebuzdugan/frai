@@ -1,7 +1,7 @@
 {
   "name": "frai-agent",
   "version": "0.0.1",
-  "description": "LangChain-powered concierge for FRAI scanning and documentation",
+  "description": "Experiment: ask for a FRAI code scan or its documents in plain words. Runs from the FRAI repository, not needed by the frai tool.",
   "type": "module",
   "main": "dist/index.js",
   "exports": {
@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc --project tsconfig.json",
     "dev": "tsx --watch src/cli/run.ts",
-    "lint": "eslint .",
+    "lint": "eslint --no-error-on-unmatched-pattern . && tsc --noEmit",
     "start": "tsx src/cli/run.ts"
   },
   "dependencies": {
@@ -37,10 +37,14 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sebastianbuzdugan/frai.git"
+    "url": "git+https://github.com/sebuzdugan/frai.git",
+    "directory": "packages/frai-agent"
   },
-  "homepage": "https://github.com/sebastianbuzdugan/frai#readme",
+  "homepage": "https://github.com/sebuzdugan/frai/tree/main/packages/frai-agent#readme",
   "engines": {
     "node": ">=18.0.0"
+  },
+  "bugs": {
+    "url": "https://github.com/sebuzdugan/frai/issues"
   }
 }

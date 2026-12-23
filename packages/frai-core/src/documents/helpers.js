@@ -97,7 +97,7 @@ export const getMonitoringDescription = (monitoring) => MONITORING_LABELS[monito
 export const getBiasDescription = (bias) => BIAS_LABELS[bias] || bias;
 
 export function calculateRiskLevel(answers) {
-  const { core, impact, data, monitoring, bias } = answers;
+  const { core, impact, monitoring, bias } = answers;
   let score = 0;
   const factors = [];
 

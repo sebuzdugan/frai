@@ -1,7 +1,7 @@
 {
   "name": "frai-gate",
-  "version": "0.0.3",
-  "description": "Responsible AI Gate for specs - deterministic validator plus a Claude Agent SDK pipeline that drafts and reviews the gate",
+  "version": "0.0.4",
+  "description": "Fails your pull request until seven questions about your AI feature are answered in the spec: risk, data, oversight and more.",
   "type": "module",
   "main": "dist/index.js",
   "exports": {
@@ -14,12 +14,13 @@
   "files": [
     "dist/",
     "src/",
+    "!src/**/*.test.ts",
     "assets/"
   ],
   "scripts": {
     "build": "tsc --project tsconfig.json",
     "dev": "tsx --watch src/cli.ts",
-    "lint": "eslint .",
+    "lint": "eslint --no-error-on-unmatched-pattern . && tsc --noEmit",
     "start": "tsx src/cli.ts",
     "test": "vitest run"
   },
@@ -34,16 +35,18 @@
     "responsible-ai",
     "eu-ai-act",
     "spec",
-    "gate",
-    "claude-agent-sdk"
+    "ci",
+    "pull-request",
+    "cli"
   ],
   "author": "Sebastian Buzdugan",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sebastianbuzdugan/frai.git"
+    "url": "git+https://github.com/sebuzdugan/frai.git",
+    "directory": "packages/frai-gate"
   },
-  "homepage": "https://github.com/sebuzdugan/frai#readme",
+  "homepage": "https://github.com/sebuzdugan/frai/tree/main/packages/frai-gate#readme",
   "engines": {
     "node": ">=18.0.0"
   },
@@ -54,5 +57,8 @@
     "@anthropic-ai/claude-agent-sdk": {
       "optional": true
     }
+  },
+  "bugs": {
+    "url": "https://github.com/sebuzdugan/frai/issues"
   }
 }

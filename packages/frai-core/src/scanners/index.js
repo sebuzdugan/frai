@@ -22,7 +22,8 @@ const createResult = () => {
     aiFiles: [],
     totalFiles: 0,
     aiLibraryMatches: {},
-    aiFunctionMatches: {}
+    aiFunctionMatches: {},
+    aiEndpointMatches: {}
   };
 
   const aiSet = new Set();
@@ -101,7 +102,8 @@ export function scanCodebase(options = {}) {
     aiFiles: result.aiFiles,
     totalFiles: result.totalFiles,
     aiLibraryMatches: result.aiLibraryMatches,
-    aiFunctionMatches: result.aiFunctionMatches
+    aiFunctionMatches: result.aiFunctionMatches,
+    aiEndpointMatches: result.aiEndpointMatches
   };
 }
 
@@ -109,8 +111,10 @@ export function createScanner(config = {}) {
   return (overrides = {}) => scanCodebase({ ...config, ...overrides });
 }
 
-export { DEFAULT_DETECTORS } from './detectors.js';
+export { DEFAULT_DETECTORS, codeWithoutComments, createEndpointDetector } from './detectors.js';
 export {
+  DEFAULT_AI_BASE_URL_ENV,
+  DEFAULT_AI_ENDPOINTS,
   DEFAULT_CODE_EXTENSIONS,
   DEFAULT_EXCLUDED_DIRS
 } from './constants.js';

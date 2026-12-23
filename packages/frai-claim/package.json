@@ -1,0 +1,63 @@
+{
+  "name": "frai-claim",
+  "version": "0.2.0",
+  "description": "The engine behind npx frai test: runs a claim about an AI agent with the control ON, then OFF, and signs a result anyone can re-check offline.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./agents/node-ref-agent": "./agents/node-ref-agent.js",
+    "./schema/frai-evidence-v1.schema.json": "./schema/frai-evidence-v1.schema.json",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "frai-ref-agent": "agents/node-ref-agent.js"
+  },
+  "files": [
+    "README.md",
+    "FORMAT.md",
+    "ADAPTER.md",
+    "LICENSE",
+    "src/",
+    "agents/",
+    "schema/"
+  ],
+  "scripts": {
+    "build": "echo \"No build step needed - ES modules\"",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "fixtures": "node scripts/make-fixtures.mjs"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "vitest": "^1.4.0"
+  },
+  "keywords": [
+    "frai",
+    "ai-agents",
+    "agent-testing",
+    "llm",
+    "testing",
+    "security-questionnaire",
+    "human-in-the-loop",
+    "audit-log",
+    "evidence",
+    "ed25519",
+    "rfc3161"
+  ],
+  "author": "Sebastian Buzdugan",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sebuzdugan/frai.git",
+    "directory": "packages/frai-claim"
+  },
+  "homepage": "https://github.com/sebuzdugan/frai/tree/main/packages/frai-claim#readme",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bugs": {
+    "url": "https://github.com/sebuzdugan/frai/issues"
+  }
+}

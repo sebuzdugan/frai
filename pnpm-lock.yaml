@@ -61,19 +61,31 @@ importers:
         specifier: ^1.4.0
         version: 1.6.1(@types/node@20.19.23)
 
+  packages/frai-claim:
+    devDependencies:
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+      ajv-formats:
+        specifier: 3.0.1
+        version: 3.0.1(ajv@8.20.0)
+      vitest:
+        specifier: ^1.4.0
+        version: 1.6.1(@types/node@20.19.23)
+
   packages/frai-cli:
     dependencies:
       commander:
         specifier: ^11.1.0
         version: 11.1.0
-      dotenv:
-        specifier: ^16.5.0
-        version: 16.6.1
+      frai-claim:
+        specifier: ^0.2.0
+        version: link:../frai-claim
       frai-core:
-        specifier: ^0.0.4
+        specifier: ^0.0.5
         version: link:../frai-core
       frai-gate:
-        specifier: ^0.0.3
+        specifier: ^0.0.4
         version: link:../frai-gate
       inquirer:
         specifier: ^8.2.6
@@ -2021,11 +2033,6 @@ packages:
     dependencies:
       esutils: 2.0.3
     dev: true
-
-  /dotenv@16.6.1:
-    resolution: {integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==}
-    engines: {node: '>=12'}
-    dev: false
 
   /dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
