@@ -245,7 +245,7 @@ function cardClaim(p) {
   return s
     ? `<p class="lbl">${esc(TESTED_LABEL)}</p>
       <p class="q">${esc(s.tested)}</p>
-      <p class="lbl">${esc(GIVEN_LABEL)}${from}</p>
+      <p class="lbl given-lbl">${esc(GIVEN_LABEL)}${from}</p>
       <p class="given">${esc(s.given)}</p>
       <p class="scope-note">${esc(SCOPE_NOTE)}</p>`
     : `<p class="lbl">Claim, word for word${from}</p>
@@ -499,7 +499,9 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     body { background: #fff; color: #121211; font-size: 9pt; line-height: 1.4; }
     h1 { font-size: 24pt; margin: 2px 0 6px; } .eyebrow { margin-top: 10px; }
     h2 { margin: 12px 0 5px; } .label { margin: 10px 0 2px; padding: 8px 12px; }
-    .claim { padding: 10px 14px; margin: 8px 0; } .q { font-size: 13pt; } .given { font-size: 9.5pt; } .scope-note { font-size: 9pt; margin-top: 5px; } .bars { margin-top: 8px; padding-top: 8px; }
+    .claim { padding: 10px 14px; margin: 8px 0; } .q { font-size: 13pt; } .scope-note { font-size: 9pt; margin-top: 4px; } .bars { margin-top: 8px; padding-top: 8px; }
+    /* On paper the words given share a line with their label. */
+    .given-lbl, .given { display: inline; margin: 0; border: 0; padding: 0; font-size: 9pt; } .given-lbl::after { content: ": "; } .given-line { margin-top: 0; }
     .counts, .why, table.glance { font-size: 9pt; } .miss { font-size: 8.5pt; margin: 2px 0 4px; } .counts { margin: 4px 0; }
     table.glance td { padding: 4px 0; } .facts { font-size: 8.5pt; } li { margin: 1px 0; } pre { padding: 6px 10px; margin: 6px 0; }
     .frame { max-width: none; }

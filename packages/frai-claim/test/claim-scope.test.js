@@ -86,6 +86,8 @@ describe('every place a verdict is shown names the tested sentence', () => {
     }
     expect(card).toContain(SCOPE_NOTE.replace(/'/g, '&#39;'));
     expect(html).not.toContain('Claims tested, word for word');
+    // On paper the words given share a line with their label.
+    expect(html).toMatch(/@media print \{[\s\S]*\.given-lbl, \.given \{ display: inline;/);
     expect(html).toContain("Anything the vendor&#39;s or buyer&#39;s words say beyond the tested sentence.");
   });
   it('a file from before this change still checks out, and shows both', () => {
