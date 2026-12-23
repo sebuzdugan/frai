@@ -36,6 +36,9 @@ expect() {
 show() { grep -E -- "$1" "$WORK/last.txt" | sed 's/^/      /'; }
 wait_for() { for _ in $(seq 1 50); do curl -fs "$1" >/dev/null 2>&1 && return 0; sleep 0.2; done; return 1; }
 start_node_agent() { (cd "$APP" && exec npx --no-install frai demo-agent --port "$NODE_PORT" "$@") > "$WORK/node-agent.log" 2>&1 & PIDS+=($!); wait_for "http://127.0.0.1:$NODE_PORT/frai/info"; }
+# npx adds about 0.2 s to a call. The demo, the colour checks and the agent start go through the real
+# one; every other "npx [--prefix "$APP"] --no-install frai ..." below runs the command it would find.
+npx() { [ "$1" = --prefix ] && shift 2; shift 2; "$APP/node_modules/.bin/frai" "$@"; }
 stop_node_agent() { kill "${PIDS[${#PIDS[@]}-1]}" 2>/dev/null; wait "${PIDS[${#PIDS[@]}-1]}" 2>/dev/null; unset 'PIDS[${#PIDS[@]}-1]'; sleep 0.3; }
 
 echo "repo: $REPO"
@@ -56,9 +59,11 @@ expect "installed frai is the packed one" 0 "frai-claim" -- node -e "const p=req
 
 say "3. npx frai demo (zero setup, offline, under 2 minutes)"
 START=$(date +%s)
-expect "frai demo" 0 "Fails" -- npx --no-install frai demo
+expect "frai demo" 0 "Fails" -- command npx --no-install frai demo
 echo "      took $(( $(date +%s) - START ))s"
 show "Verdict|waited|missing|logged|Missing|took|point-in-time"
+command npx --no-install frai demo 2>"$WORK/cut.txt" | head -3 >/dev/null
+[ "${PIPESTATUS[0]}" = 0 ] && ! [ -s "$WORK/cut.txt" ] && ok "npx frai demo | head -3 ends quietly" || { bad "npx frai demo | head -3 printed an error"; head -5 "$WORK/cut.txt"; }
 
 say "4. existing commands still work"
 expect "frai --help lists old and new commands" 0 "gate" -- npx --no-install frai --help

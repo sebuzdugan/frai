@@ -3,7 +3,6 @@
  * overrides are written out visibly, refused in a signed file, and never reach one from the kit.
  */
 import { generateKeyPairSync } from 'node:crypto';
-import { performance } from 'node:perf_hooks';
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { approvalsPack, createPermit, fraiNameReason, fraiNameRefusal, keyIdForPrivateKey, scriptLabel, keySetDocument, looksLikeFrai, printable, renderReportHtml, report, resolveParams, sealEvidence, shownName, signManifest, startProxy, unsafeChars, verifyEvidence } from '../src/index.js';
@@ -329,25 +328,8 @@ describe('FRAI with a word that vouches for something (round 7)', () => {
       expect(detail.endsWith('), not a FRAI key')).toBe(true);
     }
   });
-  it('reads a long name in time that grows with its length, not its square (round 7 review)', () => {
-    // A ratio, not a clock limit, so a busy machine cannot fail it (round 8 site, PN8-5): 8 times
-    // the length takes about 8 times as long, a square would take about 64 times; the limit is 24.
-    // The small and big names take turns, and the best of 5 of each counts.
-    const ratio = (small, big) => {
-      let a = Infinity;
-      let b = Infinity;
-      for (let k = 0; k < 5; k++) {
-        let t = performance.now();
-        fraiNameReason(small);
-        a = Math.min(a, performance.now() - t);
-        t = performance.now();
-        fraiNameReason(big);
-        b = Math.min(b, performance.now() - t);
-      }
-      return b / a;
-    };
-    const shapes = [(n) => 'Fraisse '.repeat(n), (n) => 'FRAISSE'.repeat(n), (n) => `${'Fraisse '.repeat(n)}Tested`, (n) => `${'Fraisse-'.repeat(n)}x`, (n) => 'FrAiFrAi'.repeat(n), (n) => `${'Fraisse '.repeat(n)}\u0422EST`, (n) => 'x '.repeat(n * 20), (n) => 'F\u0180A\u0180'.repeat(n * 10), (n) => `Fraisse ${'a'.repeat(n * 30)}tested`, (n) => `Fraisse ${'\ua4d4'.repeat(n * 8)}`, (n) => `${'\u0424\u042f\u0410\u0406 '.repeat(n)}`, (n) => 'ab '.repeat(n * 10), (n) => `${'Fr '.repeat(n * 10)}Tested`];
-    for (const [i, shape] of shapes.entries()) expect(ratio(shape(750), shape(6000)), `shape ${i}`).toBeLessThan(24);
+  // That the time grows with the length, not its square: name-growth.test.js.
+  it('reads a very long name: finds the vouching word and never overflows the stack (round 7 review)', () => {
     expect(fraiNameReason(`${'Fraisse '.repeat(3000)}Tested`)).toMatchObject({ kind: 'vouching', word: 'Tested', stem: 'test' });
     // Single letters in a long run, very long words and many different letters never overflow the stack.
     const many = Array.from({ length: 60000 }, (_, i) => String.fromCodePoint(0x4e00 + (i % 20000), 0x0410 + (i % 32))).join('');
