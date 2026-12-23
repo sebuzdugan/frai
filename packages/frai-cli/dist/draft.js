@@ -1,9 +1,10 @@
 /**
  * `frai draft`: fills the FRAI Gate answers from the code, then writes them into the spec.
  *
- * It prefers the local agent (Claude Code or ANTHROPIC_API_KEY) because that reads the whole repo
- * and nothing leaves the machine. With no key it falls back to the hosted drafter on frai.cc, and
- * asks first, because that means sending short excerpts of the AI-related files.
+ * It prefers the user's own Claude (Claude Code or ANTHROPIC_API_KEY) because that reads the whole
+ * repo; the code it reads goes to Anthropic under their account, not to frai.cc. With no key, or when
+ * that fails, it falls back to the hosted drafter on frai.cc, and asks first, because that means
+ * sending the start of the AI-related files. What it prints must say where the code goes in each case.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -31,7 +32,7 @@ async function draftLocally(root) {
         return await draftGateSection(root);
     }
     catch (error) {
-        console.log(dim(`  Local agent unavailable (${error instanceof Error ? error.message.split('\n')[0] : 'unknown'}).`));
+        console.log(dim(`  Your own Claude could not draft (${error instanceof Error ? error.message.split('\n')[0] : 'unknown'}).`));
         return null;
     }
 }
@@ -44,20 +45,23 @@ async function draftHosted(root, files, libraries, projectName, yes) {
     if (!yes && !process.stdin.isTTY) {
         // Nobody is there to answer, and sending someone's code on a guess is not ours to make.
         console.log(`\n  This would send ${payload.files.length} file excerpt${payload.files.length === 1 ? '' : 's'} to ${HOSTED}, and there is no terminal to ask.`);
-        console.log(dim('  Re-run with --yes to allow it, or set ANTHROPIC_API_KEY to draft locally instead.\n'));
+        console.log(dim('  Re-run with --yes to allow it, or set ANTHROPIC_API_KEY to draft with your own Claude, which sends\n  the code it reads to Anthropic.\n'));
         return null;
     }
     if (!yes) {
-        console.log(`\n  FRAI will send these files to ${HOSTED} to draft your answers:`);
+        console.log(`\n  FRAI will send your project name, the AI libraries found, and the paths and first ${MAX_LINES} lines of these\n  files to ${HOSTED} to draft your answers:`);
         payload.files.forEach((f) => console.log(dim(`    ${f.path}`)));
-        console.log(dim('  Nothing is stored. Skip .env files and secrets are never read.'));
+        console.log(dim('  frai.cc passes them to its AI provider and does not store them. .env files are not sent, but a key\n  written in a file above would be.'));
         const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
         const answer = (await rl.question('  Send them? [y/N] ')).trim().toLowerCase();
         rl.close();
         if (answer !== 'y' && answer !== 'yes') {
-            console.log('  Stopped. Nothing was sent.');
+            console.log(`  Stopped. Nothing was sent to ${HOSTED}.`);
             return null;
         }
+    }
+    else {
+        console.log(dim(`  Sending your project name, the AI libraries found, and the path${payload.files.length === 1 ? '' : 's'} and first ${MAX_LINES} lines of ${payload.files.length} file${payload.files.length === 1 ? '' : 's'} to\n  ${HOSTED} (--yes).`));
     }
     console.log(dim('  Drafting…'));
     let res;
@@ -98,7 +102,8 @@ export async function runDraft(options = {}) {
         ? JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
         : {};
     const scan = Scanners.scanCodebase({ root });
-    const files = scan.aiFiles ?? [];
+    // A .env.js can call an AI library too: a file named .env is never read for a draft.
+    const files = (scan.aiFiles ?? []).filter((f) => !path.basename(f).startsWith('.env'));
     if (files.length === 0) {
         console.log('\n  No AI code found in this project, so there is nothing to draft.');
         console.log(dim('  If your AI lives elsewhere, run this in that repo.\n'));
@@ -115,7 +120,7 @@ export async function runDraft(options = {}) {
     console.log(dim(`  ${files.length} AI file${files.length === 1 ? '' : 's'}${libraryNames.size ? `, using ${[...libraryNames].join(', ')}` : ''}`));
     let section = null;
     if (hasLocalAgentAuth()) {
-        console.log(dim('  Using your local Claude agent, nothing leaves this machine.'));
+        console.log(dim('  Using your own Claude. The code it reads is sent to Anthropic, or to the Claude service you set\n  up, under your own account. ' + (options.yes ? 'If that fails, frai.cc drafts instead (--yes).' : 'frai.cc is used only if that fails and you say yes.')));
         section = await draftLocally(root);
     }
     if (!section) {

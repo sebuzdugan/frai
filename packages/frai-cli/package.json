@@ -11,7 +11,7 @@
     "build": "tsc --project tsconfig.json",
     "start": "pnpm run build && node dist/index.js",
     "dev": "tsc --project tsconfig.json --watch",
-    "lint": "eslint .",
+    "lint": "eslint --no-error-on-unmatched-pattern . && tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
@@ -19,7 +19,7 @@
     "dotenv": "^16.5.0",
     "frai-claim": "^0.2.0",
     "frai-core": "^0.0.5",
-    "frai-gate": "^0.0.3",
+    "frai-gate": "^0.0.4",
     "inquirer": "^8.2.6"
   },
   "devDependencies": {

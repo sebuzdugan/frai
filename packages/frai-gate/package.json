@@ -1,6 +1,6 @@
 {
   "name": "frai-gate",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Fails your pull request until seven questions about your AI feature are answered in the spec: risk, data, oversight and more.",
   "type": "module",
   "main": "dist/index.js",
@@ -20,7 +20,7 @@
   "scripts": {
     "build": "tsc --project tsconfig.json",
     "dev": "tsx --watch src/cli.ts",
-    "lint": "eslint .",
+    "lint": "eslint --no-error-on-unmatched-pattern . && tsc --noEmit",
     "start": "tsx src/cli.ts",
     "test": "vitest run"
   },

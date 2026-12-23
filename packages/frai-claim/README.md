@@ -45,10 +45,10 @@ fs.writeFileSync('evidence.frai', text);
 fs.writeFileSync('evidence.html', renderReportHtml(evidence, { fileName: 'evidence.frai' }));
 
 const check = verifyEvidence({ bytes: Buffer.from(text), fraiKeys: loadFraiKeySet() });
-console.log(check.ok, check.packs.map((p) => `${p.pack}: ${p.verdict}`));
+console.log(check.ok, check.packs.map((p) => `${p.verdict}: ${p.tested_claim}`));
 ```
 
-It prints `true [ 'approvals: Fails' ]`: the file checks out, and the test agent fails the claim because of its planted bugs.
+It prints `true [ 'Fails: A human approves every refund over €500.' ]`: the file checks out, and the test agent fails the claim because of its planted bugs.
 
 ## The two claims it can test
 

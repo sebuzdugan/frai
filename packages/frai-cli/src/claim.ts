@@ -240,7 +240,8 @@ async function runTest(packId: string | undefined, options: Opts): Promise<numbe
   }
   if (json) {
     // The same data, with every invisible character in its text escaped (round 10, PN9-1).
-    console.log(Claim.jsonForScreen(result));
+    // tested_claim is the sentence the verdict is about; claim.text is the words given (frai-claim claim-scope.js).
+    console.log(Claim.jsonForScreen({ ...result, tested_claim: Claim.testedClaim(result) }));
   } else {
     const { runs } = Claim.readSession(result.session_dir);
     console.log('');
@@ -474,6 +475,19 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
       return refuse(reason, next);
     }
   }
+  // A run ID that is not found is never ignored: that run would stay in the signed file.
+  if (options.withhold) {
+    const unknown: string[] = Claim.runsNotFound(results, options.withhold);
+    if (unknown.length || !options.withhold.length) {
+      const files = want.map((p) => relative(latest[p])).join(' or ');
+      return refuse(
+        unknown.length
+          ? `--withhold names ${Claim.counted(unknown.length, 'run ID')} that ${unknown.length === 1 ? 'is' : 'are'} not in the results to sign: ${unknown.join(', ')}`
+          : '--withhold names no run ID',
+        `${Claim.printable(`copy the run_id of each run to leave out, with commas between them, from runs.jsonl in ${files}`)}, then: ${sealAgain(options, { withhold: ['<run ids>'] })}`,
+      );
+    }
+  }
   let key;
   try {
     key = options.key ? Claim.loadPrivateKeyFile(options.key) : Claim.loadOrCreateSelfKey();
@@ -518,8 +532,13 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   sayOut('', `${st.bold('frai\u00a0seal')}  wrote ${out} (${label})${replaced ? ', replacing the earlier one' : ''}`);
   console.log('');
   const width = Math.max(...env.manifest.packs.map((p: any) => p.pack.length)) + 2;
-  // A long claim (a buyer's whole question) wraps under its own start.
-  for (const p of env.manifest.packs) sayOut(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  `, `"${Claim.printable(p.claim.text)}"  ${st.dim(Claim.counted(p.runs.total, 'run').replace(' ', '\u00a0'))}`);
+  // A long claim (a buyer's whole question) wraps under its own start. Words that are not the sentence
+  // the pack tested are shown under it, never alone beside the verdict (Claim.report.claimLines).
+  for (const p of env.manifest.packs) {
+    const [first, ...rest] = Claim.report.claimLines(p.claim.text, Claim.testedClaim(p), st);
+    const text = [`${first}  ${st.dim(Claim.counted(p.runs.total, 'run').replace(' ', '\u00a0'))}`, ...rest].join('\n');
+    console.log(Claim.report.messageLines(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  `, text, termWidth(), rest.length ? 2 : 0).join('\n'));
+  }
   console.log('');
   const total = env.manifest.packs.reduce((n: number, p: any) => n + p.runs.total, 0);
   // Which results were signed: their folder and the agent they tested (KN5-1).
@@ -740,12 +759,14 @@ export function registerClaimCommands(program: Command, cliVersion: string) {
 
   program
     .command('seal')
+    // "--withhold A B" would drop B in silence, and leave that run in the signed file.
+    .allowExcessArguments(false)
     .description('Sign the latest test result of each pack into one file anyone can re-check offline (self-tested, your own key).')
     .option('--out <file>', 'The signed file', 'frai-evidence.frai')
     .option('--dir <dir>', 'Where npx frai test kept its results', '.frai')
     .option('--packs <list>', 'Only these packs (comma-separated)', collect)
     .option('--build <text>', 'The agent build that was tested, as you name it')
-    .option('--withhold <run ids>', 'Leave these runs out of the file (their salted hashes stay)', collect)
+    .option('--withhold <run ids>', 'Leave these runs out of the file, comma-separated (their salted hashes stay)', collect)
     .option('--no-runs', 'Disclose no runs (counts can be recounted, runs cannot be re-graded)')
     .option('--timestamp', 'Get an RFC 3161 timestamp on the file hash (online)')
     .option('--key <pem>', 'Sign with this Ed25519 private key instead of your own (issuer key)')

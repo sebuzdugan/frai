@@ -25,7 +25,7 @@ The scan reads files on your machine and sends nothing. Node 18 or newer, ES mod
 | `Scanners` | Finds AI libraries, model calls and AI provider URLs in a codebase. |
 | `Documents` | Turns answers about an AI feature into a checklist, a model card and a risk file. |
 | `Questionnaire` | Asks those questions, with a prompt function you pass in. |
-| `Config` | Reads an OpenAI key from `.env` or your home folder, and can store one. Storing it in `.env` replaces the whole file. |
+| `Config` | Reads an OpenAI key from `.env` or your home folder, and can store one. Storing it changes only that line. |
 | `Providers` | A small wrapper for calling OpenAI. This one uses the network and your key. |
 | `Rag`, `Eval`, `Finetune` | Experiments: a local text index, simple output checks and a fine-tuning plan template. |
 

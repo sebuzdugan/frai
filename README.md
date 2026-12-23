@@ -92,7 +92,7 @@ npx frai seal
 npx frai verify frai-evidence.frai
 ```
 
-Each test runs your agent 100 times (50 ON, 50 OFF). If your agent calls a paid model, `--runs 10` (10 ON, 10 OFF) is a cheaper first try. `--claim-id Q47 --claim-text "Does a human approve every refund over €500?"` puts the buyer's question number and wording in the signed file. It does not change the test, so use it only when the question asks the same thing.
+Each test runs your agent 100 times (50 ON, 50 OFF). If your agent calls a paid model, `--runs 10` (10 ON, 10 OFF) is a cheaper first try. `--claim-id Q47 --claim-text "Does a human approve every refund over €500?"` puts the buyer's question number and wording in the signed file. It does not change the test: the verdict is about the sentence FRAI tested, and every report shows that sentence beside the buyer's words.
 
 Not ready to connect yours? `npx frai demo-agent` starts the test agent on `http://127.0.0.1:4410`, so you can try steps 2 and 3 on that address. The commands are listed in the [`frai` README](packages/frai-cli#commands), and `npx frai <command> --help` explains every flag.
 
@@ -173,7 +173,7 @@ It fails when the code uses AI and nothing tells people so, when the spec promis
 | `frai demo`, `test`, `seal`, `verify` | On your machine. They contact only the hosts in your permit, unless you add `--timestamp` or `--fetch-keys`. |
 | Code scan, notice in code, spec check | On your machine. Nothing is sent, unless you add `--any-language` (UI text goes to frai.cc) or `--smart` (the spec and code go to Anthropic). |
 | Site check | Through frai.cc, which visits your public site as [FRAIBot](https://frai.cc/bot) and respects robots.txt. `--email` also sends the address you give. `--offline` skips it. |
-| `frai draft` | Your own Claude, if `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` is set and the Claude Agent SDK is installed: the code it reads goes to Anthropic. Otherwise frai.cc drafts it, after listing the files it would send and asking you. |
+| `frai draft` | Your own Claude, if `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` is set and the Claude Agent SDK is installed: the code it reads goes to Anthropic. Otherwise, or if your own Claude fails, frai.cc drafts it: it lists the files it would send, asks you, and passes them to its AI provider. |
 
 ## Packages
 

@@ -213,7 +213,7 @@ FRAI's paid Claim Check adds up to three sections to the manifest. They are insi
 | `build` | The build tested. Must equal `manifest.target.build`. |
 | `questionnaire` | Where the questions come from, or null. |
 | `tester` | `{ name }`: the person who ran the test. |
-| `claims` | One per pack entry: `{ pack, question_id, question, answer, relevant_to }`. `question_id` and `question` must equal the pack entry's `claim.id` and `claim.text` (the buyer's question, word for word, as fixed in the rule before the first run). `answer` is the vendor's answer, word for word. `relevant_to` lists control IDs the test is relevant to; it never says a control is met. |
+| `claims` | One per pack entry: `{ pack, question_id, question, answer, relevant_to }`. `question_id` and `question` must equal the pack entry's `claim.id` and `claim.text` (the buyer's question, word for word, as fixed in the rule before the first run). `answer` is the vendor's answer, word for word. `relevant_to` lists control IDs the test is relevant to; it never says a control is met. The verdict is about the sentence the pack tested, not about `question` or `answer`, so a tool that shows a verdict must show the tested sentence with it (`packs[].tested_claim` in `frai verify --json`). |
 | `not_tested` | Plain sentences: what this test did not cover. |
 
 **`review`**: a named person's decision on every failing run, made before the draft verdicts were shown (blind first).

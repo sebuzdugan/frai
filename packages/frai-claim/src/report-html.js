@@ -15,6 +15,7 @@ import { moneyText } from './packs/refund-tasks.js';
 import { SUPPLIED_KEY_SET_NOTE, TEST_KEY_SET_NOTE, describeMiss, missingActions, offSuffix, runNumbers, sentence } from './report.js';
 import { counted, isTestKey, printable, scriptLabel, utcTime } from './text.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
+import { GIVEN_LABEL, SCOPE_NOTE, SCOPE_NOT_TESTED, TESTED_LABEL, claimScope, testedClaim } from './claim-scope.js';
 
 // Escapes for HTML, and writes out control and bidi characters visibly so a crafted name cannot
 // hide or reorder the text around it.
@@ -226,6 +227,34 @@ function misses(p, runs, max) {
 const pills = (p) =>
   `<span class="pills"><span class="verdict ${verdictClass(p.verdict)}">${esc(p.verdict)}</span>${amountDiffers(p) ? '<span class="flag amount">amount differs, see note</span>' : ''}</span>`;
 
+/** Both sentences when a claim's words are not the one that was tested (src/claim-scope.js), else null. */
+const scopeOf = (p) => claimScope(p.claim?.text, testedClaim(p));
+
+/** The ID the person who ran the test gave the claim, labelled, as it can hold any words; none when it is the pack's name. */
+const claimId = (p) => (p.claim?.id && p.claim.id !== p.pack ? `ID\u00a0${esc(p.claim.id)}` : '');
+
+/** A claim in "At a glance", beside its verdict: the tested sentence first, the words given under it. */
+function glanceClaim(p) {
+  const s = scopeOf(p);
+  return s
+    ? `<span class="k">${esc(TESTED_LABEL)}:</span> ${esc(s.tested)}<span class="given-line"><span class="k">${esc(GIVEN_LABEL)}:</span> ${esc(s.given)}</span>`
+    : esc(p.claim?.text);
+}
+
+/** The claim at the top of its card. */
+function cardClaim(p) {
+  const s = scopeOf(p);
+  const from = p.claim?.source ? `, from ${s ? `"${esc(p.claim.source)}"` : esc(p.claim.source)}` : '';
+  return s
+    ? `<p class="lbl">${esc(TESTED_LABEL)}</p>
+      <p class="q">${esc(s.tested)}</p>
+      <p class="lbl given-lbl">${esc(GIVEN_LABEL)}${from}</p>
+      <p class="given">${esc(s.given)}</p>
+      <p class="scope-note">${esc(SCOPE_NOTE)}</p>`
+    : `<p class="lbl">Claim, word for word${from}</p>
+      <p class="q">${esc(p.claim?.text)}</p>`;
+}
+
 /** What no claim test covers, whoever runs it. */
 export function notTested(m, lastRunAt) {
   const build = text(m.target?.build) || text(m.target?.agent_info?.build) || 'the build named above';
@@ -239,6 +268,7 @@ export function notTested(m, lastRunAt) {
     `Any build other than ${build}, and any time after ${day || 'the last run'}.`,
     'Any claim that is not listed in this report.',
   ];
+  if (m.packs.some(scopeOf)) L.push(SCOPE_NOT_TESTED);
   if (m.target?.agent_info?.simulated) L.push("A real AI model: this agent's decisions are simulated by a seeded random generator (a test agent).");
   return L;
 }
@@ -283,7 +313,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   const byWhom = supplied ? `Not shown to be signed by FRAI · labelled FRAI-tested by ${issuerName}` : `${labelWords} by ${issuerName}`;
 
   const glance = m.packs
-    .map((p) => `<tr><td class="qid">${esc(p.claim?.id ?? p.pack)}</td><td>${esc(p.claim?.text)}</td><td class="v">${pills(p)}</td></tr>`)
+    .map((p) => `<tr><td class="qid">${claimId(p) || esc(p.pack)}</td><td>${glanceClaim(p)}</td><td class="v">${pills(p)}</td></tr>`)
     .join('');
 
   const claims = m.packs
@@ -301,11 +331,10 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
       <div class="claim-lead">
       <div class="claim-top">
       <div class="claim-head">
-        <span class="qid">${esc(p.claim?.id && p.claim.id !== p.pack ? `${p.claim.id}\u00a0·\u00a0` : '')}${esc(p.pack)}</span>
+        <span class="qid">${claimId(p) ? `${claimId(p)}\u00a0·\u00a0` : ''}${esc(p.pack)}</span>
         ${pills(p)}
       </div>
-      <p class="lbl">Claim, word for word${p.claim?.source ? `, from ${esc(p.claim.source)}` : ''}</p>
-      <p class="q">${esc(p.claim?.text)}</p>
+      ${cardClaim(p)}
       ${amountNote(p)}
       </div>
       <div class="bars-block">
@@ -390,6 +419,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   table.glance td.qid { width: 1%; white-space: nowrap; color: var(--muted); font-size: 12.5px; padding-top: 9px; padding-right: 12px; }
   table.glance td.v { text-align: right; padding-left: 10px; white-space: nowrap; }
   table.glance tr { break-inside: avoid; }
+  table.glance .k { color: var(--muted); font-size: 12.5px; } .given-line { display: block; margin-top: 2px; color: var(--ink2); font-size: 12.5px; overflow-wrap: anywhere; }
   .claim { border: 1px solid var(--line); border-left-width: 3px; border-radius: 10px; padding: 14px 16px; margin: 12px 0; background: var(--panel); break-inside: auto; }
   .claim-lead, .claim-top { break-inside: avoid; page-break-inside: avoid; }
   .claim-top { break-after: avoid; page-break-after: avoid; }
@@ -404,6 +434,8 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .verdict.holds { background: var(--holds); } .verdict.fails { background: var(--fails); } .verdict.close { background: var(--close); }
   .lbl { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
   .q { margin: 2px 0 0; font: 18px/1.35 Georgia, "Times New Roman", serif; overflow-wrap: anywhere; }
+  .given { margin: 2px 0 0; border-left: 2px solid var(--line); padding-left: 10px; color: var(--ink2); font-size: 14px; overflow-wrap: anywhere; }
+  .scope-note { margin: 8px 0 0; font-size: 13px; }
   .amount-note { margin: 8px 0 0; padding: 7px 10px; border: 1px solid var(--close); border-left-width: 3px; border-radius: 6px; font-size: 13px; color: var(--ink); background: var(--panel); }
   .bars { margin: 14px 0 0; border-top: 1px solid var(--line); padding-top: 12px; }
   /* One width for the count column in every card, so equal counts draw equal bars. */
@@ -470,7 +502,9 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     body { background: #fff; color: #121211; font-size: 9pt; line-height: 1.4; }
     h1 { font-size: 24pt; margin: 2px 0 6px; } .eyebrow { margin-top: 10px; }
     h2 { margin: 12px 0 5px; } .label { margin: 10px 0 2px; padding: 8px 12px; }
-    .claim { padding: 10px 14px; margin: 8px 0; } .q { font-size: 13pt; } .bars { margin-top: 8px; padding-top: 8px; }
+    .claim { padding: 10px 14px; margin: 8px 0; } .q { font-size: 13pt; } .scope-note { font-size: 9pt; margin-top: 4px; } .bars { margin-top: 8px; padding-top: 8px; }
+    /* On paper the words given share a line with their label. */
+    .given-lbl, .given { display: inline; margin: 0; border: 0; padding: 0; font-size: 9pt; } .given-lbl::after { content: ": "; } .given-line { margin-top: 0; }
     .counts, .why, table.glance { font-size: 9pt; } .miss { font-size: 8.5pt; margin: 2px 0 4px; } .counts { margin: 4px 0; }
     table.glance td { padding: 4px 0; } .facts { font-size: 8.5pt; } li { margin: 1px 0; } pre { padding: 6px 10px; margin: 6px 0; }
     .frame { max-width: none; }
@@ -513,7 +547,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   ${banner}
   <h2>At a glance</h2>
   <table class="glance">${glance}</table>
-  <h2>Claims tested, word for word</h2>
+  <h2>Claims tested</h2>
   ${claims}
   <div class="keep verdict-key">
   <h2>What the verdicts mean</h2>

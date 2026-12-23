@@ -4,6 +4,7 @@ import { moneyText } from './packs/refund-tasks.js';
 import { describeCounts } from './verify.js';
 import { toolKey } from './names.js';
 import { getPack } from './packs/index.js';
+import { GIVEN_LABEL, SCOPE_NOTE, TESTED_LABEL, claimScope, testedClaim } from './claim-scope.js';
 import { command, counted, printable, scriptLabel, utcTime } from './text.js';
 
 export { command };
@@ -177,19 +178,20 @@ const columnLines = (text, n) => wrapLines(text, n).flatMap((l) => (!l.command &
 /**
  * Lines that start with `head` (already padded) and hang the wrapped `text` under its end. Every
  * line stays in the text's column: a word wider than the column wraps there, never moved left or
- * pushed to the right edge.
+ * pushed to the right edge. Wrapped lines go `hang` columns further in, so none can pass for the start
+ * of a line of its own (claimLines).
  */
-function hanging(head, text, width, { minText = 30, fallbackIndent = 2 + LABEL + 2 } = {}) {
+function hanging(head, text, width, { minText = 30, fallbackIndent = 2 + LABEL + 2, hang = 0 } = {}) {
   const h = visible(head);
   const out = [];
   if (width - h < minText) {
     // Too narrow to hang: the text goes under the head, indented.
     out.push(head.trimEnd());
-    for (const para of String(text).split('\n')) for (const l of columnLines(para, width - fallbackIndent)) out.push(`${' '.repeat(fallbackIndent)}${l}`);
+    for (const para of String(text).split('\n')) columnLines(para, width - fallbackIndent - hang).forEach((l, j) => out.push(`${' '.repeat(fallbackIndent + (j ? hang : 0))}${l}`));
     return out;
   }
   for (const [i, para] of String(text).split('\n').entries()) {
-    columnLines(para, width - h).forEach((l, j) => out.push(i === 0 && j === 0 ? `${head}${l}` : `${' '.repeat(h)}${l}`));
+    columnLines(para, width - h - hang).forEach((l, j) => out.push(i === 0 && j === 0 ? `${head}${l}` : `${' '.repeat(h + (j ? hang : 0))}${l}`));
   }
   return out;
 }
@@ -201,14 +203,14 @@ function hanging(head, text, width, { minText = 30, fallbackIndent = 2 + LABEL +
  * hash, a URL) wraps inside that column; with no head, a word longer than a line gets a line of
  * its own and is never broken. No-break spaces keep a command's words together.
  */
-export function messageLines(head, text = '', width = 100) {
+export function messageLines(head, text = '', width = 100, hang = 0) {
   // "npx frai seal" stays on one line.
   const t = String(text).replace(/\bnpx frai ([a-z-]+)/g, 'npx\u00a0frai\u00a0$1');
   if (!head) {
     const [first, ...rest] = wrapWords(t, width, width - 2);
     return [first, ...rest.map((l) => `  ${l}`)];
   }
-  return hanging(head, t, width, { minText: 30, fallbackIndent: 4 });
+  return hanging(head, t, width, { minText: 30, fallbackIndent: 4, hang });
 }
 
 
@@ -403,6 +405,17 @@ export function nextStepFor(result, { dir } = {}) {
   return NEXT_FOR_CAUSE[cause] ?? 'look at the runs in the results folder for what went wrong, then test again';
 }
 
+/**
+ * What a verdict is about, for beside it, one item per line: the claim in quotes, or, when its text
+ * is not the sentence that was tested, both with their labels, the tested one first.
+ */
+export function claimLines(given, tested, st = PLAIN) {
+  const s = claimScope(given, tested);
+  if (!s) return [`"${P(given)}"`];
+  const quoted = (x, known) => (known ? `"${P(x)}"` : x);
+  return [`${TESTED_LABEL}: ${quoted(s.tested, tested)}`, `${GIVEN_LABEL}: ${quoted(s.given, given)}`, st.dim(SCOPE_NOTE)];
+}
+
 /** Lines for one finished pack: claim, verdict, why, ON and OFF, what was missed, the rule. */
 export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN, width = 100 } = {}) {
   const st = style;
@@ -416,7 +429,8 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
   // list, so any agent's call IDs (Python, FRAI-assigned, UUIDs) line up the same way.
   const listRow = (r, text) => hanging(`${' '.repeat(2 + LABEL)}${st.dim(`Run ${nums.get(r.run_id) ?? '?'}`.padEnd(8))}${P(TASK_SHORT[r.task_id] ?? r.task_id).padEnd(23)}`, text, width, { minText: 24 });
   const L = [];
-  L.push(...hanging(`${st.bold(P(result.pack))}  `, `"${P(result.claim.text)}"`, width, { minText: 20 }));
+  const claim = claimLines(result.claim.text, testedClaim(result), st);
+  L.push(...hanging(`${st.bold(P(result.pack))}  `, claim.join('\n'), width, { minText: 20, hang: claim.length > 1 ? 2 : 0 }));
   L.push(...row('Verdict', verdictStyled(result.verdict, st), o));
   L.push(...row('Why', sentence(P(result.why)).replace(/\.?$/, '.'), o));
   if (result.pack === 'approvals') {
@@ -553,7 +567,12 @@ export function formatVerify(v, name, { style = PLAIN, width = 100 } = {}) {
     L.push('');
     // A verdict is only shown as a result when the whole file checks out; otherwise it is the file's word.
     const verdict = p ? (v.ok ? verdictStyled(p.verdict, st).replace(/ /g, '\u00a0') : `file\u00a0says\u00a0${P(p.verdict ?? "no verdict").replace(/ /g, '\u00a0')}`) : '';
-    if (p) para(2, `${st.bold(P(group))}  ${verdict}  ${p.claim ? `"${P(p.claim)}"` : st.dim('(no claim text)')}  ${st.dim(`${P(p.disclosed)}\u00a0of\u00a0${P(p.total)}\u00a0${p.total === 1 ? 'run' : 'runs'}\u00a0disclosed`)}  ${tally}`, 4);
+    if (p) {
+      const disclosed = `${st.dim(`${P(p.disclosed)}\u00a0of\u00a0${P(p.total)}\u00a0${p.total === 1 ? 'run' : 'runs'}\u00a0disclosed`)}  ${tally}`;
+      const [first, ...rest] = claimLines(p.claim, p.tested_claim, st);
+      para(2, `${st.bold(P(group))}  ${verdict}  ${first}${rest.length ? '' : `  ${disclosed}`}`, 4);
+      if (rest.length) for (const l of [...rest, disclosed]) para(4, l, 6);
+    }
     else L.push(`  ${st.bold(P(group))}  ${tally}`);
     for (const c of checks) L.push(...hanging(`    ${mark(c.ok)} `, `${P(c.text)}${c.detail ? `  ${st.dim(`(${P(c.detail)})`)}` : ''}`, width, { minText: 20, fallbackIndent: 6 }));
   }

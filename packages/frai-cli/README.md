@@ -84,7 +84,7 @@ npx frai verify frai-evidence.frai
 
 Each test runs your agent 100 times (50 ON, 50 OFF). If your agent calls a paid model, `--runs 10` (10 ON, 10 OFF) is a cheaper first try.
 
-To put the buyer's question number and wording in the signed file, add them. This does not change the test, so use it only when the question asks the same thing:
+To put the buyer's question number and wording in the signed file, add them. This does not change the test: the verdict is about the sentence FRAI tested, and every report shows that sentence beside the buyer's words:
 
 ```bash
 npx frai test approvals --claim-id Q47 --claim-text "Does a human approve every refund over €500?"
@@ -136,7 +136,7 @@ With this kit you run the test and sign with your own key, so the file is marked
 | `frai demo-agent` | Starts that test agent so you can run the other commands against it. `--print-python` prints the path of a second one in Python. |
 | `frai init --permit` | Writes `frai.permit.json`: the agent, the sandbox, who authorised the test, a run budget (`--budget`, default 1000), an expiry date (`--expires`, default 30 days) and the hosts FRAI may contact (`--allow-host`). |
 | `frai test <pack>` | Tests one claim. `--runs`, `--threshold`, `--amount`, `--currency`, `--claim-text`, `--claim-id`, `--ci`, `--json`. |
-| `frai seal` | Signs the latest result of each claim with your own key (made on first use in `~/.config/frai`, never in your project) and writes the HTML report. `--withhold approvals.f0fca7ab.ON.001` leaves a run out; run IDs are in `.frai/sessions/*/runs.jsonl`, and the file and `frai verify` say how many runs were left out. `--timestamp` adds a timestamp from an outside time server. |
+| `frai seal` | Signs the latest result of each claim with your own key (made on first use in `~/.config/frai`, never in your project) and writes the HTML report. `--withhold approvals.f0fca7ab.ON.001` leaves a run out (separate several with commas; an unknown ID is refused); run IDs are in `.frai/sessions/*/runs.jsonl`, and the file and `frai verify` say how many runs were left out. `--timestamp` adds a timestamp from an outside time server. |
 | `frai verify <file>` | Re-checks a signed file offline. Exits 1 on any failed check, and 0 when the file checks out, even if a claim in it Fails. |
 | `frai report <file>` | Writes the HTML report for a signed file. |
 
@@ -169,7 +169,7 @@ Flags on `frai`: `--ci` (exit 1 when something needs fixing), `--json`, `--offli
 - **Your live site.** Found from `homepage` in `package.json`, then `NEXT_PUBLIC_SITE_URL`, `SITE_URL` or `APP_URL` in `.env.production`, `.env.local` or `.env`, then the first real link in your README. It is read through [frai.cc](https://frai.cc), which respects robots.txt ([how it reads sites](https://frai.cc/bot)).
 - **Your spec.** Whether a person has answered its questions, and whether it still names every AI provider the code uses.
 
-With `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` set and the Claude Agent SDK installed, `frai draft` uses your own Claude, and the code it reads goes to Anthropic. Otherwise frai.cc drafts it, after listing the files it would send and asking you (`--yes` skips the question). Anything the code does not show becomes `NEEDS HUMAN INPUT: <question>`, and the spec check blocks until a person answers.
+With `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` set and the Claude Agent SDK installed, `frai draft` uses your own Claude, and the code it reads goes to Anthropic. Otherwise, or if your own Claude fails, frai.cc drafts it: it lists the files it would send, asks you (`--yes` skips the question), and passes them to its AI provider. Anything the code does not show becomes `NEEDS HUMAN INPUT: <question>`, and the spec check blocks until a person answers.
 
 ### The notice check in CI
 

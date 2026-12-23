@@ -18,7 +18,7 @@ const PARTS: Part[] = [
   { cmd: '  frai-gate draft [--out <file>] [--print]', what: 'Scan this repo with a read-only agent and draft a filled-in gate section grounded in the code (default out: rai-gate-draft.md)' },
   '',
   { p: 'Exit codes: 0 = PASS/WARN, 1 = BLOCK, 2 = usage/error.' },
-  { p: 'The smart commands (draft, check --smart) use the Claude Agent SDK and need Claude Code authentication or ANTHROPIC_API_KEY. Model override: FRAI_GATE_MODEL (default claude-opus-5).' },
+  { p: 'The smart commands (draft, check --smart) use the Claude Agent SDK and need Claude Code authentication or ANTHROPIC_API_KEY. The code they read is sent to Anthropic under that account. Model override: FRAI_GATE_MODEL (default claude-opus-5).' },
 ];
 
 /** The column the descriptions start at. */
