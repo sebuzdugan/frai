@@ -117,7 +117,17 @@ async function cmdDraft(args) {
     console.log('Review it, resolve every "NEEDS HUMAN INPUT" item, paste it into your spec, then run: frai-gate check <spec.md>');
     return 0;
 }
+/** `frai gate init | head`: the reader closes the pipe early. The rest goes nowhere, without an error trace, and the command still finishes. */
+function quietOnClosedPipe() {
+    for (const stream of [process.stdout, process.stderr]) {
+        stream.on('error', (e) => {
+            if (e.code !== 'EPIPE')
+                throw e;
+        });
+    }
+}
 async function main() {
+    quietOnClosedPipe();
     const args = parseArgs(process.argv.slice(2));
     let code = 0;
     switch (args.command) {

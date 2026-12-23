@@ -1,11 +1,12 @@
 /**
- * How the built CLI (dist/) starts: a command that asks nothing never loads the prompt package, and
- * the prompts still work. Offline.
+ * How the built CLI (dist/) starts and ends: a command that asks nothing never loads the prompt
+ * package, the prompts still work, and a reader that closes the pipe early (`frai demo | head`)
+ * gets no error trace. Offline.
  *
  * Build first: pnpm build, then pnpm --filter frai exec vitest run.
  */
-import { spawnSync } from 'child_process';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'fs';
+import { spawn, spawnSync } from 'child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'fs';
 import { createRequire } from 'module';
 import { tmpdir } from 'os';
 import path from 'path';
@@ -59,5 +60,34 @@ describe('the prompt package is loaded only to ask something', () => {
     expect(r.stdout).toContain('Enter your OpenAI API key (global storage)');
     expect(r.stdout).toContain('Stored OpenAI API key in global configuration.');
     expect(r.status).toBe(0);
+  });
+});
+
+describe('a reader that closes the pipe early gets no error trace', () => {
+  /** Runs the CLI and closes its output at once (`| true`) or after the first text (`| head -1`). */
+  const cut = (when: 'at once' | 'after the first text', cwd: string, ...args: string[]) =>
+    new Promise<{ code: number | null; stderr: string }>((resolve) => {
+      const child = spawn(process.execPath, [CLI, ...args], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let stderr = '';
+      child.stderr.on('data', (d) => (stderr += d));
+      if (when === 'at once') child.stdout.destroy();
+      else child.stdout.once('data', () => child.stdout.destroy());
+      child.on('close', (code) => resolve({ code, stderr }));
+    });
+
+  it.each(['at once', 'after the first text'] as const)('frai demo, closed %s: it finishes, and keeps its runs with --out', async (when) => {
+    const cwd = folder(`demo ${when}`);
+    expect(await cut(when, cwd, 'demo', '--runs', '5', '--out', 'runs')).toEqual({ code: 0, stderr: '' });
+    expect(existsSync(path.join(cwd, 'runs', 'latest.json'))).toBe(true);
+  });
+
+  it('frai verify of a changed file still exits 1', async () => {
+    expect(await cut('at once', work, 'verify', path.join(FIX, 'tampered.frai'))).toEqual({ code: 1, stderr: '' });
+  });
+
+  it('frai init, which runs the gate in its own process, still writes both files', async () => {
+    const cwd = folder('init');
+    expect(await cut('at once', cwd, 'init')).toEqual({ code: 0, stderr: '' });
+    expect(['FRAI-SPEC.md', '.github/workflows/rai-gate.yml'].map((f) => existsSync(path.join(cwd, f)))).toEqual([true, true]);
   });
 });

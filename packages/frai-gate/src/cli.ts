@@ -128,7 +128,17 @@ async function cmdDraft(args: Args): Promise<number> {
   return 0;
 }
 
+/** `frai gate init | head`: the reader closes the pipe early. The rest goes nowhere, without an error trace, and the command still finishes. */
+function quietOnClosedPipe(): void {
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.on('error', (e: NodeJS.ErrnoException) => {
+      if (e.code !== 'EPIPE') throw e;
+    });
+  }
+}
+
 async function main(): Promise<void> {
+  quietOnClosedPipe();
   const args = parseArgs(process.argv.slice(2));
   let code = 0;
   switch (args.command) {
