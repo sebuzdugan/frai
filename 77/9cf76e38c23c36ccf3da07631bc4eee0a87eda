@@ -1,0 +1,45 @@
+packages/frai-cli/src/draft.ts
+  s_ba30fff77c85e6::t_98bb0984cb0073 136-142,198,206
+packages/frai-claim/src/adapter.js
+  s_ba30fff77c85e6::t_98bb0984cb0073 182-186
+packages/frai-claim/src/runner.js
+  s_ba30fff77c85e6::t_98bb0984cb0073 329
+packages/frai-cli/src/cli.e2e.test.ts
+  s_ba30fff77c85e6::t_dac23cb8d60acb 132
+  s_ba30fff77c85e6::t_98bb0984cb0073 129-131,133
+  s_ba30fff77c85e6::t_e38e3b8e44596c 288-289
+packages/frai-cli/dist/draft.js
+  s_ba30fff77c85e6::t_98bb0984cb0073 120-126,178,186-187
+packages/frai-claim/ADAPTER.md
+  s_ba30fff77c85e6::t_dac23cb8d60acb 85
+  s_ba30fff77c85e6::t_e38e3b8e44596c 118
+packages/frai-cli/dist/claim.js
+  s_ba30fff77c85e6::t_98bb0984cb0073 110-111,587-590,685-686,688-689,827-831
+  s_ba30fff77c85e6::t_dac23cb8d60acb 687
+packages/frai-cli/src/claim.ts
+  s_ba30fff77c85e6::t_dac23cb8d60acb 643
+  s_ba30fff77c85e6::t_98bb0984cb0073 113-114,550-552,641-642,644-646,766-770
+CHANGELOG.md
+  s_ba30fff77c85e6::t_e38e3b8e44596c 15,18
+packages/frai-cli/src/stop.e2e.test.ts
+  s_ba30fff77c85e6::t_dac23cb8d60acb 147-148,152
+  s_ba30fff77c85e6::t_98bb0984cb0073 134,139-140,149-151
+packages/frai-cli/src/draft.test.ts
+  s_ba30fff77c85e6::t_98bb0984cb0073 64-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "779cf76e38c23c36ccf3da07631bc4eee0a87eda",
+  "prompts": {},
+  "sessions": {
+    "s_ba30fff77c85e6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "aa476d27-5697-42ad-89e4-0945c44ac8ff",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "sebastianbuzdugan <81054605+sebastianbuzdugan@users.noreply.github.com>"
+    }
+  }
+}
