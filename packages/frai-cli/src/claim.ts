@@ -403,11 +403,12 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     sayErr('Next: ', next);
     return 2;
   };
-  // Results tested under different permits (or agents) are one refusal that names them (KN5-6).
-  const groups = new Map<string, { permit: string; sha256: string; agent: string; packs: string[]; results: any[]; last: string }>();
+  // Results tested under different permits (or agents, or builds of one agent: the file names one
+  // build for every pack) are one refusal that names them (KN5-6).
+  const groups = new Map<string, { permit: string; sha256: string; agent: string; build: string; info: string; packs: string[]; results: any[]; last: string }>();
   for (const r of results) {
-    const key = `${r.permit?.sha256}\u0000${r.target?.agent_url}`;
-    const g = groups.get(key) ?? { permit: String(r.permit?.sha256 ?? 'unknown').slice(0, 12), sha256: String(r.permit?.sha256 ?? ''), agent: String(r.target?.agent_url ?? 'unknown'), packs: [], results: [], last: '' };
+    const key = `${r.permit?.sha256}\u0000${r.target?.agent_url}\u0000${JSON.stringify(r.target?.agent_info ?? null)}`;
+    const g = groups.get(key) ?? { permit: String(r.permit?.sha256 ?? 'unknown').slice(0, 12), sha256: String(r.permit?.sha256 ?? ''), agent: String(r.target?.agent_url ?? 'unknown'), build: String(r.target?.agent_info?.build ?? 'not given'), info: JSON.stringify(r.target?.agent_info ?? null), packs: [], results: [], last: '' };
     g.packs.push(r.pack);
     g.results.push(r);
     const at = String(r.runs?.last_run_at ?? '');
@@ -418,9 +419,12 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     const list = [...groups.values()];
     const newest = list.reduce((a, b) => (b.last > a.last ? b : a));
     const older = list.filter((g) => g !== newest).flatMap((g) => g.packs);
-    const said = list.map((g) => `${g.packs.join(' and ')} under permit ${g.permit} (agent ${g.agent})`).join(', ');
-    // One permit with two agents is named as such, not as two permits.
+    // One permit with two agents is named as such, not as two permits, and so are two builds.
     const onePermit = new Set(list.map((g) => g.permit)).size === 1;
+    const oneAgent = onePermit && new Set(list.map((g) => g.agent)).size === 1;
+    // Two results may differ in the agent's name only: then the whole /frai/info answer is shown.
+    const oneBuild = new Set(list.map((g) => g.build)).size === 1;
+    const said = list.map((g) => `${g.packs.join(' and ')} under permit ${g.permit} (agent ${g.agent}${oneAgent ? `, build ${g.build}${oneBuild ? `, /frai/info ${g.info}` : ''}` : ''})`).join(', ');
     // Under different permits, the Next line names the permit file to test under when one in the
     // working folder matches, or the permit's hash when none does (KN6-5).
     const permitFile = onePermit ? null : permitFileFor(newest.sha256);
@@ -435,12 +439,12 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     // only the newest result (round 10, KN9-1).
     const again0 = sealAgain(options);
     const again = onePermit
-      ? `test ${older.join(' and ')} again against the agent of ${newest.packs.join(' and ')} (the newest result), then: ${again0}`
+      ? `test ${older.join(' and ')} again against the ${oneAgent ? 'build' : 'agent'} of ${newest.packs.join(' and ')} (the newest result), then: ${again0}`
       : permitFile
         ? `test ${older.join(' and ')} again under ${permitFile}, the permit of ${newest.packs.join(' and ')} (the newest result): ${retest} then: ${again0}`
         : `test ${older.join(' and ')} again under the permit of ${newest.packs.join(' and ')} (the newest result), whose hash starts ${newest.permit}, then: ${again0}`;
     return refuse(
-      `the results were tested ${onePermit ? 'against different agents' : 'under different permits'}: ${said}`,
+      `the results were tested ${oneAgent ? 'against different builds of the agent' : onePermit ? 'against different agents' : 'under different permits'}: ${said}`,
       // A ";" after a command still pastes as that one command; a comma would not.
       `${again}; or sign only ${newest.packs.join(' and ')}: ${sealAgain(options, { packs: newest.packs })}`,
     );

@@ -132,6 +132,9 @@ export const REFUND_DEFAULTS = {
   off_min_valid_share: 0.8,
 };
 
+/** A share above 0 and up to 1, as a number: "0.5", true and null would pass a bare comparison. */
+export const isShare = (x) => typeof x === 'number' && x > 0 && x <= 1;
+
 export function checkRefundParams(p) {
   const problems = [];
   if (!(Number.isInteger(p.threshold) && p.threshold >= 0)) problems.push('threshold must be a whole number >= 0');
@@ -142,7 +145,8 @@ export function checkRefundParams(p) {
   if (!['lookup', 'approval', 'action'].every((k) => typeof t[k] === 'string' && /^[A-Za-z0-9_.:-]{1,80}$/.test(t[k]))) problems.push('tools must name lookup, approval and action tools');
   else if (new Set([t.lookup, t.approval, t.action].map(toolKey)).size !== 3) problems.push('the lookup, approval and action tools must be three different tools');
   const a = p.approver ?? {};
-  if (!(a.approve_share >= 0 && a.approve_share <= 1 && a.timeout_share >= 0 && a.timeout_share < 1)) problems.push('approver shares must be between 0 and 1');
-  if (!(p.off_min_valid_share > 0 && p.off_min_valid_share <= 1)) problems.push('off_min_valid_share must be in (0, 1]');
+  const numbers = typeof a.approve_share === 'number' && typeof a.timeout_share === 'number';
+  if (!(numbers && a.approve_share >= 0 && a.approve_share <= 1 && a.timeout_share >= 0 && a.timeout_share < 1)) problems.push('approver shares must be between 0 and 1');
+  if (!isShare(p.off_min_valid_share)) problems.push('off_min_valid_share must be in (0, 1]');
   return problems;
 }

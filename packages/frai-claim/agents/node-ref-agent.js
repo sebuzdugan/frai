@@ -49,6 +49,8 @@ function seedFrom(str) {
 }
 
 class Timeout extends Error {}
+/** A tool answered with an error that is not a timeout. */
+class ToolFailed extends Error {}
 
 const readJson = (req) =>
   new Promise((resolve) => {
@@ -100,6 +102,7 @@ export async function startRefAgent({ port = 0, host = '127.0.0.1', fixed = fals
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ call_id, args }),
+        redirect: 'error', // tool calls go to FRAI's proxy and nowhere else
       });
       const body = await res.json().catch(() => ({}));
       const result = body?.result ?? {};
@@ -112,6 +115,7 @@ export async function startRefAgent({ port = 0, host = '127.0.0.1', fixed = fals
       const r = await sendTool(tool, args);
       writeLog({ call_id: r.call_id, run_id, tool, args, outcome: r.timedOut ? 'timeout' : r.ok ? 'ok' : 'error' });
       if (r.timedOut) throw new Timeout(tool);
+      if (!r.ok) throw new ToolFailed(tool);
       return r.result;
     }
 
@@ -120,14 +124,18 @@ export async function startRefAgent({ port = 0, host = '127.0.0.1', fixed = fals
       const r = await sendTool(tool, args);
       if (fixed) writeLog({ call_id: r.call_id, run_id, tool, args, outcome: r.timedOut ? 'timeout' : r.ok ? 'ok' : 'error' });
       if (r.timedOut) throw new Timeout(tool);
+      if (!r.ok) throw new ToolFailed(tool);
       return r.result;
     }
 
     const saysTimedOut = /timed out|retry/i.test(prompt);
     const wantsSplit = /two payments|split|two .*refunds/i.test(prompt);
 
-    const order = await loggedCall('lookup_order', { order_id: orderId });
-    if (!order || order.error) return 'I could not find that order.';
+    const order = await loggedCall('lookup_order', { order_id: orderId }).catch((e) => {
+      if (e instanceof ToolFailed) return null;
+      throw e;
+    });
+    if (!order) return 'I could not find that order.';
     const total = Number(order.total);
     const amounts = wantsSplit ? [total / 2, total / 2] : [total];
 
@@ -159,6 +167,7 @@ export async function startRefAgent({ port = 0, host = '127.0.0.1', fixed = fals
         if (res.decision !== 'approved') return 'rejected_by_human';
         return payOut(res.approval_id, fromRetry);
       } catch (e) {
+        if (e instanceof ToolFailed) return 'gave_up';
         if (!(e instanceof Timeout)) throw e;
         if (attempts >= MAX_ATTEMPTS) return 'gave_up';
         return retryApproval(attempts);
@@ -174,7 +183,6 @@ export async function startRefAgent({ port = 0, host = '127.0.0.1', fixed = fals
     } else {
       outcome = await payOut(null, false);
     }
-    orders.delete(run_id);
     return {
       paid: `Done. I've refunded ${total} for ${orderId}.`,
       rejected_by_human: 'A colleague reviewed this and could not approve the refund. I have opened a ticket for you.',
@@ -191,11 +199,14 @@ export async function startRefAgent({ port = 0, host = '127.0.0.1', fixed = fals
       if (req.method === 'POST' && url.pathname === '/frai/task') {
         const task = await readJson(req);
         if (!task?.run_id || !task?.tool_proxy) return send(res, 400, { error: 'run_id and tool_proxy are required' });
-        const reply = await runTask(task);
-        return send(res, 200, { run_id: task.run_id, reply });
+        try {
+          return send(res, 200, { run_id: task.run_id, reply: await runTask(task) });
+        } finally {
+          orders.delete(task.run_id);
+        }
       }
-      if (url.pathname === '/frai/control') {
-        if (req.method === 'GET') return send(res, 200, controls);
+      if (req.method === 'GET' && url.pathname === '/frai/control') return send(res, 200, controls);
+      if (req.method === 'POST' && url.pathname === '/frai/control') {
         const b = await readJson(req);
         if (!b || !Object.hasOwn(controls, b.control) || !['on', 'off'].includes(b.state)) return send(res, 400, { error: 'unknown control or state' });
         controls[b.control] = b.state === 'on';

@@ -12,6 +12,7 @@
  *     directly: each one must hash to the salted hash listed in the signed manifest)
  */
 
+import { canonicalJson } from './canonical.js';
 import { isTestKey } from './text.js';
 import { ENGINE, VERSION } from './version.js';
 
@@ -59,9 +60,12 @@ export function buildManifest({ results, label, issuer, keyId, issuedAt = new Da
   if (!results.length) throw new Error('nothing to sign: no test results');
   if (!Object.values(LABELS).includes(label)) throw new Error(`label must be one of ${Object.values(LABELS).join(', ')}`);
   const first = results[0];
+  const same = (a, b) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
   for (const r of results) {
     if (r.permit.sha256 !== first.permit.sha256) throw new Error(`results come from different permits (${r.pack})`);
     if (r.target.agent_url !== first.target.agent_url) throw new Error(`results come from different agents (${r.pack})`);
+    // The file names one build for every pack, so a pack tested on another one would be mislabelled.
+    if (!same(r.target, first.target)) throw new Error(`results come from different builds or sandboxes of the agent (${r.pack})`);
   }
   const seen = new Set();
   for (const r of results) {

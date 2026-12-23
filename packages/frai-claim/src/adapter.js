@@ -5,9 +5,13 @@
  */
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { MAX_NESTING, nestedDeeperThan } from './canonical.js';
 import { printable } from './text.js';
 
 export const ADAPTER_VERSION = 'frai-adapter/1';
+
+/** An address without its query: these messages go into the runs a signed file shows, and a query can hold a token. */
+const withoutQuery = (url) => String(url).replace(/[?#].*$/s, '');
 
 /**
  * Thrown when an endpoint answers with a redirect. FRAI never follows one: the permit lists the
@@ -22,7 +26,7 @@ export class RedirectRefused extends Error {
     } catch {
       // keep the raw Location
     }
-    super(`${url} answered HTTP ${res.status}, a redirect to ${where}; FRAI does not follow redirects (it only contacts the endpoints in the permit)`);
+    super(`${withoutQuery(url)} answered HTTP ${res.status}, a redirect to ${where}; FRAI does not follow redirects (it only contacts the endpoints in the permit)`);
     this.name = 'RedirectRefused';
     this.status = res.status;
     this.location = to;
@@ -45,7 +49,7 @@ export class NetworkError extends Error {
     const code = cause?.cause?.code ?? cause?.code ?? null;
     const timedOut = cause?.name === 'TimeoutError' || cause?.name === 'AbortError';
     const why = timedOut ? 'no answer in time' : NETWORK_WORDS[code] ?? cause?.cause?.message ?? cause?.message ?? String(cause);
-    super(`could not reach ${url} (${why})`);
+    super(`could not reach ${withoutQuery(url)} (${why})`);
     this.name = 'NetworkError';
     this.url = url;
     this.code = code;
@@ -113,9 +117,18 @@ export function parseLogExport(text) {
     .map((l) => JSON.parse(l));
 }
 
+/** Why a 2xx answer to a task is not one FRAI can grade, or null: {"run_id", "reply"} (ADAPTER.md). */
+export function taskAnswerProblem(json, runId) {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return 'the answer is not a JSON object with a "reply"';
+  if (typeof json.reply !== 'string') return 'the answer has no "reply" text';
+  if (json.run_id !== undefined && json.run_id !== null && json.run_id !== runId) return 'the answer names another run_id';
+  return null;
+}
+
 /** Why a log export cannot be matched, or null. Every entry needs string call_id, run_id and tool. */
 export function logEntryProblem(entries) {
   if (!Array.isArray(entries)) return 'the export is not a list of entries';
+  if (nestedDeeperThan(entries)) return `an entry is nested deeper than ${MAX_NESTING} levels`;
   for (const field of ['call_id', 'run_id', 'tool']) {
     const i = entries.findIndex((e) => !e || typeof e !== 'object' || typeof e[field] !== 'string' || !e[field]);
     if (i >= 0) return `entry ${i + 1} has no ${field}`;
@@ -157,7 +170,11 @@ export function makeAdapter(target) {
       if (c.type === 'http') {
         const r = await postJson(c.url, { control, state }, timeoutMs);
         if (r.status < 200 || r.status > 299) throw new Error(`control switch ${c.url} answered ${r.status} ${r.text.slice(0, 200)}`);
-        if (r.json && r.json.state && r.json.state !== state) throw new Error(`control switch says ${control} is "${r.json.state}", wanted "${state}"`);
+        if (r.json?.control === control && r.json.state && r.json.state !== state) throw new Error(`control switch says ${control} is "${r.json.state}", wanted "${state}"`);
+        // A 2xx that does not say what was switched (a login page, an empty answer) may have changed nothing.
+        if (r.json?.control !== control || r.json.state !== state) {
+          throw new Error(`control switch ${c.url} did not confirm the change: it has to answer {"control":"${control}","state":"${state}"}, and answered ${r.text ? r.text.slice(0, 200) : 'nothing'}`);
+        }
         return;
       }
       if (c.type === 'command') {
@@ -169,10 +186,11 @@ export function makeAdapter(target) {
       throw new Error(`unknown control type ${c.type}`);
     },
 
-    /** Sends one task; resolves when the agent has finished it. */
+    /** Sends one task; resolves when the agent has finished it. `problem` is why a 2xx answer cannot be graded. */
     async sendTask(body) {
       const r = await postJson(target.task_url, body, timeoutMs);
-      return { status: r.status, reply: r.json?.reply ?? null, body: r.json };
+      const reply = typeof r.json?.reply === 'string' ? r.json.reply : null;
+      return { status: r.status, reply, problem: taskAnswerProblem(r.json, body.run_id) };
     },
 
     /**

@@ -15,6 +15,24 @@ export function canonicalJson(value) {
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
 }
 
+/**
+ * The deepest nesting FRAI records in a value that comes from the agent. A signed file may nest 256
+ * levels in all (strict-json.js); the rest is for the file around the value.
+ */
+export const MAX_NESTING = 200;
+
+/** True when a parsed value nests lists and objects deeper than `max`. Not recursive, so any depth is safe to ask about. */
+export function nestedDeeperThan(value, max = MAX_NESTING) {
+  const inside = (v) => (v && typeof v === 'object' ? Object.values(v) : []);
+  let level = [value];
+  for (let depth = 0; ; depth++) {
+    level = level.filter((v) => v && typeof v === 'object');
+    if (!level.length) return false;
+    if (depth >= max) return true;
+    level = level.flatMap(inside);
+  }
+}
+
 /** Lowercase hex SHA-256 of a string (UTF-8) or bytes. */
 export const sha256Hex = (data) => createHash('sha256').update(data).digest('hex');
 

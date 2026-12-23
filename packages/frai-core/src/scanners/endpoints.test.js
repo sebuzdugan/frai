@@ -35,6 +35,13 @@ describe('provider endpoint detector: raw HTTP calls', () => {
     ['Amazon Bedrock', "https.request({ hostname: 'bedrock-runtime.us-east-1.amazonaws.com', path: '/model/x/invoke' })"],
     ['Perplexity API', "fetch('https://api.perplexity.ai/chat/completions')"],
     ['xAI API', "fetch('https://api.x.ai/v1/chat/completions')"],
+    ['Replicate API', "fetch('https://api.replicate.com/v1/predictions')"],
+    ['Fireworks AI', "fetch('https://api.fireworks.ai/inference/v1/chat/completions')"],
+    ['OpenAI API', "const host = 'api.openai.com.'; // a full stop ends a full host name"],
+    ['Amazon Bedrock', "const host = 'bedrock-runtime.cn-north-1.amazonaws.com.cn';"],
+    ['Amazon Bedrock', "import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';"],
+    ['Amazon Bedrock', 'const client = new BedrockRuntimeClient({ region });'],
+    ['Amazon Bedrock', "const bedrock = require('@aws-sdk/client-bedrock-runtime');"],
   ];
   for (const [name, code] of cases) {
     it(`finds ${name} in: ${code.slice(0, 60)}`, () => {
@@ -52,6 +59,25 @@ describe('provider endpoint detector: raw HTTP calls', () => {
 
   it('finds a call in a Java or Scala file', () => {
     expect(endpoints('HttpRequest.newBuilder(URI.create("https://api.anthropic.com/v1/messages"))', 'A.java').found).toContain('Anthropic API');
+    expect(endpoints('BedrockRuntimeClient client = BedrockRuntimeClient.create();', 'A.java').found).toContain('Amazon Bedrock');
+    expect(endpoints('BedrockRuntimeAsyncClient client = BedrockRuntimeAsyncClient.create();', 'A.java').found).toContain('Amazon Bedrock');
+  });
+
+  it('finds a URL in Python triple quotes when the code uses it', () => {
+    expect(endpoints('requests.post("""https://api.openai.com/v1/responses""", json=body)', 'a.py').found).toContain('OpenAI API');
+    expect(endpoints("URL = '''https://api.openai.com/v1'''", 'a.py').found).toContain('OpenAI API');
+    expect(endpoints('requests.post(\n    """https://api.openai.com/v1/responses""",\n    json=body,\n)', 'a.py').found).toContain('OpenAI API');
+  });
+
+  it('uses the endpoints and the env var names it is given', () => {
+    const own = createEndpointDetector([{ name: 'Our gateway', pattern: String.raw`llm\.corp\.example` }], 'CORP_LLM_ROOT');
+    const found = (content) => {
+      const result = { aiEndpointMatches: {}, markAiFile() {} };
+      own.analyze({ content, filePath: 'f.js', result });
+      return result.aiEndpointMatches['f.js'] ?? [];
+    };
+    expect(found("fetch('https://llm.corp.example/v1')")).toEqual(['Our gateway']);
+    expect(found('fetch(process.env.CORP_LLM_ROOT)')).toEqual(['CORP_LLM_ROOT']);
   });
 });
 
@@ -93,6 +119,9 @@ describe('provider endpoint detector: false positives', () => {
 
   it('ignores hosts in Python docstrings', () => {
     expect(endpoints('def f():\n    """Wraps https://api.openai.com/v1/responses."""\n    return 1\n', 'a.py').ai).toBe(false);
+    expect(endpoints('def f(): """Wraps https://api.openai.com/v1/responses."""\n', 'a.py').ai).toBe(false);
+    expect(endpoints('r"""Wraps https://api.openai.com/v1/responses."""\nx = 1\n', 'a.py').ai).toBe(false);
+    expect(endpoints('HELP = """\nCalls https://api.openai.com/v1/responses.\n"""\n', 'a.py').ai).toBe(false);
   });
 
   it('ignores env reads in comments', () => {
@@ -108,6 +137,9 @@ describe('provider endpoint detector: false positives', () => {
     expect(endpoints('const docs = "https://platform.openai.com/docs";').ai).toBe(false);
     expect(endpoints('const c = "https://console.anthropic.com/settings/keys";').ai).toBe(false);
     expect(endpoints('const u = "https://myapi.openai.com.example.org";').ai).toBe(false);
+    expect(endpoints('const u = "https://api.openai.com.example.org/v1";').ai).toBe(false);
+    expect(endpoints('const u = "https://x.openai.azure.com.example.org/";').ai).toBe(false);
+    expect(endpoints('const u = "https://bedrock-runtime.eu-west-1.amazonaws.com.example.org/";').ai).toBe(false);
     expect(endpoints('const u = "https://openrouter.ai/models";').ai).toBe(false);
     expect(endpoints('const u = "https://huggingface.co/gpt2";').ai).toBe(false);
     expect(endpoints('const u = "https://xai.example.com"; const t = "api.x.aide";').ai).toBe(false);
@@ -123,6 +155,18 @@ describe('provider endpoint detector: false positives', () => {
     expect(endpoints(nb([{ cell_type: 'code', source: ['import requests\n', 'requests.post("https://api.openai.com/v1/responses")'] }]), 'n.ipynb').found).toContain('OpenAI API');
     expect(endpoints('We call https://api.openai.com here.\n\n```{r}\nx <- 1\n```\n', 'a.rmd').ai).toBe(false);
     expect(endpoints('Text\n\n```{r}\nhttr::POST("https://api.openai.com/v1/responses")\n```\n', 'a.rmd').found).toContain('OpenAI API');
+  });
+
+  it('reads comments the way the language of the cell or chunk writes them', () => {
+    const nb = (source, metadata = {}) => JSON.stringify({ metadata, cells: [{ cell_type: 'code', source }] });
+    const comment = '// see https://api.openai.com/v1\nlet a = 1;';
+    expect(endpoints(nb(comment, { kernelspec: { language: 'javascript' } }), 'n.ipynb').ai).toBe(false);
+    expect(endpoints(nb(comment, { language_info: { name: 'typescript' } }), 'n.ipynb').ai).toBe(false);
+    expect(endpoints(nb(`%%javascript\n${comment}`), 'n.ipynb').ai).toBe(false);
+    expect(endpoints(nb('# https://api.openai.com/v1\nx = 7 // 2'), 'n.ipynb').ai).toBe(false);
+    expect(endpoints(nb('fetch("https://api.openai.com/v1") // now', { kernelspec: { language: 'javascript' } }), 'n.ipynb').found).toContain('OpenAI API');
+    expect(endpoints(`\`\`\`{js}\n${comment}\n\`\`\`\n`, 'a.Rmd').ai).toBe(false);
+    expect(endpoints('```{python setup, echo=FALSE}\n# https://api.openai.com/v1\n```\n', 'a.Rmd').ai).toBe(false);
   });
 });
 

@@ -80,7 +80,31 @@ function walk(root: string, dir: string, files: string[]) {
 /** A line that holds a system prompt or model instructions rather than text shown to people. */
 const PROMPT_LINE = /\b(?:system_?prompt|system_?message|SYSTEM_PROMPT|instructions)\b\s*[:=]|role\s*:\s*['"]system['"]|\bsystem\s*=\s*['"`]/i;
 
-/** Every line of product code a person could see: no tests, docs, prompts or comments. */
+/** A Python line that opens with triple quotes, and a line after which such a string is a value, not a docstring. */
+const OPENS_WITH_TRIPLE_QUOTE = /^\s*[rub]{0,2}(?:"""|''')/i;
+const TAKES_A_VALUE = /[([{,=+%\\]\s*$/;
+
+/** The 1-based lines of Python source that are docstrings: text for developers, which no visitor sees. */
+function docstringLines(lines: string[]): Set<number> {
+  const out = new Set<number>();
+  let open = ''; // the quotes of a string that runs on from the line before
+  let docstring = false;
+  let before = '';
+  lines.forEach((source, i) => {
+    if (!open && /^\s*#/.test(source)) return;
+    const line = source.replace(/'"""'|"'''"/g, ''); // quotes that are themselves in quotes
+    const quote = open || line.match(/"""|'''/)?.[0];
+    if (quote) {
+      if (!open) docstring = OPENS_WITH_TRIPLE_QUOTE.test(line) && !TAKES_A_VALUE.test(before);
+      if (docstring) out.add(i + 1);
+      if (line.split(quote).length % 2 === 0) open = open ? '' : quote;
+    }
+    if (line.trim()) before = line;
+  });
+  return out;
+}
+
+/** Every line of product code a person could see: no tests, docs, prompts, docstrings or comments. */
 function* productLines(root: string): Generator<NoticeInCode> {
   const files: string[] = [];
   walk(root, root, files);
@@ -97,7 +121,9 @@ function* productLines(root: string): Generator<NoticeInCode> {
     if (/(^|\/)[^/]*prompt[^/]*$/i.test(file)) continue;
     const lines = text.split('\n');
     let inPrompt = false;
+    const docstrings = /\.py$/i.test(file) ? docstringLines(lines) : null;
     for (let i = 0; i < lines.length; i++) {
+      if (docstrings?.has(i + 1)) continue;
       if (inPrompt) {
         if (lines[i].includes('`')) inPrompt = false;
         continue;
@@ -201,7 +227,7 @@ const VENDOR_WORDS: Array<{ match: RegExp; name: string; words: RegExp }> = [
   { match: /mistral/i, name: 'Mistral', words: /mistral/i },
   { match: /groq/i, name: 'Groq', words: /groq/i },
   { match: /replicate/i, name: 'Replicate', words: /replicate/i },
-  { match: /huggingface|hugging face|hf_inference|transformers/i, name: 'Hugging Face', words: /hugging\s?face|transformers/i },
+  { match: /huggingface|hugging face|hf_inference|transformers/i, name: 'Hugging Face', words: /hugging\s?face|\bhf[\s_-]inference|transformers/i },
   { match: /ollama/i, name: 'Ollama', words: /ollama|llama/i },
   { match: /langchain/i, name: 'LangChain', words: /langchain/i },
   { match: /llama_index|llamaindex/i, name: 'LlamaIndex', words: /llama\s?index/i },
@@ -234,6 +260,8 @@ const FIELD_LINE = /^\s*[-*]\s*\*\*([^*]+?):?\*\*\s*(?:\([^)]*\))?\s*:?\s*(.*)$/
 export const NOTICE_ELSEWHERE_FIELD = 'Notice outside this repo';
 const ELSEWHERE_LABEL = /\b(?:notice|disclosure)\b.*\b(?:outside|elsewhere)\b/i;
 const DISCLOSURE_LABEL = /disclos|users?\s+(?:know|are\s+told|learn)|\bnotice\b|\bai\s+label\b/i;
+/** Labels that can only mean "are users told it is AI?"; "Incident notice" also has the word notice. */
+const USERS_TOLD_LABEL = /\busers?\s+(?:disclosure|know|are\s+told|learn)|\bai\s+(?:label|notice|disclosure)\b/i;
 const NOT_AN_ANSWER = /NEEDS HUMAN INPUT|\b(?:TBD|TODO|FIXME|XXX)\b|^\s*[<[(]?\s*fill\s+(?:this\s+)?in\b/i;
 /** "none", "n/a", "no notice yet", "none exists": the spec admits there is no notice. */
 const SAYS_NONE = /^(?:none|no|n\/?a|nothing|not\s+yet|not\s+applicable)\b|\bnone\s+(?:exists|yet|today|so\s+far)\b|\bno\s+(?:notice|disclosure|label|banner)\b|\bnot\s+(?:yet\s+)?(?:shown|disclosed|told|displayed|implemented)\b|\bno\s+(?:way|user-facing)\b/i;
@@ -267,7 +295,8 @@ const answered = (value: string) => value.length >= 3 && !NOT_AN_ANSWER.test(val
  * not empty, not a placeholder or NEEDS HUMAN INPUT, and not "none".
  */
 export function specDisclosure(specText: string): (SpecField & { claimed: boolean }) | null {
-  const field = specFields(specText, DISCLOSURE_LABEL).find((f) => !ELSEWHERE_LABEL.test(f.label));
+  const fields = specFields(specText, DISCLOSURE_LABEL).filter((f) => !ELSEWHERE_LABEL.test(f.label));
+  const field = fields.find((f) => USERS_TOLD_LABEL.test(f.label)) ?? fields[0];
   return field ? { ...field, claimed: answered(field.value) } : null;
 }
 

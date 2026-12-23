@@ -17,6 +17,8 @@ import path from 'node:path';
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
 
 export const KEY_SET_URL = 'https://frai.cc/.well-known/frai-keys.json';
+/** Where FRAI's own site may answer it: frai.cc sends every request on to www.frai.cc. */
+const KEY_SET_ANSWERS = [KEY_SET_URL, 'https://www.frai.cc/.well-known/frai-keys.json'];
 
 const asKey = (key) => (typeof key === 'string' ? createPublicKey(key) : key);
 
@@ -169,19 +171,21 @@ export function loadFraiKeySet(explicitFile) {
 
 /**
  * Fetches a key set (online). Only FRAI's own KEY_SET_URL is cached, and only when the answer came
- * from that URL; any other URL is used for this one check and never written to the cache, so one
- * command with someone else's URL cannot make later checks trust their key.
+ * from FRAI's own site (KEY_SET_ANSWERS); sent on to any other host, it is refused. Any other URL is
+ * used for this one check and never written to the cache, so one command with someone else's URL
+ * cannot make later checks trust their key.
  */
 export async function fetchFraiKeySet(url = KEY_SET_URL) {
   const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  const from = res.url || url;
+  if (url === KEY_SET_URL && !KEY_SET_ANSWERS.includes(from)) throw new Error(`${url} was answered by another address, ${from}`);
   if (!res.ok) throw new Error(`${url} answered ${res.status}`);
   const doc = await res.json();
   const problems = keySetProblems(doc);
   if (problems.length) throw new Error(`${url}: ${problems.join('; ')}`);
-  const from = res.url || url;
-  if (url !== KEY_SET_URL || from !== KEY_SET_URL) return { doc, source: from, official: false };
+  if (url !== KEY_SET_URL) return { doc, source: from, official: false };
   fs.mkdirSync(configDir(), { recursive: true });
-  const entry = { format: KEY_SET_CACHE_FORMAT, source_url: from, fetched_at: new Date().toISOString(), key_set: doc };
+  const entry = { format: KEY_SET_CACHE_FORMAT, source_url: url, fetched_at: new Date().toISOString(), key_set: doc };
   fs.writeFileSync(cachedKeySetPath(), JSON.stringify(entry, null, 2) + '\n');
-  return { doc, source: from, official: true };
+  return { doc, source: url, official: true };
 }

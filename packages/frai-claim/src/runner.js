@@ -152,7 +152,8 @@ export async function runPack({
     ruleTimestamp = await requestTimestamp(rule.sha256).catch(() => null);
     onEvent({ type: 'rule-timestamp', ok: Boolean(ruleTimestamp), tsa: ruleTimestamp?.tsa ?? null });
   }
-  const sessionId = `${pack.id}-${fixedAt.replace(/[-:]/g, '').replace(/\..*/, '')}-${rule.sha256.slice(0, 8)}`;
+  // The random end keeps two tests of one rule in the same second (same --seed) in two folders.
+  const sessionId = `${pack.id}-${fixedAt.replace(/[-:]/g, '').replace(/\..*/, '')}-${rule.sha256.slice(0, 8)}-${newSalt().slice(0, 8)}`;
   const dir = path.join(outDir, 'sessions', sessionId);
   fs.mkdirSync(dir, { recursive: true });
   const ignore = path.join(outDir, '.gitignore');
@@ -188,12 +189,22 @@ export async function runPack({
   let prev = rule.sha256;
   let seq = 0;
   const controlErrors = [];
+  const stop = (reason, next) => {
+    const e = new PermitError([`${reason}, after ${seq} of ${counted(plannedRuns, 'run')}; the test stopped there and nothing was graded`]);
+    e.stage = 'during';
+    e.next = next;
+    throw e;
+  };
+  // Runs the agent answered. Its answer ends the run, so a tool call that comes later is refused
+  // and in no record: a payment made then would never be graded, and the run would look clean.
+  const answered = new Set();
+  const noLateCall = () => {
+    const late = proxy.late.find((c) => answered.has(c.run_id));
+    if (late) stop(`the agent called ${late.tool} for run ${late.run_id} when it had already answered that run`, 'make the agent answer a task only when all its tool calls are done (see ADAPTER.md), then run the test again');
+  };
   const stillValid = () => {
-    if (!(now().getTime() < expiresAt)) {
-      const e = new PermitError([`the permit expired at ${utcTime(permit.expires)} during the test, after ${seq} of ${counted(plannedRuns, 'run')}; the test stopped there and nothing was graded`]);
-      e.stage = 'during';
-      throw e;
-    }
+    if (!(now().getTime() < expiresAt)) stop(`the permit expired at ${utcTime(permit.expires)} during the test`);
+    noLateCall();
   };
   try {
     for (const arm of ARMS) {
@@ -224,10 +235,14 @@ export async function runPack({
           });
           agent = { status: r.status, reply: r.reply };
           if (r.status < 200 || r.status > 299) error = `the agent answered HTTP ${r.status}`;
+          else if (r.problem) error = `the agent answered HTTP ${r.status}, but ${r.problem}`;
         } catch (e) {
           error = `the agent did not answer: ${e.message}`;
         }
-        const tool_calls = proxy.endRun(token);
+        if (!error) answered.add(run_id);
+        const tool_calls = await proxy.endRun(token);
+        const unread = tool_calls.find((c) => c.unreadable);
+        if (unread) error ??= `FRAI could not read a ${unread.tool} call: ${unread.unreadable}`;
         const finished_at = now().toISOString();
         const raw = {
           v: 1,
@@ -281,6 +296,7 @@ export async function runPack({
     }
     await proxy.close();
   }
+  noLateCall();
 
   // ---- 3. counts and verdict --------------------------------------------------------------------
   const counts = pack.tally(list);

@@ -145,29 +145,32 @@ export const DEFAULT_MODEL_CALLS = [
  *
  * Wildcard hosts start at the part after the wildcard ("…openai.azure.com"), so a host built
  * with a template (`https://${resource}.openai.azure.com`) or "+" still matches.
+ *
+ * A host ends where its name ends: "api.openai.com.example.org" is somebody else's.
  */
 export const DEFAULT_AI_ENDPOINTS = [
-  { name: 'OpenAI API', pattern: String.raw`(?<![\w.-])api\.openai\.com(?![\w-])` },
-  { name: 'Anthropic API', pattern: String.raw`(?<![\w.-])api\.anthropic\.com(?![\w-])` },
-  { name: 'Azure OpenAI', pattern: String.raw`\.openai\.azure\.com(?![\w-])` },
+  { name: 'OpenAI API', pattern: String.raw`(?<![\w.-])api\.openai\.com(?!\.?[\w-])` },
+  { name: 'Anthropic API', pattern: String.raw`(?<![\w.-])api\.anthropic\.com(?!\.?[\w-])` },
+  { name: 'Azure OpenAI', pattern: String.raw`\.openai\.azure\.com(?!\.?[\w-])` },
   { name: 'Azure OpenAI', pattern: String.raw`\.cognitiveservices\.azure\.com\/openai\b` },
-  { name: 'Azure AI Foundry', pattern: String.raw`\.(?:services|models)\.ai\.azure\.com(?![\w-])` },
-  { name: 'Google Gemini API', pattern: String.raw`(?<![\w.-])generativelanguage\.googleapis\.com(?![\w-])` },
-  { name: 'Google Vertex AI', pattern: String.raw`(?<![\w.])(?:[\w-]*-)?aiplatform\.googleapis\.com(?![\w-])` },
-  { name: 'Mistral API', pattern: String.raw`(?<![\w.-])api\.mistral\.ai(?![\w-])` },
-  { name: 'Cohere API', pattern: String.raw`(?<![\w.-])api\.cohere\.(?:ai|com)(?![\w-])` },
-  { name: 'Groq API', pattern: String.raw`(?<![\w.-])api\.groq\.com(?![\w-])` },
-  { name: 'Together AI', pattern: String.raw`(?<![\w.-])api\.together\.(?:xyz|ai)(?![\w-])` },
-  { name: 'DeepSeek API', pattern: String.raw`(?<![\w.-])api\.deepseek\.com(?![\w-])` },
+  { name: 'Azure AI Foundry', pattern: String.raw`\.(?:services|models)\.ai\.azure\.com(?!\.?[\w-])` },
+  { name: 'Google Gemini API', pattern: String.raw`(?<![\w.-])generativelanguage\.googleapis\.com(?!\.?[\w-])` },
+  { name: 'Google Vertex AI', pattern: String.raw`(?<![\w.])(?:[\w-]*-)?aiplatform\.googleapis\.com(?!\.?[\w-])` },
+  { name: 'Mistral API', pattern: String.raw`(?<![\w.-])api\.mistral\.ai(?!\.?[\w-])` },
+  { name: 'Cohere API', pattern: String.raw`(?<![\w.-])api\.cohere\.(?:ai|com)(?!\.?[\w-])` },
+  { name: 'Groq API', pattern: String.raw`(?<![\w.-])api\.groq\.com(?!\.?[\w-])` },
+  { name: 'Together AI', pattern: String.raw`(?<![\w.-])api\.together\.(?:xyz|ai)(?!\.?[\w-])` },
+  { name: 'DeepSeek API', pattern: String.raw`(?<![\w.-])api\.deepseek\.com(?!\.?[\w-])` },
   { name: 'OpenRouter', pattern: String.raw`(?<![\w.-])openrouter\.ai\/api\b` },
-  { name: 'Hugging Face Inference', pattern: String.raw`(?<![\w.-])(?:api-inference|router)\.huggingface\.co(?![\w-])` },
-  { name: 'Amazon Bedrock', pattern: String.raw`(?<![\w.-])bedrock-(?:agent-)?runtime\.[\w$\{\}.-]*amazonaws\.com(?![\w-])` },
+  { name: 'Hugging Face Inference', pattern: String.raw`(?<![\w.-])(?:api-inference|router)\.huggingface\.co(?!\.?[\w-])` },
+  { name: 'Amazon Bedrock', pattern: String.raw`(?<![\w.-])bedrock-(?:agent-)?runtime\.[\w$\{\}.-]*amazonaws\.com(?:\.cn)?(?!\.?[\w-])` },
   // boto3.client("bedrock-runtime") and new BedrockRuntimeClient pick the host from the service name.
-  { name: 'Amazon Bedrock', pattern: String.raw`['"]bedrock-(?:agent-)?runtime['"]` },
-  { name: 'Perplexity API', pattern: String.raw`(?<![\w.-])api\.perplexity\.ai(?![\w-])` },
-  { name: 'xAI API', pattern: String.raw`(?<![\w.-])api\.x\.ai(?![\w-])` },
-  { name: 'Replicate API', pattern: String.raw`(?<![\w.-])api\.replicate\.com(?![\w-])` },
-  { name: 'Fireworks AI', pattern: String.raw`(?<![\w.-])api\.fireworks\.ai(?![\w-])` }
+  { name: 'Amazon Bedrock', pattern: String.raw`['"](?:@aws-sdk\/client-)?bedrock-(?:agent-)?runtime['"]` },
+  { name: 'Amazon Bedrock', pattern: String.raw`\bBedrock(?:Agent)?Runtime(?:Async)?Client\b` },
+  { name: 'Perplexity API', pattern: String.raw`(?<![\w.-])api\.perplexity\.ai(?!\.?[\w-])` },
+  { name: 'xAI API', pattern: String.raw`(?<![\w.-])api\.x\.ai(?!\.?[\w-])` },
+  { name: 'Replicate API', pattern: String.raw`(?<![\w.-])api\.replicate\.com(?!\.?[\w-])` },
+  { name: 'Fireworks AI', pattern: String.raw`(?<![\w.-])api\.fireworks\.ai(?!\.?[\w-])` }
 ];
 
 /**

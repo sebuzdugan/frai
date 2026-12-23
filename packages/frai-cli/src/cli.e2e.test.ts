@@ -5,8 +5,10 @@
  *
  * Build first: pnpm build, then pnpm --filter frai exec vitest run.
  */
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, appendFileSync } from 'fs';
+import http from 'http';
+import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -301,6 +303,24 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(agents.stderr.replace(/\n +/g, ' ')).toContain('Next: test ');
       expect(agents.stderr.replace(/\n +/g, ' ')).toMatch(/again against the agent of (approvals|audit-log) \(the newest result\)/);
       expect(agents.stderr).not.toContain('different permits');
+      // One agent, two builds: the file names one build, so it is refused and both are named.
+      moved.target.agent_url = result.target.agent_url;
+      moved.target.agent_info = { ...result.target.agent_info, build: 'build-two' };
+      writeFileSync(path.join(copy, 'audit-log', 'result.json'), JSON.stringify(moved));
+      const builds = sh('seal', '--dir', 'agents', '--issuer', 'Ana Developer', '--out', 'builds.frai');
+      expect(builds.status).toBe(2);
+      const saidBuilds = builds.stderr.replace(/ \\\n +/g, ' ').replace(/\n +/g, ' ');
+      expect(saidBuilds).toContain('✗ the results were tested against different builds of the agent: ');
+      expect(saidBuilds).toContain(`(agent ${result.target.agent_url}, build ${result.target.agent_info.build})`);
+      expect(saidBuilds).toContain(`(agent ${result.target.agent_url}, build build-two)`);
+      expect(saidBuilds).toMatch(/again against the build of (approvals|audit-log) \(the newest result\)/);
+      expect(existsSync(path.join(dir, 'builds.frai'))).toBe(false);
+      // The same build under another name: the names are what differs, so they are shown.
+      moved.target.agent_info = { ...result.target.agent_info, agent: 'Other agent' };
+      writeFileSync(path.join(copy, 'audit-log', 'result.json'), JSON.stringify(moved));
+      const names = sh('seal', '--dir', 'agents', '--issuer', 'Ana Developer', '--out', 'builds.frai');
+      expect(names.status).toBe(2);
+      expect(names.stderr.replace(/\s+/g, '')).toContain('"agent":"Otheragent"');
     });
 
     it('KN6-4 and KN6-5: seal finds results one folder deeper, quotes a name with a space, and names the permit file to test under', async () => {
@@ -673,7 +693,8 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
     });
 
     it('the claim is checked even when the AI is in code frai cannot read', () => {
-      const dir = project('ci-claim-go', { 'main.go': 'package main\n\nfunc main() {}\n', 'FRAI-SPEC.md': answeredSpec() });
+      const go = 'package main\n\nimport "net/http"\n\nfunc main() {\n\thttp.Post("https://api.openai.com/v1/chat/completions", "application/json", nil)\n}\n';
+      const dir = project('ci-claim-go', { 'main.go': go, 'FRAI-SPEC.md': answeredSpec() });
       const r = run(dir, '--ci', '--offline');
       expect(r.out).toContain('No AI libraries or model calls found');
       expect(r.out).toContain('says users are told');
@@ -720,6 +741,34 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(r.out).toMatch(/declared in FRAI-SPEC\.md:\d+/);
       expect(r.out).toMatch(/trusting a notice outside this repo: Intercom > Messenger > greeting \(FRAI-SPEC\.md:\d+\)/);
       expect(r.code).toBe(0);
+    });
+
+    it('--notice-elsewhere also answers a live site where frai saw no notice', async () => {
+      const gap = { url: 'https://shop.example', verdict: 'gap', headline: 'AI, and no notice seen', services: [], pagesChecked: ['https://shop.example/'], disclosureEvidence: [] };
+      const server = http.createServer((_req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(gap)));
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const dir = project('ci-site-gap', { ...OPENAI, ...NOTICE, 'FRAI-SPEC.md': noClaimSpec() });
+        const site = (...args: string[]) =>
+          new Promise<{ out: string; code: number | null }>((resolve) => {
+            const env = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', FRAI_API_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+            const child = spawn(process.execPath, [CLI, '--ci', '--url', 'https://shop.example', ...args], { cwd: dir, env });
+            let out = '';
+            child.stdout.on('data', (d) => (out += d));
+            child.stderr.on('data', (d) => (out += d));
+            child.on('close', (code) => resolve({ out: out.replace(/\x1b\[[0-9;]*m/g, ''), code }));
+          });
+        const without = await site();
+        expect(without.out).toContain('https://shop.example uses AI and does not tell visitors.');
+        expect(without.code).toBe(1);
+        const declared = await site('--notice-elsewhere', 'Intercom Messenger greeting');
+        expect(declared.out).toContain('CI  passes');
+        expect(declared.out).toContain('trusting a notice outside this repo: Intercom Messenger greeting (--notice-elsewhere)');
+        expect(declared.out).not.toContain('add a notice where people meet the AI');
+        expect(declared.code).toBe(0);
+      } finally {
+        server.close();
+      }
     });
 
     it('an empty --notice-elsewhere is refused, not a silent pass', () => {

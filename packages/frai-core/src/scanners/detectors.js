@@ -66,32 +66,54 @@ export const createFunctionDetector = (functions = DEFAULT_AI_FUNCTIONS) => ({
   }
 });
 
-const HASH_COMMENTS = new Set(['.py', '.r', '.rmd', '.ipynb']);
+const HASH_COMMENTS = new Set(['.py', '.r']);
+/** Notebook and R Markdown languages that write comments as // and not as #. */
+const SLASH_LANGUAGE = /^(?:js|javascript|node|ts|typescript|java|scala|kotlin|go|rust|c|cpp|c\+\+|rcpp|csharp|c#)$/i;
 
 /**
  * The code in a file, without its comments: what runs, not what someone wrote about it.
  * Strings are kept (that is where a URL lives); comments become spaces so line numbers hold.
- * Python triple-quoted strings are dropped too, since they are almost always docstrings.
+ * Python docstrings are dropped too, and so is any triple-quoted text of several lines (help
+ * texts, prompts); one line in triple quotes that the code uses is a string like any other.
  * A notebook keeps only its code cells, and R Markdown only its code chunks.
  */
 export function codeWithoutComments(content, filePath = '') {
   const ext = (filePath.match(/\.[^./\\]+$/)?.[0] ?? '').toLowerCase();
-  let text = content;
   if (ext === '.ipynb') {
     try {
       const nb = JSON.parse(content);
-      text = (nb.cells ?? [])
+      const language = nb.metadata?.kernelspec?.language ?? nb.metadata?.language_info?.name ?? 'python';
+      return (nb.cells ?? [])
         .filter((c) => c.cell_type === 'code')
         .map((c) => (Array.isArray(c.source) ? c.source.join('') : String(c.source ?? '')))
+        .map((source) => withoutComments(source, commentStyle(source.match(/^\s*%%(\w+)/)?.[1] ?? language, '.py')))
         .join('\n');
     } catch {
       return '';
     }
-  } else if (ext === '.rmd') {
-    text = [...content.matchAll(/^```\s*\{[^}]*\}[^\n]*\n([\s\S]*?)^```/gm)].map((m) => m[1]).join('\n');
   }
+  if (ext === '.rmd') {
+    return [...content.matchAll(/^```\s*\{\s*([\w+#]*)[^}]*\}[^\n]*\n([\s\S]*?)^```/gm)]
+      .map((m) => withoutComments(m[2], commentStyle(m[1], /^python$/i.test(m[1]) ? '.py' : '.r')))
+      .join('\n');
+  }
+  return withoutComments(content, ext);
+}
+
+/** The file extension whose comments a cell or chunk in this language writes. */
+const commentStyle = (language, otherwise) => (SLASH_LANGUAGE.test(language) ? '.js' : otherwise);
+
+/** A triple-quoted string that stands alone as a statement: nothing in the code uses it. */
+function isDocstring(codeBefore) {
+  const before = codeBefore.replace(/(?<!\w)[rub]{1,2}$/i, '');
+  const line = before.slice(before.lastIndexOf('\n') + 1);
+  if (line.trim()) return /^\s*(?:async\s+)?(?:def|class)\b.*:\s*$/.test(line);
+  return !/[([{,=+%\\]$/.test(before.trimEnd());
+}
+
+function withoutComments(text, ext) {
   const hash = HASH_COMMENTS.has(ext);
-  const python = ext === '.py' || ext === '.ipynb';
+  const python = ext === '.py';
   let out = '';
   let i = 0;
   const blank = (s) => s.replace(/[^\n]/g, ' ');
@@ -102,7 +124,8 @@ export function codeWithoutComments(content, filePath = '') {
       const quote = text.slice(i, i + 3);
       const end = text.indexOf(quote, i + 3);
       const stop = end === -1 ? text.length : end + 3;
-      out += blank(text.slice(i, stop));
+      const string = text.slice(i, stop);
+      out += string.includes('\n') || isDocstring(out) ? blank(string) : string;
       i = stop;
     } else if (hash && c === '#') {
       const end = text.indexOf('\n', i);
@@ -143,6 +166,9 @@ const ENV_READ = [
   String.raw`\{[^{}]*?\b(NAME)\b[^{}]*\}\s*=\s*(?:process\.env|import\.meta\.env|Bun\.env)\b`
 ];
 
+/** Cheap first look for the default endpoints and env vars: most files mention no provider at all. */
+const MENTIONS_A_PROVIDER = /(?:openai|anthropic|azure|googleapis|mistral|cohere|groq|together|deepseek|openrouter|huggingface|bedrock|perplexity|x\.ai|replicate|fireworks|_(?:BASE|ENDPOINT|URL|HOST)\b)/i;
+
 /**
  * Raw HTTP calls to an AI provider: fetch("https://api.openai.com/v1/…"), axios.post to
  * api.anthropic.com, requests.post to a Bedrock runtime host, or a base URL read from an env var
@@ -150,12 +176,12 @@ const ENV_READ = [
  */
 export const createEndpointDetector = (endpoints = DEFAULT_AI_ENDPOINTS, envPattern = DEFAULT_AI_BASE_URL_ENV) => {
   const hosts = endpoints.map((e) => ({ name: e.name, re: new RegExp(e.pattern, 'i') }));
+  const isDefault = endpoints === DEFAULT_AI_ENDPOINTS && envPattern === DEFAULT_AI_BASE_URL_ENV;
   const env = envPattern ? ENV_READ.map((src) => new RegExp(src.replace('NAME', envPattern), 'g')) : [];
   return {
     id: 'endpoints',
     analyze({ content, filePath, result }) {
-      // Cheap first look: most files mention no provider at all.
-      if (!/(?:openai|anthropic|azure|googleapis|mistral|cohere|groq|together|deepseek|openrouter|huggingface|bedrock|perplexity|x\.ai|replicate|fireworks|_(?:BASE|ENDPOINT|URL|HOST)\b)/i.test(content)) return;
+      if (isDefault && !MENTIONS_A_PROVIDER.test(content)) return;
       const code = codeWithoutComments(content, filePath);
       const store = result.aiEndpointMatches || (result.aiEndpointMatches = {});
       let found = false;
