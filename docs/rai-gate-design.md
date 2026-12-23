@@ -56,8 +56,9 @@ Commands: `frai-gate init` (drop the template into the repo) · `frai-gate check
 ## Decisions
 
 - **TypeScript package mirroring `frai-agent`** (tsc build, `dist/`, ESM) - matches monorepo conventions.
-- **Agent SDK, not LangChain** - its built-in Read/Glob/Grep tools replace custom scan plumbing, with
-  `permissionMode` restricted and write tools disallowed. `frai-agent` (LangChain/OpenAI) stays untouched.
+- **Agent SDK, not LangChain** - its built-in Read/Glob/Grep tools replace custom scan plumbing. The
+  session runs with `permissionMode: 'bypassPermissions'`, so what keeps it from changing files is the list
+  of disallowed tools: write, edit, shell and web. `frai-agent` (LangChain/OpenAI) stays untouched.
 - **Skill lives in its own repo**, [frai-skills](https://github.com/sebuzdugan/frai-skills), where the
   standard `npx skills add sebuzdugan/frai-skills` layout finds it.
 - **Only one skill** - deliberately no spec/plan/build/test clones; agent-skills already covers those.

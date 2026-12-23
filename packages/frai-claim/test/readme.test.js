@@ -13,7 +13,7 @@ const anchors = (md) => [...md.replace(/```[\s\S]*?```/g, '').matchAll(/^#{1,6} 
 
 describe('the main README', () => {
   it('has no link or picture that leads nowhere', () => {
-    const links = [...readme.matchAll(/\]\(([^)\s]+)\)|(?:src|srcset|href)="([^"]+)"/g)].map((m) => m[1] ?? m[2]).filter((l) => !/^https?:/.test(l));
+    const links = [...readme.matchAll(/\]\(([^)\s]+)\)|(?:src|srcset|href)="([^"]+)"/g)].flatMap((m) => (m[1] ?? m[2]).split(',').map((l) => l.trim().split(' ')[0])).filter((l) => !/^https?:/.test(l));
     expect(links.length).toBeGreaterThan(15);
     const broken = links.filter((l) => {
       const [file, hash] = l.split('#');
