@@ -16,9 +16,9 @@ Three pieces:
 
 | Piece | Path | What it is |
 |---|---|---|
-| Skill | [sebuzdugan/frai-skills](https://github.com/sebuzdugan/frai-skills) (moved out of this repo 2026-08-05) | An agent skill (agent-skills `SKILL.md` format, installable via `npx skills add sebuzdugan/frai`) that makes any coding agent write specs that include the RAI Gate |
+| Skill | [sebuzdugan/frai-skills](https://github.com/sebuzdugan/frai-skills) (moved out of this repo 2026-08-05) | An agent skill (agent-skills `SKILL.md` format, installable via `npx skills add sebuzdugan/frai-skills`) that makes any coding agent write specs that include the RAI Gate |
 | Spec template | `packages/frai-gate/assets/rai-spec-template.md` (canonical copy also in frai-skills) | Copy-paste spec template with the `## Responsible AI Gate` section built in |
-| Pipeline | `packages/frai-gate/` | `frai-gate` - a Claude Agent SDK pipeline + deterministic validator that drafts, checks, and enforces the gate (CI-friendly) |
+| Pipeline | `packages/frai-gate/` | `frai-gate` - an agent pipeline + deterministic validator that drafts, checks, and enforces the gate (CI-friendly) |
 
 ## The gate: seven checks
 
@@ -36,7 +36,7 @@ plus the EU AI Act tiering already used by FRAI Chat:
 Verdicts: **PASS** (all checks complete) / **WARN** (complete but weak answers) / **BLOCK**
 (missing sections, placeholders, or high-risk without sign-off). BLOCK exits non-zero for CI.
 
-## frai-gate pipeline (Claude Agent SDK)
+## frai-gate pipeline
 
 Two layers so it is useful with or without an API key:
 
@@ -56,9 +56,8 @@ Commands: `frai-gate init` (drop the template into the repo) · `frai-gate check
 ## Decisions
 
 - **TypeScript package mirroring `frai-agent`** (tsc build, `dist/`, ESM) - matches monorepo conventions.
-- **Claude Agent SDK, not LangChain** - the user asked for an Agent SDK pipeline; `frai-agent`
-  (LangChain/OpenAI) stays untouched. The SDK's built-in Read/Glob/Grep tools replace custom scan
-  plumbing, with `permissionMode` restricted and write tools disallowed.
-- **Skill lives in `skills/`** at repo root so the standard `npx skills add` layout finds it, and
-  a `/rai-spec` slash command is provided under `.claude/commands/` for Claude Code users.
+- **Agent SDK, not LangChain** - its built-in Read/Glob/Grep tools replace custom scan plumbing, with
+  `permissionMode` restricted and write tools disallowed. `frai-agent` (LangChain/OpenAI) stays untouched.
+- **Skill lives in its own repo**, [frai-skills](https://github.com/sebuzdugan/frai-skills), where the
+  standard `npx skills add sebuzdugan/frai-skills` layout finds it.
 - **Only one skill** - deliberately no spec/plan/build/test clones; agent-skills already covers those.
