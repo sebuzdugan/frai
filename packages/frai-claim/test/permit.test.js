@@ -143,6 +143,22 @@ describe('adapter', () => {
     await new Promise((r) => setTimeout(r, 1000));
     expect(fs.existsSync(f)).toBe(false);
   });
+  it.skipIf(process.platform === 'win32')('a control is switched even when there is no temp folder for what the command says', async () => {
+    const f = path.join(tmp, 'no-temp.txt');
+    const a = makeAdapter(resolveTarget({ agent_url: 'http://127.0.0.1:1', sandbox: 's', control: { type: 'command', on: `echo on >> "${f}"`, off: 'exit 5' } }));
+    vi.stubEnv('TMPDIR', path.join(tmp, 'gone'));
+    try {
+      await a.setControl('approvals', 'on');
+      await expect(a.setControl('approvals', 'off')).rejects.toThrow(/exited 5/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(fs.readFileSync(f, 'utf8')).toBe('on\n');
+  });
+  it('a control command that cannot start is an error in plain words', async () => {
+    const a = makeAdapter(resolveTarget({ agent_url: 'http://127.0.0.1:1', sandbox: 's', control: { type: 'command', on: 'true', off: 'true' } }));
+    await expect(a.setControl('a\0b', 'on')).rejects.toThrow(/did not start/);
+  });
   it.skipIf(process.platform === 'win32')('a server the control command leaves running can go on writing its output', async () => {
     const f = path.join(tmp, 'ticks.txt');
     const serve = `(for i in 1 2 3 4 5 6; do sleep 0.1; echo "request $i"; echo "warning $i" >&2; echo $i >> "${f}"; done) & sleep 0.2; exit `;

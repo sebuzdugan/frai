@@ -150,9 +150,9 @@ export async function runDraft(options = {}) {
         return 1;
     }
     let folder = path.dirname(out);
-    while (!existsSync(folder))
+    while (!existsSync(folder) && path.dirname(folder) !== folder)
         folder = path.dirname(folder);
-    if (!options.print && !statSync(folder).isDirectory()) {
+    if (!options.print && existsSync(folder) && !statSync(folder).isDirectory()) {
         console.error(`\n  ${path.relative(root, folder)} is a file, not a folder, so nothing was drafted. Choose another name with --out.\n`);
         return 1;
     }

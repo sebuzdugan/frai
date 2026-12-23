@@ -15,12 +15,19 @@ export const ADAPTER_VERSION = 'frai-adapter/1';
 /**
  * Two open files for what a command says, already deleted by name. Files, not pipes: a server the
  * command leaves running writes on after FRAI has stopped reading, and a closed pipe would end it.
+ * None when they cannot be made (a full disk, no temp folder): the switch matters more than its words.
  */
 function outputFiles() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-switch-'));
-  const fds = ['stdout', 'stderr'].map((n) => fs.openSync(path.join(dir, n), 'w+', 0o600));
+  const fds = [];
+  let dir;
   try {
-    fs.rmSync(dir, { recursive: true });
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-switch-'));
+    for (const name of ['stdout', 'stderr']) fds.push(fs.openSync(path.join(dir, name), 'w+', 0o600));
+  } catch {
+    for (const fd of fds.splice(0)) fs.closeSync(fd);
+  }
+  try {
+    if (dir) fs.rmSync(dir, { recursive: true });
   } catch {
     // Windows may hold them while they are open
   }
@@ -30,7 +37,11 @@ function outputFiles() {
 /** The first words in an open file. */
 function firstWords(fd) {
   const b = Buffer.alloc(800);
-  return b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, 0)).slice(0, 200);
+  try {
+    return b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, 0)).slice(0, 200);
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -42,19 +53,25 @@ function firstWords(fd) {
 function runCommand(cmd, env, timeoutMs) {
   const ownGroup = process.platform !== 'win32';
   return new Promise((resolve) => {
-    const [out, err] = outputFiles();
-    const child = spawn(cmd, { shell: true, detached: ownGroup, windowsHide: true, env, stdio: ['ignore', out, err] });
+    const files = outputFiles();
+    const [out = 'ignore', err = 'ignore'] = files;
+    let child;
+    let timer;
     let ended = false;
     const end = (failed) => {
       if (ended) return;
       ended = true;
       clearTimeout(timer);
       const why = failed?.();
-      fs.closeSync(out);
-      fs.closeSync(err);
+      for (const fd of files) fs.closeSync(fd);
       resolve(why ?? null);
     };
-    const timer = setTimeout(() => {
+    try {
+      child = spawn(cmd, { shell: true, detached: ownGroup, windowsHide: true, env, stdio: ['ignore', out, err] });
+    } catch (e) {
+      return end(() => `did not start: ${e.message}`);
+    }
+    timer = setTimeout(() => {
       try {
         if (ownGroup) process.kill(-child.pid, 'SIGKILL');
         else child.kill();
@@ -64,7 +81,7 @@ function runCommand(cmd, env, timeoutMs) {
       end(() => `did not finish in ${timeoutMs / 1000} seconds, so it was stopped`);
     }, timeoutMs);
     child.on('error', (e) => end(() => `did not start: ${e.message}`));
-    child.on('exit', (code, signal) => end(code === 0 ? null : () => `exited ${code ?? signal}: ${firstWords(err) || firstWords(out)}`));
+    child.on('exit', (code, signal) => end(code === 0 ? null : () => `exited ${code ?? signal}: ${files.map(firstWords).reverse().find(Boolean) ?? ''}`));
   });
 }
 
