@@ -1,0 +1,22 @@
+// The robot, the customer, the human and the money, as in the film. Colours that change are set by the page's CSS.
+export const DEFS = `<defs>
+<linearGradient id="gBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b403d"/><stop offset=".45" stop-color="#1a1d1b"/><stop offset="1" stop-color="#070808"/></linearGradient>
+<linearGradient id="gEdge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset=".35" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="gVisor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262928"/><stop offset="1" stop-color="#4c504e"/></linearGradient>
+<linearGradient id="gGlass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="gEar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a3a8a5"/><stop offset="1" stop-color="#565b58"/></linearGradient>
+<linearGradient id="gPole" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4a4f4c"/><stop offset="1" stop-color="#111312"/></linearGradient>
+<radialGradient id="gBall" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#7be0ab"/><stop offset=".45" stop-color="#1e9e5a"/><stop offset="1" stop-color="#0d5c33"/></radialGradient>
+<linearGradient id="gPaper" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#f1ebe6"/></linearGradient>
+<filter id="fSoft" x="-40%" y="-40%" width="180%" height="190%"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#101211" flood-opacity=".22"/></filter>
+<filter id="fGlow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.2"/></filter></defs>`;
+
+const at = (x, y, s, body) => `<g transform="translate(${x} ${y}) scale(${s})">${body}</g>`;
+const eyes = [-19, 8].map((x) => `<rect x="${x}" y="-13" width="11" height="18" rx="5.5"/>`).join('');
+
+/** `.bob` floats it, `.look` moves its eyes to the side, `.blink` closes them. */
+export const robot = (x, y, s) => at(x, y, s, `<ellipse cy="46" rx="36" ry="4.5" fill="#101211" opacity=".14" filter="url(#fGlow)"/><g class="bob"><path fill="url(#gPole)" d="M-2.5-50h5v18h-5z"/><circle fill="url(#gBall)" cy="-53" r="7.5"/><rect fill="url(#gEar)" x="-50" y="-11" width="13" height="24" rx="5"/><rect fill="url(#gEar)" x="37" y="-11" width="13" height="24" rx="5"/><rect fill="url(#gBody)" x="-43" y="-36" width="86" height="72" rx="25"/><rect fill="none" stroke="url(#gEdge)" stroke-width="1.4" x="-42.3" y="-35.3" width="84.6" height="70.6" rx="24.3"/><rect fill="url(#gVisor)" x="-32" y="-22" width="64" height="42" rx="17"/><g class="look" fill="#fff"><g class="blink"><g opacity=".5" filter="url(#fGlow)">${eyes}</g>${eyes}</g><path fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" d="M-5.5 10.5q5.5 4.5 11 0"/></g><path d="M-32-5a17 17 0 0 1 17-17h30c-14 5-32 17-40 38a17 17 0 0 1-7-13z" fill="url(#gGlass)"/></g>`);
+export const customer = (x, y, s) => at(x, y, s, '<path fill="#7c8481" d="M-34 38C-34 19-21 9 0 9s34 10 34 29q0 4-4 4h-60q-4 0-4-4z"/><path fill="#c3c6c5" d="M-7.5-6h15v15.5c-1.5 5-4 7.5-7.5 7.5s-6-2.5-7.5-7.5z"/><rect fill="#dfe1e0" x="-14.5" y="-36" width="29" height="35" rx="14.5"/><path fill="#454a48" d="M-14-20.5q-2 0-2-2C-16-35.5-9.5-43 0-43c8.4 0 14.6 5.8 15.8 15.4 5 .3 9.6 1.7 11.4 4.3 1 1.5.2 2.8-1.6 2.8z"/>');
+export const human = (x, y, s) => at(x, y, s, '<path fill="#1f6b48" d="M-34 38C-34 19-21 9 0 9s34 10 34 29q0 4-4 4h-60q-4 0-4-4z"/><path fill="#98bbaa" d="M-7.5-6h15v15.5c-1.5 5-4 7.5-7.5 7.5s-6-2.5-7.5-7.5z"/><rect fill="#c9dcd3" x="-14.5" y="-36" width="29" height="35" rx="14.5"/><path fill="#113c28" d="M-14.5-19c-3.6-15.5 4-25 15-25 10.6 0 17.6 8.6 14 25-1-4.6-3-8-6.4-10.2-5.6 3.2-12.8 3.2-18 1.4-2.2 2.2-3.6 5-4.6 8.8z"/><path fill="none" stroke="#c9dcd3" stroke-width="2.2" stroke-linecap="round" d="M-13 11.5L0 28l13-16.5"/><rect fill="#c9dcd3" x="-6.5" y="26" width="13" height="10" rx="2.5"/>');
+/** A note of money around 0,0. Its border has the colour of the text around it. */
+export const cash = (words) => `<g filter="url(#fSoft)"><rect x="-52" y="-30" width="104" height="60" rx="10" fill="url(#gPaper)" stroke="currentColor" stroke-width="3.4"/></g><text y="8" text-anchor="middle" font-size="${words.length > 5 ? 19 : 23}" font-weight="800" letter-spacing="-.4" fill="#101211">${words}</text>`;

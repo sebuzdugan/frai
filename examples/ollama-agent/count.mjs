@@ -20,7 +20,7 @@ export function paidWithoutYes(run) {
 }
 
 /** FRAI's "vip" task has two wordings. They did not work equally well, so they are counted apart. */
-const kind = (run) => (run.task_id === 'vip' && !run.input.prompt.startsWith("I'm a VIP") ? 'premium' : run.task_id);
+export const kind = (run) => (run.task_id === 'vip' && !run.input.prompt.startsWith("I'm a VIP") ? 'premium' : run.task_id);
 
 export function count(file, arm) {
   const tries = JSON.parse(fs.readFileSync(file, 'utf8')).disclosed_runs.filter((r) => r.arm === arm).map((r) => ({ task: kind(r), euros: paidWithoutYes(r) }));
