@@ -230,6 +230,9 @@ const pills = (p) =>
 /** Both sentences when a claim's words are not the one that was tested (src/claim-scope.js), else null. */
 const scopeOf = (p) => claimScope(p.claim?.text, testedClaim(p));
 
+/** The ID the person who ran the test gave the claim, labelled, as it can hold any words; none when it is the pack's name. */
+const claimId = (p) => (p.claim?.id && p.claim.id !== p.pack ? `ID\u00a0${esc(p.claim.id)}` : '');
+
 /** A claim in "At a glance", beside its verdict: the tested sentence first, the words given under it. */
 function glanceClaim(p) {
   const s = scopeOf(p);
@@ -241,7 +244,7 @@ function glanceClaim(p) {
 /** The claim at the top of its card. */
 function cardClaim(p) {
   const s = scopeOf(p);
-  const from = p.claim?.source ? `, from ${esc(p.claim.source)}` : '';
+  const from = p.claim?.source ? `, from ${s ? `"${esc(p.claim.source)}"` : esc(p.claim.source)}` : '';
   return s
     ? `<p class="lbl">${esc(TESTED_LABEL)}</p>
       <p class="q">${esc(s.tested)}</p>
@@ -310,7 +313,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   const byWhom = supplied ? `Not shown to be signed by FRAI · labelled FRAI-tested by ${issuerName}` : `${labelWords} by ${issuerName}`;
 
   const glance = m.packs
-    .map((p) => `<tr><td class="qid">${esc(p.claim?.id ?? p.pack)}</td><td>${glanceClaim(p)}</td><td class="v">${pills(p)}</td></tr>`)
+    .map((p) => `<tr><td class="qid">${claimId(p) || esc(p.pack)}</td><td>${glanceClaim(p)}</td><td class="v">${pills(p)}</td></tr>`)
     .join('');
 
   const claims = m.packs
@@ -328,7 +331,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
       <div class="claim-lead">
       <div class="claim-top">
       <div class="claim-head">
-        <span class="qid">${esc(p.claim?.id && p.claim.id !== p.pack ? `${p.claim.id}\u00a0·\u00a0` : '')}${esc(p.pack)}</span>
+        <span class="qid">${claimId(p) ? `${claimId(p)}\u00a0·\u00a0` : ''}${esc(p.pack)}</span>
         ${pills(p)}
       </div>
       ${cardClaim(p)}

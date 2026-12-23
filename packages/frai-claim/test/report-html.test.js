@@ -290,7 +290,7 @@ describe('round 5: the bars, the card header, the pills and the disclaimer', () 
     const { env } = load('self-tested.frai');
     env.manifest.packs[0].claim.id = 'Q47';
     const html = renderReportHtml(env, { fileName: 'x.frai' });
-    expect(html).toContain('<span class="qid">Q47\u00a0·\u00a0approvals</span>');
+    expect(html).toContain('<span class="qid">ID\u00a0Q47\u00a0·\u00a0approvals</span>');
     expect(html).toMatch(/\.claim-head \.qid \{ white-space: nowrap; \}/);
     expect(html).toMatch(/\.claim-head \{[^}]*flex-wrap: wrap;/);
     expect(html).toMatch(/\.pills \{[^}]*flex-direction: row;/);

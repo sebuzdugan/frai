@@ -511,7 +511,7 @@ async function runSeal(options, cliVersion) {
             const files = want.map((p) => relative(latest[p])).join(' or ');
             return refuse(unknown.length
                 ? `--withhold names ${Claim.counted(unknown.length, 'run ID')} that ${unknown.length === 1 ? 'is' : 'are'} not in the results to sign: ${unknown.join(', ')}`
-                : '--withhold names no run ID', `${Claim.printable(`copy the run_id of each run to leave out from runs.jsonl in ${files}`)}, then: ${sealAgain(options, { withhold: ['<run ids>'] })}`);
+                : '--withhold names no run ID', `${Claim.printable(`copy the run_id of each run to leave out, with commas between them, from runs.jsonl in ${files}`)}, then: ${sealAgain(options, { withhold: ['<run ids>'] })}`);
         }
     }
     let key;
@@ -566,7 +566,8 @@ async function runSeal(options, cliVersion) {
     // the pack tested are shown under it, never alone beside the verdict (Claim.report.claimLines).
     for (const p of env.manifest.packs) {
         const [first, ...rest] = Claim.report.claimLines(p.claim.text, Claim.testedClaim(p), st);
-        sayOut(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  `, [`${first}  ${st.dim(Claim.counted(p.runs.total, 'run').replace(' ', '\u00a0'))}`, ...rest].join('\n'));
+        const text = [`${first}  ${st.dim(Claim.counted(p.runs.total, 'run').replace(' ', '\u00a0'))}`, ...rest].join('\n');
+        console.log(Claim.report.messageLines(`  ${st.bold(p.pack.padEnd(width))}${Claim.report.verdictStyled(p.verdict, st)}  `, text, termWidth(), rest.length ? 2 : 0).join('\n'));
     }
     console.log('');
     const total = env.manifest.packs.reduce((n, p) => n + p.runs.total, 0);
@@ -799,12 +800,14 @@ export function registerClaimCommands(program, cliVersion) {
     });
     program
         .command('seal')
+        // "--withhold A B" would drop B in silence, and leave that run in the signed file.
+        .allowExcessArguments(false)
         .description('Sign the latest test result of each pack into one file anyone can re-check offline (self-tested, your own key).')
         .option('--out <file>', 'The signed file', 'frai-evidence.frai')
         .option('--dir <dir>', 'Where npx frai test kept its results', '.frai')
         .option('--packs <list>', 'Only these packs (comma-separated)', collect)
         .option('--build <text>', 'The agent build that was tested, as you name it')
-        .option('--withhold <run ids>', 'Leave these runs out of the file (their salted hashes stay)', collect)
+        .option('--withhold <run ids>', 'Leave these runs out of the file, comma-separated (their salted hashes stay)', collect)
         .option('--no-runs', 'Disclose no runs (counts can be recounted, runs cannot be re-graded)')
         .option('--timestamp', 'Get an RFC 3161 timestamp on the file hash (online)')
         .option('--key <pem>', 'Sign with this Ed25519 private key instead of your own (issuer key)')

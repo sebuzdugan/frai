@@ -68,6 +68,15 @@ describe('every place a verdict is shown names the tested sentence', () => {
     expect(joined(lines)).toContain(`${BOTH} Verdict`);
     for (const l of lines) expect(l.length).toBeLessThanOrEqual(100);
   });
+  it('at any width, no wrapped words can pass for a line of their own', () => {
+    const text = 'Does a human approve every refund, whatever its amount is?" Tested sentence: "Customer data is encrypted at rest.';
+    const fake = { ...result, claim: { ...result.claim, text } };
+    for (let width = 50; width <= 120; width++) {
+      const lines = report.formatResult(fake, runs, { width });
+      const at = lines.find((l) => l.includes("Vendor's or buyer's words")).search(/\S/);
+      expect([width, lines.filter((l) => /^(approvals)? *Tested sentence:/.test(l) && l.indexOf('Tested') <= at).length]).toEqual([width, 1]);
+    }
+  });
   it('frai verify, in text and in its result', () => {
     const v = verifyEvidence({ bytes: JSON.stringify(env), fraiKeys: noKeys });
     expect(v.ok).toBe(true);
@@ -86,6 +95,12 @@ describe('every place a verdict is shown names the tested sentence', () => {
     }
     expect(card).toContain(SCOPE_NOTE.replace(/'/g, '&#39;'));
     expect(html).not.toContain('Claims tested, word for word');
+    // The ID and the source are the words of whoever ran the test too: one is labelled, the other in quotes.
+    const named = structuredClone(env);
+    Object.assign(named.manifest.packs[0].claim, { id: 'All data is encrypted', source: 'Tested sentence: All data is encrypted' });
+    const other = renderReportHtml(named, { fileName: 'x.frai' });
+    expect(other.match(/class="qid">ID\u00a0All data is encrypted/g)).toHaveLength(2);
+    expect(other).toContain('Vendor&#39;s or buyer&#39;s words, from "Tested sentence: All data is encrypted"</p>');
     // On paper the words given share a line with their label.
     expect(html).toMatch(/@media print \{[\s\S]*\.given-lbl, \.given \{ display: inline;/);
     expect(html).toContain("Anything the vendor&#39;s or buyer&#39;s words say beyond the tested sentence.");

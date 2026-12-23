@@ -164,11 +164,11 @@ export function checkEngagement(m, add) {
   for (const p of packs) {
     const cs = (Array.isArray(e?.claims) ? e.claims : []).filter((c) => c?.pack === p.pack);
     if (cs.length !== 1) problems.push(`${counted(cs.length, 'engagement claim')} for pack ${p.pack}`);
-    else if (cs[0].question_id !== p.claim?.id || cs[0].question !== p.claim?.text) problems.push(`the question for ${p.pack} is not word for word the tested claim`);
+    else if (cs[0].question_id !== p.claim?.id || cs[0].question !== p.claim?.text) problems.push(`the question for ${p.pack} is not word for word the claim text`);
   }
   for (const c of Array.isArray(e?.claims) ? e.claims : []) if (!packs.some((p) => p.pack === c?.pack)) problems.push(`engagement claim ${named(c?.question_id, 'with no question ID')} has no test in the file`);
   if (e && str(e.build) && e.build !== m.target?.build) problems.push(`the build (${e.build}) is not the tested build (${named(m.target?.build, 'none named')})`);
-  add(problems.length === 0, 'Engagement: the questions and answers are the tested claims, word for word', problems.length ? problems.join('; ') : `prepared for ${shownName(e.prepared_for)}; ${shownName(e.client)}, build ${shownName(e.build)}; tester ${shownName(e.tester.name)}`);
+  add(problems.length === 0, 'Engagement: the questions are the claim text in the file, word for word', problems.length ? problems.join('; ') : `prepared for ${shownName(e.prepared_for)}; ${shownName(e.client)}, build ${shownName(e.build)}; tester ${shownName(e.tester.name)}`);
 }
 
 /**

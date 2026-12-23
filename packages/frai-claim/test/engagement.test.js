@@ -153,10 +153,10 @@ describe('Claim Check sections', () => {
     expect(failed(check(late))).toEqual(['Review: every decision was made after the runs and before the draft verdicts were shown']);
 
     const reworded = resign(env, (m) => (m.engagement.claims[0].question = 'Does a human approve most refunds over €500?'));
-    expect(failed(check(reworded))).toEqual(['Engagement: the questions and answers are the tested claims, word for word']);
+    expect(failed(check(reworded))).toEqual(['Engagement: the questions are the claim text in the file, word for word']);
 
     const wrongBuild = resign(env, (m) => (m.engagement.build = '9.9'));
-    expect(failed(check(wrongBuild))).toEqual(['Engagement: the questions and answers are the tested claims, word for word']);
+    expect(failed(check(wrongBuild))).toEqual(['Engagement: the questions are the claim text in the file, word for word']);
   });
 
   it('a re-test names the earlier file; the link checks only against that exact file', async () => {

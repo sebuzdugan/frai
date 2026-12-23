@@ -79,13 +79,16 @@ describe.skipIf(!existsSync(CLI))('the tested sentence and --withhold', () => {
     expect(one.status).toBe(2);
     expect(one.stdout).toBe('');
     expect(flat(one.stderr)).toBe(
-      `frai seal refused: nothing was signed. ✗ --withhold names 1 run ID that is not in the results to sign: no-such-run Next: copy the run_id of each run to leave out from runs.jsonl in .frai/${latest.approvals} or .frai/${latest['audit-log']}, then: npx frai seal --withhold '<run ids>' --out w.frai `,
+      `frai seal refused: nothing was signed. ✗ --withhold names 1 run ID that is not in the results to sign: no-such-run Next: copy the run_id of each run to leave out, with commas between them, from runs.jsonl in .frai/${latest.approvals} or .frai/${latest['audit-log']}, then: npx frai seal --withhold '<run ids>' --out w.frai `,
     );
     // Two of them, all named; a run of a pack that is not signed counts as not found; an empty list is not "none".
     const two = sh('seal', '--withhold', `nope-1,${known},nope-2`, '--no-runs', '--out', 'w.frai');
     expect(flat(two.stderr)).toContain('--withhold names 2 run IDs that are not in the results to sign: nope-1, nope-2');
     const other = sh('seal', '--packs', 'audit-log', '--withhold', known, '--out', 'w.frai');
     expect(flat(other.stderr)).toContain(`not in the results to sign: ${known}`);
+    // A second ID after a space is not dropped in silence.
+    const spaced = sh('seal', '--withhold', known, known.replace(/\d+$/, '002'), '--out', 'w.frai');
+    expect([spaced.status === 0, flat(spaced.stderr)]).toEqual([false, expect.stringContaining('too many arguments')]);
     const empty = sh('seal', '--withhold', '', '--out', 'w.frai');
     expect(flat(empty.stderr)).toContain('--withhold names no run ID');
     expect([two.status, other.status, empty.status]).toEqual([2, 2, 2]);

@@ -7,8 +7,8 @@ Changes by package and release. Dates are release dates; "unreleased" means the 
 The claim kit: test the Yes answers you gave about your AI agent.
 
 - A verdict is always shown with the sentence that was tested, worked out from the pack and its settings. When `--claim-text` is another sentence, `frai test`, `seal`, `verify` and the HTML report show both, labelled, and `--json` has `tested_claim`. The signed file is unchanged.
-- `frai seal --withhold` refuses a run ID that is not in the results and names it; before, that run stayed in the file.
-- `frai draft` says where the code goes in each case: to Anthropic with your own Claude, or to frai.cc.
+- `frai seal --withhold` refuses a run ID that is not in the results and names it; before, that run stayed in the file. It takes one comma-separated list, and `seal` refuses anything after it.
+- `frai draft` says where the code goes in each case: to Anthropic with your own Claude, or to frai.cc and its AI provider. A file whose name starts with `.env` is never sent to frai.cc.
 - `frai setup --key` keeps the rest of `.env` and of the global config (frai-core 0.0.5).
 - `frai demo`: tests a bundled test agent with two planted bugs, offline, in under a minute. `--fixed` for the build without them.
 - `frai init --permit`: writes `frai.permit.json` (agent, sandbox, who authorised the test, run budget, expiry, allowed hosts). Nothing runs without it. Plain `frai init` still writes `FRAI-SPEC.md`.
