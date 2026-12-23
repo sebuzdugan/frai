@@ -99,13 +99,18 @@ function gateSection(spec) {
     const length = plain.slice(from).search(/\r?\n(?=---[ \t]*(?:\r?\n|$)|#{1,2}[ \t])/);
     return { from, end: length === -1 ? spec.length : from + length };
 }
-/** The gate section without its comments and blank lines, to tell an untouched template from someone's text. */
-function gateText(spec) {
-    const at = gateSection(spec);
-    if (!at)
-        return '';
-    const lines = spec.slice(at.from, at.end).replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/);
-    return lines.map((l) => l.trim()).filter(Boolean).join('\n');
+/** Text without its blank lines and the space around each line, to tell an untouched template from someone's text. */
+const bare = (md) => md.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join('\n');
+/** Keeps a file as it is beside itself, under a name that is still free. */
+function keepCopy(file) {
+    const { dir, name, ext } = path.parse(file);
+    for (let n = 1;; n++) {
+        const copy = path.join(dir, `${name}.before-draft${n === 1 ? '' : `-${n}`}${ext}`);
+        if (existsSync(copy))
+            continue;
+        writeFileSync(copy, readFileSync(file), { flag: 'wx' });
+        return copy;
+    }
 }
 /**
  * Replaces the gate section of a spec and nothing else. Unless that section is still the untouched
@@ -117,16 +122,11 @@ export function mergeIntoSpec(specPath, section) {
     if (!at)
         return { merged: false };
     const template = readFileSync(path.join(path.dirname(require.resolve('frai-gate/package.json')), 'assets', 'rai-spec-template.md'), 'utf8');
-    let backup;
-    if (![gateText(template), ''].includes(gateText(spec))) {
-        const { dir, name, ext } = path.parse(specPath);
-        for (let n = 1; !backup; n++) {
-            const file = path.join(dir, `${name}.before-draft${n === 1 ? '' : `-${n}`}${ext}`);
-            if (!existsSync(file))
-                backup = file;
-        }
-        writeFileSync(backup, spec, { flag: 'wx' });
-    }
+    const inTemplate = gateSection(template);
+    const empty = template.slice(inTemplate.from, inTemplate.end);
+    // Comments count: a person can answer in one. Only the template's own may be there, or none.
+    const untouched = [empty, empty.replace(/<!--[\s\S]*?-->/g, ''), ''].map(bare);
+    const backup = untouched.includes(bare(spec.slice(at.from, at.end))) ? undefined : keepCopy(specPath);
     const nl = spec.includes('\r\n') ? '\r\n' : '\n';
     const answers = `\n\n${section.trim()}\n`.replace(/\r?\n/g, nl);
     writeFileSync(specPath, spec.slice(0, at.from) + answers + spec.slice(at.end));
@@ -178,8 +178,12 @@ export async function runDraft(options = {}) {
         return 0;
     }
     const out = path.resolve(root, options.out ?? 'rai-gate-draft.md');
-    writeFileSync(out, `${section}\n`);
+    const draft = `${section}\n`;
+    const kept = existsSync(out) && readFileSync(out, 'utf8') !== draft ? keepCopy(out) : undefined;
+    writeFileSync(out, draft);
     console.log(`\n  Wrote ${path.relative(root, out)}.`);
+    if (kept)
+        console.log(`  There was a file with that name, so it is kept in ${path.relative(root, kept)}.`);
     console.log(dim('  Paste it into your spec under "## FRAI Gate", or run npx frai gate init first.\n'));
     return 0;
 }

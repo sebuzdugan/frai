@@ -129,6 +129,8 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       // The name does not decide: a signed file called .html is still checked.
       writeFileSync(path.join(dir, 'signed.html'), bytes);
       expect(run(dir, 'verify', 'signed.html').code).toBe(0);
+      // A pipe can be read only once.
+      expect(spawnSync('bash', ['-c', `'${process.execPath}' '${CLI}' verify <(cat signed.html)`], { cwd: dir, encoding: 'utf8' }).status).toBe(0);
       expect(readFileSync(file).equals(bytes)).toBe(true);
     });
 

@@ -15,7 +15,7 @@ describe('frai draft says where the code goes', () => {
   let said: string;
   const tty = process.stdin.isTTY;
   const sent = vi.fn(async (_url: string, _init: { body: string }) => new Response(JSON.stringify({ section: '### from frai.cc' })));
-  const draft = async (options: { yes?: boolean } = {}) => {
+  const draft = async (options: { yes?: boolean; print?: boolean; out?: string } = {}) => {
     const { runDraft } = await import('./draft.js');
     return runDraft({ root, print: true, ...options });
   };
@@ -47,6 +47,18 @@ describe('frai draft says where the code goes', () => {
     expect(sent).not.toHaveBeenCalled();
     expect(said).toContain('Using your own Claude. The code it reads is sent to Anthropic, or to the Claude service you set\n  up, under your own account. frai.cc is used only if that fails and you say yes.');
     expect(said).not.toMatch(/nothing leaves/i);
+  });
+
+  it.each([undefined, 'docs-spec.md'])('a file it would write over is kept (--out %s)', async (out) => {
+    const file = path.join(root, out ?? 'rai-gate-draft.md');
+    writeFileSync(file, 'Notes the team wrote.\n');
+    expect(await draft({ yes: true, print: false, out })).toBe(0);
+    expect(readFileSync(file, 'utf8')).toBe('### from frai.cc\n');
+    const copy = file.replace('.md', '.before-draft.md');
+    expect(readFileSync(copy, 'utf8')).toBe('Notes the team wrote.\n');
+    expect(said).toContain(`it is kept in ${path.basename(copy)}.`);
+    await draft({ yes: true, print: false, out }); // the same answer again: nothing to keep
+    expect(readdirSync(root).filter((f) => f.includes('before-draft'))).toEqual([path.basename(copy)]);
   });
 
   it('with --yes, says before Claude reads anything that frai.cc is next if it fails', async () => {
@@ -127,6 +139,9 @@ describe('frai draft writes into the gate section of the spec and nowhere else',
     ['an answer under the field', '- **Retention**:\n  - 30 days in eu-west-1\n'],
     ['other bullets', '* Tier: high\n'],
     ['a paragraph', 'We met on 3 Dec and chose high.\n'],
+    ['a comment', '<!-- Ana: legal says this is HIGH -->\n'],
+    ['the whole template and a comment', `${GATE.slice('## FRAI Gate'.length).trim()}\n<!-- Ana: legal says this is HIGH -->\n`],
+    ['words added inside one of the template\'s comments', GATE.slice('## FRAI Gate'.length).trim().replace('-->', 'Ana: HIGH -->') + '\n'],
     ['text under a *** rule', '- **Tier**:\n\n***\n\nOur notes.\n'],
     ['text under an underlined heading', '- **Tier**:\n\nRollout plan\n---\n\nTen users.\n'],
   ])('keeps a copy of the file when the gate holds %s', async (_what, text) => {

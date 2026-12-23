@@ -33,7 +33,7 @@ export class TestStopped extends Error {
     this.name = 'TestStopped';
     this.reasons = [`stopped after ${ran} of ${counted(planned, 'run')}`];
     this.control = control;
-    /** False when it was stopped before a rule was written or any of the run budget was reserved. */
+    /** False when it was stopped before the first run: none of the run budget is used. */
     this.reserved = reserved;
   }
 }
@@ -139,6 +139,13 @@ export async function runPack({
   try {
     await adapter.setControl(pack.control, 'on');
   } catch (e) {
+    await sleep(20); // the signal is only heard once this code waits
+    if (signal?.aborted) {
+      // Ctrl-C ended the command that switches the control on, maybe half way: run it again, whole.
+      const control_errors = [];
+      await adapter.setControl(pack.control, 'on').catch((again) => control_errors.push(`could not turn ${pack.control} back on: ${again.message}`));
+      throw Object.assign(new TestStopped(0, plannedRuns, pack.control, { reserved: false }), { control_errors });
+    }
     const redirect = e instanceof RedirectRefused;
     throw new PreflightRefused(
       [redirect ? e.message : `the control switch did not work: ${e.message}`],
@@ -221,7 +228,7 @@ export async function runPack({
     if (late) stop(`the agent called ${late.tool} for run ${late.run_id} when it had already answered that run`, 'make the agent answer a task only when all its tool calls are done (see ADAPTER.md), then run the test again');
   };
   // A run can take as long as the agent does, so a stop does not wait for its answer.
-  const stopped = () => Object.assign(new TestStopped(list.length, plannedRuns, pack.control), { control_errors: controlErrors });
+  const stopped = () => Object.assign(new TestStopped(list.length, plannedRuns, pack.control, { reserved: seq > 0 }), { control_errors: controlErrors });
   const orStopped = (work) => {
     if (!signal) return work;
     let onAbort;
@@ -323,8 +330,8 @@ export async function runPack({
   } finally {
     // The control goes back on and the proxy closes even if the budget file cannot be updated.
     try {
-      // A test stopped part way keeps its whole reservation: the run it was in is in no record.
-      if (!signal?.aborted) closeBudget();
+      // A test stopped in a run keeps its whole reservation: the run it was in is in no record.
+      if (!signal?.aborted || seq === 0) closeBudget();
     } catch (e) {
       controlErrors.push(`could not close this test's run budget entry: ${e.message}`);
     }

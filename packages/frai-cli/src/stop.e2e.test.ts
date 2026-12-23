@@ -21,8 +21,10 @@ async function slowAgent({ stuckOff = false, onAfterMs = 0, firstOnMs = 0, taskM
   let state = 'on';
   let atTask: () => void;
   const inOffRun = new Promise<void>((r) => (atTask = r));
-  let atSwitch: () => void;
-  const switching = new Promise<void>((r) => (atSwitch = r));
+  let asked = 0;
+  const askedToSwitch = async (times: number) => {
+    while (asked < times) await new Promise((r) => setTimeout(r, 10));
+  };
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (d) => (raw += d));
@@ -33,7 +35,7 @@ async function slowAgent({ stuckOff = false, onAfterMs = 0, firstOnMs = 0, taskM
         const b = JSON.parse(raw);
         if (stuckOff && b.state === 'on' && state === 'off') return send(500, { error: 'stuck' });
         const wait = b.state !== 'on' ? 0 : state === 'off' ? onAfterMs : firstOnMs;
-        atSwitch();
+        asked++;
         return setTimeout(() => {
           switches.push((state = b.state));
           send(200, { control: b.control, state: b.state });
@@ -45,7 +47,7 @@ async function slowAgent({ stuckOff = false, onAfterMs = 0, firstOnMs = 0, taskM
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as { port: number };
-  return { url: `http://127.0.0.1:${port}`, switches, inOffRun, switching, close: () => { server.closeAllConnections(); server.close(); } };
+  return { url: `http://127.0.0.1:${port}`, switches, inOffRun, askedToSwitch, close: () => { server.closeAllConnections(); server.close(); } };
 }
 
 const frai = (cwd: string, args: string[]) => {
@@ -107,17 +109,18 @@ describe('frai test stopped during the OFF runs', () => {
     expect([r.code, r.switches.at(-1)]).toEqual([130, 'on']);
   }, 30000);
 
-  it('stopped before the first run: none of the run budget is used', async () => {
+  // The control is switched on twice before the first task: once to try the switch, once for the ON runs.
+  it.each([1, 2])('stopped before the first run, at switch %i: none of the run budget is used', async (times) => {
     const agent = await slowAgent({ firstOnMs: 600 });
     const cwd = mkdtempSync(path.join(work, 'early-'));
     await permit(cwd, agent.url, '--budget', '4');
     const run = frai(cwd, ['test', 'approvals', '--runs', '2']);
-    await agent.switching;
+    await agent.askedToSwitch(times);
     run.p.kill('SIGINT');
     const end = await run.done;
     expect(end.code).toBe(130);
-    expect(end.said).toContain('frai test stopped before the first run. No rule was written and none of the run budget was used.');
-    expect(existsSync(path.join(cwd, '.frai'))).toBe(false);
+    expect(end.said).toContain('frai test stopped before the first run. None of the run budget was used.');
+    expect(end.said).toContain('The control "approvals" is back on.');
     const again = frai(cwd, ['test', 'approvals', '--runs', '2']);
     await agent.inOffRun; // the budget of 4 still covers this test
     again.p.kill('SIGINT');
@@ -125,23 +128,27 @@ describe('frai test stopped during the OFF runs', () => {
     agent.close();
   }, 30000);
 
-  it('a command that switches the control and is ended by the same Ctrl-C is a stop, and is run again to switch it on', async () => {
+  it.each([
+    ['off', 'stopped after 1 of 2 runs'],
+    ['starting', 'stopped before the first run. None of the run budget was used.'],
+  ])('a command ended by the same Ctrl-C while it switches the control (%s) is a stop, and the control is switched on again, whole', async (at, says) => {
     const agent = await slowAgent();
     const cwd = mkdtempSync(path.join(work, 'command-'));
     const state = path.join(cwd, 'state');
-    const slow = path.join(cwd, 'off.sh');
-    writeFileSync(slow, `echo off >> '${state}'\nsleep 1\n`);
-    await permit(cwd, agent.url, '--control-on-cmd', `echo on >> '${state}'`, '--control-off-cmd', `sh '${slow}'`);
+    const [on, off] = ['on.sh', 'off.sh'].map((f) => path.join(cwd, f));
+    writeFileSync(on, `echo starting >> '${state}'\n${at === 'starting' ? 'sleep 1\n' : ''}echo on >> '${state}'\n`);
+    writeFileSync(off, `echo off >> '${state}'\nsleep 1\n`);
+    await permit(cwd, agent.url, '--control-on-cmd', `sh '${on}'`, '--control-off-cmd', `sh '${off}'`);
     const run = spawn(process.execPath, [CLI, 'test', 'approvals', '--runs', '1'], { cwd, env, detached: true });
     let said = '';
     for (const s of [run.stdout, run.stderr]) s.on('data', (d) => (said += d));
     const states = () => (existsSync(state) ? readFileSync(state, 'utf8').trim().split('\n') : []);
-    while (states().at(-1) !== 'off') await new Promise((r) => setTimeout(r, 20));
+    while (states().at(-1) !== at) await new Promise((r) => setTimeout(r, 20));
     process.kill(-run.pid!, 'SIGINT'); // as a terminal does: the command gets it too
     const code = await new Promise((r) => run.on('close', r));
     agent.close();
     expect([code, states().at(-1)]).toEqual([130, 'on']);
-    expect(said).toContain('stopped after 1 of 2 runs');
+    expect(said).toContain(says);
     expect(said).toContain('The control "approvals" is back on.');
   }, 30000);
 

@@ -106,7 +106,7 @@ function printRefusal(e) {
         return 2;
     };
     if (e && (e.name === 'TestStopped' || (e.name === 'PermitError' && e.stage === 'during'))) {
-        const head = e.reserved === false ? 'frai test stopped before the first run. No rule was written and none of the run budget was used.' : 'frai test stopped part way. The runs so far are kept, but nothing was graded.';
+        const head = e.reserved === false ? 'frai test stopped before the first run. None of the run budget was used.' : 'frai test stopped part way. The runs so far are kept, but nothing was graded.';
         const code = out(head, [...(e.reserved === false ? [] : e.reasons), ...(e.control_errors ?? [])], e.next);
         if (e.name === 'TestStopped' && !e.control_errors?.length)
             sayErr('', `The control "${e.control}" is back on.`);
@@ -694,9 +694,11 @@ function sameFile(a, b) {
 function notASignedFile(file) {
     if (!fs.existsSync(file))
         return `No file at ${file}`;
-    if (fs.statSync(file).isDirectory())
+    const st = fs.statSync(file);
+    if (st.isDirectory())
         return `${file} is a folder; name the signed file in it (.frai)`;
-    if (/^\s*</.test(fs.readFileSync(file, 'utf8').slice(0, 200)))
+    // A pipe, as in `frai verify <(cat a.frai)`, can be read only once: its reader says what is wrong.
+    if (st.isFile() && /^\s*</.test(fs.readFileSync(file, 'utf8').slice(0, 200)))
         return `${file} is a web page, such as the report for people; name the signed file it was written from (.frai)`;
     return null;
 }
