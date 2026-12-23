@@ -56,6 +56,7 @@ say "2. install the tarballs into a fresh directory"
 mkdir -p "$APP" && cd "$APP" && npm init -y >/dev/null
 expect "npm install tarballs" 0 "added" -- npm install --no-audit --no-fund "$WORK"/tgz/*.tgz
 expect "installed frai is the packed one" 0 "frai-claim" -- node -e "const p=require('frai/package.json');console.log(p.version, Object.keys(p.dependencies).join(','))"
+node -e "const fs=require('fs'),p=require('path');const d='node_modules/frai-claim';const bad=fs.readdirSync(d).filter(f=>f.endsWith('.md')).flatMap(f=>[...fs.readFileSync(p.join(d,f),'utf8').matchAll(/\]\((?!https?:|#|mailto:)([^)#]+)/g)].map(m=>m[1]).filter(l=>!fs.existsSync(p.join(d,l))).map(l=>f+' -> '+l));console.log(bad.join('\n'));process.exit(bad.length?1:0)" > "$WORK/last.txt" && ok "every file the frai-claim docs link to is in the package" || { bad "the frai-claim docs link to files that are not in the package"; cat "$WORK/last.txt"; }
 
 say "3. npx frai demo (zero setup, offline, under 2 minutes)"
 START=$(date +%s)
@@ -141,7 +142,7 @@ expect "frai verify tampered -> ✗ and exit 1" 1 "✗" -- npx --no-install frai
 show "✗|=>"
 
 say "10. a file signed with a FRAI test key"
-FIX="$APP/node_modules/frai-claim/fixtures"
+FIX="$REPO/packages/frai-claim/fixtures"   # not in the npm package: only people who write a second verifier need them
 expect "frai verify --keys -> FRAI issuer" 0 "FRAI \\(TEST KEY" -- npx --no-install frai verify "$FIX/frai-test-key.frai" --keys "$FIX/frai-test-keys.json"
 show "Signed by|Issuer|issuer|withheld|=>"
 expect "same file without the test keys -> ✗" 1 "✗" -- npx --no-install frai verify "$FIX/frai-test-key.frai"
