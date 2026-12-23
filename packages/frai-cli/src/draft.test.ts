@@ -49,6 +49,11 @@ describe('frai draft says where the code goes', () => {
     expect(said).not.toMatch(/nothing leaves/i);
   });
 
+  it('a folder named with --out is made, so the answers are not lost', async () => {
+    expect(await draft({ yes: true, print: false, out: 'docs/spec.md' })).toBe(0);
+    expect(readFileSync(path.join(root, 'docs/spec.md'), 'utf8')).toBe('### from frai.cc\n');
+  });
+
   it.each([undefined, 'docs-spec.md'])('a file it would write over is kept (--out %s)', async (out) => {
     const file = path.join(root, out ?? 'rai-gate-draft.md');
     writeFileSync(file, 'Notes the team wrote.\n');

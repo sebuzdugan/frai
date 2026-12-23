@@ -7,7 +7,7 @@
  * sending the start of the AI-related files. What it prints must say where the code goes in each case.
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import readline from 'node:readline/promises';
@@ -206,6 +206,7 @@ export async function runDraft(options: DraftOptions = {}): Promise<number> {
   if (specPath && notUtf8) console.log(`\n  ${path.relative(root, specPath)} is not saved as UTF-8, so it was left as it is. Save it as UTF-8 to have the answers written into it.`);
 
   const out = path.resolve(root, options.out ?? 'rai-gate-draft.md');
+  mkdirSync(path.dirname(out), { recursive: true });
   const draft = `${section}\n`;
   const kept = existsSync(out) && readFileSync(out, 'utf8') !== draft ? keepCopy(out) : undefined;
   writeFileSync(out, draft);

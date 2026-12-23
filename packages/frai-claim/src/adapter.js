@@ -4,11 +4,45 @@
  * file for the log export), so any agent in any language can be wired to it.
  */
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { MAX_NESTING, nestedDeeperThan } from './canonical.js';
 import { printable } from './text.js';
 
 export const ADAPTER_VERSION = 'frai-adapter/1';
+
+/**
+ * Runs a control command in a shell; resolves to null when it exits 0, else to what went wrong.
+ * It gets its own process group: a terminal sends Ctrl-C to the whole group, and a switch must not
+ * stop half way. FRAI does not block while it runs: it has to hear a Ctrl-C the moment it comes,
+ * since npx passes each one on a second time.
+ */
+function runCommand(cmd, env, timeoutMs) {
+  const ownGroup = process.platform !== 'win32';
+  return new Promise((resolve) => {
+    const child = spawn(cmd, { shell: true, detached: ownGroup, windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const said = { stdout: '', stderr: '' };
+    for (const s of ['stdout', 'stderr']) child[s].setEncoding('utf8').on('data', (d) => (said[s] = (said[s] + d).slice(0, 200)));
+    const end = (failed) => {
+      clearTimeout(timer);
+      // A server the command started may keep its output open: nothing more is read from it.
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve(failed);
+    };
+    const timer = setTimeout(() => {
+      try {
+        if (ownGroup) process.kill(-child.pid, 'SIGKILL');
+        else child.kill();
+      } catch {
+        // it has just ended
+      }
+      end(`did not finish in ${timeoutMs / 1000} seconds, so it was stopped`);
+    }, timeoutMs);
+    child.on('error', (e) => end(`did not start: ${e.message}`));
+    // A moment for its last words to arrive.
+    child.on('exit', (code, signal) => setTimeout(() => end(code === 0 ? null : `exited ${code ?? signal}: ${said.stderr || said.stdout}`), 20));
+  });
+}
 
 /** An address without its query: these messages go into the runs a signed file shows, and a query can hold a token. */
 const withoutQuery = (url) => String(url).replace(/[?#].*$/s, '');
@@ -179,12 +213,8 @@ export function makeAdapter(target) {
       }
       if (c.type === 'command') {
         const cmd = (state === 'on' ? c.on : c.off).replaceAll('{control}', control).replaceAll('{state}', state);
-        // In its own process group: a terminal sends Ctrl-C to the whole group, and a switch must not stop half way.
-        const detached = process.platform !== 'win32';
-        const r = spawnSync(cmd, { shell: true, detached, encoding: 'utf8', env: { ...process.env, FRAI_CONTROL: control, FRAI_STATE: state }, timeout: timeoutMs });
-        // A Ctrl-C that came meanwhile is only heard once this code waits.
-        await new Promise((done) => setTimeout(done, 20));
-        if (r.status !== 0) throw new Error(`control command "${cmd}" exited ${r.status}: ${(r.stderr || r.stdout || '').slice(0, 200)}`);
+        const failed = await runCommand(cmd, { ...process.env, FRAI_CONTROL: control, FRAI_STATE: state }, timeoutMs);
+        if (failed) throw new Error(`control command "${cmd}" ${failed}`);
         return;
       }
       throw new Error(`unknown control type ${c.type}`);

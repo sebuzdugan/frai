@@ -135,6 +135,14 @@ describe('adapter', () => {
     const bad = makeAdapter(resolveTarget({ agent_url: 'http://127.0.0.1:1', sandbox: 's', control: { type: 'command', on: 'exit 3', off: 'exit 3' } }));
     await expect(bad.setControl('approvals', 'on')).rejects.toThrow(/exited 3/);
   });
+  it.skipIf(process.platform === 'win32')('a control command that hangs is stopped with all it started; one that leaves a server running is done when it exits', async () => {
+    const f = path.join(tmp, 'late.txt');
+    const a = makeAdapter({ ...resolveTarget({ agent_url: 'http://127.0.0.1:1', sandbox: 's', control: { type: 'command', on: `(sleep 1; echo late > "${f}") & sleep 30`, off: 'sleep 3 & echo started' } }), timeout_ms: 400 });
+    await expect(a.setControl('approvals', 'on')).rejects.toThrow(/did not finish in 0.4 seconds, so it was stopped/);
+    await a.setControl('approvals', 'off');
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(fs.existsSync(f)).toBe(false);
+  });
 });
 
 describe('first-run messages', () => {

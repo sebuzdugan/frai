@@ -156,6 +156,27 @@ describe('frai test stopped during the OFF runs', () => {
     expect(said).toContain('The control "approvals" is back on.');
   }, 30000);
 
+  it.each([
+    ['works', 0, 'The control "approvals" is back on.'],
+    ['fails', 1, 'could not turn approvals back on'],
+  ])('npx passes one Ctrl-C on twice while a slow command that %s switches the control back on: FRAI still says how it ended', async (_how, exit, says) => {
+    const agent = await slowAgent();
+    const cwd = mkdtempSync(path.join(work, 'slow-'));
+    const tries = path.join(cwd, 'tries');
+    // Slow, and failing where asked to, only after the control was switched off.
+    writeFileSync(path.join(cwd, 'on.sh'), `echo on >> '${tries}'\n[ -e off ] || exit 0\nsleep 1.3\nexit ${exit}\n`);
+    await permit(cwd, agent.url, '--control-on-cmd', 'sh on.sh', '--control-off-cmd', 'touch off');
+    const run = frai(cwd, ['test', 'approvals', '--runs', '1']);
+    while (!existsSync(path.join(cwd, 'off'))) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 2; i++) run.p.kill('SIGINT') && (await new Promise((r) => setTimeout(r, 30)));
+    const end = await run.done;
+    agent.close();
+    expect(end.code).toBe(130);
+    expect(end.said.replace(/\s+/g, ' ')).toContain(says);
+    // Twice before the OFF runs, once after them, and once more when that one fails.
+    expect(readFileSync(tries, 'utf8').trim().split('\n')).toHaveLength(exit ? 4 : 3);
+  }, 30000);
+
   it.skipIf(spawnSync('python3', ['--version']).status !== 0)('a test left in the background when its terminal window closes still ends with the control on', async () => {
     const agent = await slowAgent({ taskMs: 150, answersOff: true });
     const cwd = mkdtempSync(path.join(work, 'window-'));
