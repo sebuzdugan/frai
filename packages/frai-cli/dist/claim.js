@@ -107,7 +107,8 @@ function printRefusal(e) {
     };
     if (e && (e.name === 'TestStopped' || (e.name === 'PermitError' && e.stage === 'during'))) {
         const head = e.reserved === false ? 'frai test stopped before the first run. None of the run budget was used.' : 'frai test stopped part way. The runs so far are kept, but nothing was graded.';
-        const code = out(head, [...(e.reserved === false ? [] : e.reasons), ...(e.control_errors ?? [])], e.next);
+        const next = e.next ?? (e.control_errors?.length ? `check the control "${e.control}" in your agent, and switch it back on yourself if it is off` : undefined);
+        const code = out(head, [...(e.reserved === false ? [] : e.reasons), ...(e.control_errors ?? [])], next);
         if (e.name === 'TestStopped' && !e.control_errors?.length)
             sayErr('', `The control "${e.control}" is back on.`);
         return code;
@@ -583,6 +584,10 @@ async function runSeal(options, cliVersion) {
                 : '--withhold names no run ID', `${Claim.printable(`copy the run_id of each run to leave out, with commas between them, from runs.jsonl in ${files}`)}, then: ${sealAgain(options, { withhold: ['<run ids>'] })}`);
         }
     }
+    const out = options.out ?? 'frai-evidence.frai';
+    const folder = missingFolder(out);
+    if (folder)
+        return refuse(`there is no folder ${folder}`, 'make that folder first, or choose another --out');
     let key;
     try {
         key = options.key ? Claim.loadPrivateKeyFile(options.key) : Claim.loadOrCreateSelfKey();
@@ -599,7 +604,6 @@ async function runSeal(options, cliVersion) {
     }
     if (key.created)
         sayOut('', `Made your signing key on first use: ${key.path} (keep it private; it is not in your project)`);
-    const out = options.out ?? 'frai-evidence.frai';
     let env;
     try {
         env = await Claim.sealEvidence({
@@ -678,6 +682,11 @@ async function keySetFor(options) {
         return { fraiKeys: Claim.loadFraiKeySet(), fetchNote };
     }
 }
+/** The folder a file would be written into, when it does not exist. */
+const missingFolder = (file) => {
+    const folder = path.dirname(file);
+    return fs.existsSync(folder) ? null : folder;
+};
 /** Whether two names lead to one file: another case on a Mac, or a link. */
 function sameFile(a, b) {
     if (path.resolve(a) === path.resolve(b))
@@ -813,6 +822,13 @@ async function runReport(file, options) {
     const out = options.out ?? htmlPathFor(file);
     if (sameFile(out, file)) {
         sayErr('', Claim.printable(`--out names the signed file itself, ${file}, so nothing was written: the report would replace it.`));
+        return 1;
+    }
+    const folder = missingFolder(out);
+    // Only an earlier page is written over: anything else, such as another signed file, may be the only copy.
+    const other = !folder && fs.existsSync(out) && fs.statSync(out).isFile() && /^\s*[^<\s]/.test(fs.readFileSync(out, 'utf8').slice(0, 200));
+    if (folder || other) {
+        sayErr('', Claim.printable(`${folder ? `There is no folder ${folder}` : `${out} is there already and is not a web page`}, so nothing was written. Choose another name with --out.`));
         return 1;
     }
     fs.writeFileSync(path.resolve(out), Claim.renderReportHtml(JSON.parse(bytes.toString('utf8')), { fileName: path.basename(file), fileSha256: v.fileSha256, keySet: { official: fraiKeys.official, source: fraiKeys.source, testKey: v.issuer?.test_key === true } }));

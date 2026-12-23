@@ -61,6 +61,16 @@ describe('frai draft says where the code goes', () => {
     expect(readdirSync(root).filter((f) => f.includes('before-draft'))).toEqual([path.basename(copy)]);
   });
 
+  it('a spec that is not saved as UTF-8 is left as it is, and the answers go into a file of their own', async () => {
+    const before = Buffer.from('# M\xfcller caf\xe9\n\n## FRAI Gate\n\ndecided by Zo\xeb\n', 'latin1');
+    const spec = path.join(root, 'FRAI-SPEC.md');
+    writeFileSync(spec, before);
+    expect(await draft({ yes: true, print: false })).toBe(0);
+    expect(readFileSync(spec).equals(before)).toBe(true);
+    expect(readFileSync(path.join(root, 'rai-gate-draft.md'), 'utf8')).toBe('### from frai.cc\n');
+    expect(said).toContain('FRAI-SPEC.md is not saved as UTF-8, so it was left as it is.');
+  });
+
   it('with --yes, says before Claude reads anything that frai.cc is next if it fails', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', 'made-up');
     ownClaude.mockRejectedValue(new Error('no credit'));

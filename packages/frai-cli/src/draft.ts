@@ -133,8 +133,13 @@ function keepCopy(file: string): string {
  * Replaces the gate section of a spec and nothing else. Unless that section is still the untouched
  * template, the spec as it was is kept beside it: whatever stood there was someone's.
  */
-export function mergeIntoSpec(specPath: string, section: string): { merged: boolean; backup?: string } {
-  const spec = readFileSync(specPath, 'utf8');
+export function mergeIntoSpec(specPath: string, section: string): { merged: boolean; backup?: string; notUtf8?: boolean } {
+  let spec: string;
+  try {
+    spec = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(specPath));
+  } catch {
+    return { merged: false, notUtf8: true }; // rewriting it would lose every accented letter
+  }
   const at = gateSection(spec);
   if (!at) return { merged: false };
   const template = readFileSync(path.join(path.dirname(require.resolve('frai-gate/package.json')), 'assets', 'rai-spec-template.md'), 'utf8');
@@ -190,13 +195,15 @@ export async function runDraft(options: DraftOptions = {}): Promise<number> {
   }
 
   const specPath = ['FRAI-SPEC.md', 'frai-spec.md'].map((f) => path.join(root, f)).find((f) => existsSync(f));
-  const { merged, backup } = specPath ? mergeIntoSpec(specPath, section) : { merged: false, backup: undefined };
+  const { merged, backup, notUtf8 } = specPath ? mergeIntoSpec(specPath, section) : { merged: false, backup: undefined, notUtf8: false };
   if (specPath && merged) {
     console.log(`\n  Wrote the answers into ${path.relative(root, specPath)}.`);
     if (backup) console.log(`  Its gate section was not empty, so the file as it was is kept in ${path.relative(root, backup)}.`);
     console.log(dim('  Read them, replace every "NEEDS HUMAN INPUT", then run: npx frai gate check FRAI-SPEC.md\n'));
     return 0;
   }
+
+  if (specPath && notUtf8) console.log(`\n  ${path.relative(root, specPath)} is not saved as UTF-8, so it was left as it is. Save it as UTF-8 to have the answers written into it.`);
 
   const out = path.resolve(root, options.out ?? 'rai-gate-draft.md');
   const draft = `${section}\n`;

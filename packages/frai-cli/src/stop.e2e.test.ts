@@ -131,21 +131,25 @@ describe('frai test stopped during the OFF runs', () => {
   it.each([
     ['off', 'stopped after 1 of 2 runs'],
     ['starting', 'stopped before the first run. None of the run budget was used.'],
-  ])('a command ended by the same Ctrl-C while it switches the control (%s) is a stop, and the control is switched on again, whole', async (at, says) => {
+  ])('Ctrl-C pressed five times while a command switches the control (%s): the command is not cut short, and the control ends on', async (at, says) => {
     const agent = await slowAgent();
     const cwd = mkdtempSync(path.join(work, 'command-'));
     const state = path.join(cwd, 'state');
     const [on, off] = ['on.sh', 'off.sh'].map((f) => path.join(cwd, f));
-    writeFileSync(on, `echo starting >> '${state}'\n${at === 'starting' ? 'sleep 1\n' : ''}echo on >> '${state}'\n`);
-    writeFileSync(off, `echo off >> '${state}'\nsleep 1\n`);
+    writeFileSync(on, `echo starting >> '${state}'\nsleep 0.5\necho on >> '${state}'\n`);
+    writeFileSync(off, `echo off >> '${state}'\nsleep 0.5\n`);
     await permit(cwd, agent.url, '--control-on-cmd', `sh '${on}'`, '--control-off-cmd', `sh '${off}'`);
     const run = spawn(process.execPath, [CLI, 'test', 'approvals', '--runs', '1'], { cwd, env, detached: true });
     let said = '';
     for (const s of [run.stdout, run.stderr]) s.on('data', (d) => (said += d));
     const states = () => (existsSync(state) ? readFileSync(state, 'utf8').trim().split('\n') : []);
     while (states().at(-1) !== at) await new Promise((r) => setTimeout(r, 20));
-    process.kill(-run.pid!, 'SIGINT'); // as a terminal does: the command gets it too
-    const code = await new Promise((r) => run.on('close', r));
+    const ended = new Promise((r) => run.on('close', r));
+    for (let i = 0; i < 5 && run.exitCode === null; i++) {
+      process.kill(-run.pid!, 'SIGINT'); // as a terminal does: to the whole group
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const code = await ended;
     agent.close();
     expect([code, states().at(-1)]).toEqual([130, 'on']);
     expect(said).toContain(says);

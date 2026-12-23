@@ -126,6 +126,11 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       for (const out of ['./mine.frai', 'link.frai', ...(existsSync(path.join(dir, 'MINE.FRAI')) ? ['MINE.FRAI'] : [])]) {
         expect(run(dir, 'report', 'mine.frai', '--out', out)).toMatchObject({ code: 1, out: expect.stringContaining('nothing was written') });
       }
+      writeFileSync(path.join(dir, 'other.frai'), bytes);
+      expect(run(dir, 'report', 'mine.frai', '--out', 'other.frai')).toMatchObject({ code: 1, out: expect.stringContaining('other.frai is there already and is not a web page, so nothing was written') });
+      expect(readFileSync(path.join(dir, 'other.frai')).equals(bytes)).toBe(true);
+      expect(run(dir, 'report', 'mine.frai', '--out', 'none/r.html')).toMatchObject({ code: 1, out: expect.stringContaining('There is no folder none, so nothing was written') });
+      for (const again of [1, 2]) expect([again, run(dir, 'report', 'mine.frai', '--out', 'r.html').code]).toEqual([again, 0]);
       // The name does not decide: a signed file called .html is still checked.
       writeFileSync(path.join(dir, 'signed.html'), bytes);
       expect(run(dir, 'verify', 'signed.html').code).toBe(0);
@@ -280,6 +285,8 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(r.stderr).not.toMatch(/ENOENT|ERROR|at .*\.js/);
       expect(existsSync(path.join(dir, 'frai-evidence.frai'))).toBe(false);
 
+      const noFolder = sh('seal', '--dir', 'runs', '--issuer', 'Ana Developer', '--out', 'none/ok.frai');
+      expect([noFolder.status, noFolder.stderr]).toEqual([2, expect.stringContaining('there is no folder none')]);
       expect(sh('seal', '--dir', 'runs', '--issuer', 'Ana Developer', '--out', 'ok.frai').status).toBe(0);
       // Nothing listens on port 1: the report says so, uses the bundled key set and is written.
       const rep = sh('report', 'ok.frai', '--fetch-keys', 'http://127.0.0.1:1/keys.json', '--out', 'ok.html');

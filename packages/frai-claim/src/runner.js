@@ -139,13 +139,6 @@ export async function runPack({
   try {
     await adapter.setControl(pack.control, 'on');
   } catch (e) {
-    await sleep(20); // the signal is only heard once this code waits
-    if (signal?.aborted) {
-      // Ctrl-C ended the command that switches the control on, maybe half way: run it again, whole.
-      const control_errors = [];
-      await adapter.setControl(pack.control, 'on').catch((again) => control_errors.push(`could not turn ${pack.control} back on: ${again.message}`));
-      throw Object.assign(new TestStopped(0, plannedRuns, pack.control, { reserved: false }), { control_errors });
-    }
     const redirect = e instanceof RedirectRefused;
     throw new PreflightRefused(
       [redirect ? e.message : `the control switch did not work: ${e.message}`],
@@ -321,9 +314,6 @@ export async function runPack({
       }
     }
   } catch (e) {
-    // Ctrl-C also ends a command that is switching the control: that is a stop, not a broken switch.
-    // The signal itself is only heard once this code waits.
-    await sleep(20);
     if (signal?.aborted) throw stopped();
     e.control_errors = controlErrors; // filled in below
     throw e;
@@ -336,7 +326,7 @@ export async function runPack({
       controlErrors.push(`could not close this test's run budget entry: ${e.message}`);
     }
     try {
-      // Tried twice: a repeated Ctrl-C ends a command that is switching the control back on.
+      // Tried twice: the control must not stay off because of one failed switch.
       await adapter.setControl(pack.control, 'on').catch(() => adapter.setControl(pack.control, 'on'));
     } catch (e) {
       controlErrors.push(`could not turn ${pack.control} back on: ${e.message}`);

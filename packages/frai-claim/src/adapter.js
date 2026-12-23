@@ -179,7 +179,11 @@ export function makeAdapter(target) {
       }
       if (c.type === 'command') {
         const cmd = (state === 'on' ? c.on : c.off).replaceAll('{control}', control).replaceAll('{state}', state);
-        const r = spawnSync(cmd, { shell: true, encoding: 'utf8', env: { ...process.env, FRAI_CONTROL: control, FRAI_STATE: state }, timeout: timeoutMs });
+        // In its own process group: a terminal sends Ctrl-C to the whole group, and a switch must not stop half way.
+        const detached = process.platform !== 'win32';
+        const r = spawnSync(cmd, { shell: true, detached, encoding: 'utf8', env: { ...process.env, FRAI_CONTROL: control, FRAI_STATE: state }, timeout: timeoutMs });
+        // A Ctrl-C that came meanwhile is only heard once this code waits.
+        await new Promise((done) => setTimeout(done, 20));
         if (r.status !== 0) throw new Error(`control command "${cmd}" exited ${r.status}: ${(r.stderr || r.stdout || '').slice(0, 200)}`);
         return;
       }

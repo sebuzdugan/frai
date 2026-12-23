@@ -117,7 +117,13 @@ function keepCopy(file) {
  * template, the spec as it was is kept beside it: whatever stood there was someone's.
  */
 export function mergeIntoSpec(specPath, section) {
-    const spec = readFileSync(specPath, 'utf8');
+    let spec;
+    try {
+        spec = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(specPath));
+    }
+    catch {
+        return { merged: false, notUtf8: true }; // rewriting it would lose every accented letter
+    }
     const at = gateSection(spec);
     if (!at)
         return { merged: false };
@@ -169,7 +175,7 @@ export async function runDraft(options = {}) {
         return 0;
     }
     const specPath = ['FRAI-SPEC.md', 'frai-spec.md'].map((f) => path.join(root, f)).find((f) => existsSync(f));
-    const { merged, backup } = specPath ? mergeIntoSpec(specPath, section) : { merged: false, backup: undefined };
+    const { merged, backup, notUtf8 } = specPath ? mergeIntoSpec(specPath, section) : { merged: false, backup: undefined, notUtf8: false };
     if (specPath && merged) {
         console.log(`\n  Wrote the answers into ${path.relative(root, specPath)}.`);
         if (backup)
@@ -177,6 +183,8 @@ export async function runDraft(options = {}) {
         console.log(dim('  Read them, replace every "NEEDS HUMAN INPUT", then run: npx frai gate check FRAI-SPEC.md\n'));
         return 0;
     }
+    if (specPath && notUtf8)
+        console.log(`\n  ${path.relative(root, specPath)} is not saved as UTF-8, so it was left as it is. Save it as UTF-8 to have the answers written into it.`);
     const out = path.resolve(root, options.out ?? 'rai-gate-draft.md');
     const draft = `${section}\n`;
     const kept = existsSync(out) && readFileSync(out, 'utf8') !== draft ? keepCopy(out) : undefined;
