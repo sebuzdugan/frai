@@ -80,9 +80,29 @@ function walk(root: string, dir: string, files: string[]) {
 /** A line that holds a system prompt or model instructions rather than text shown to people. */
 const PROMPT_LINE = /\b(?:system_?prompt|system_?message|SYSTEM_PROMPT|instructions)\b\s*[:=]|role\s*:\s*['"]system['"]|\bsystem\s*=\s*['"`]/i;
 
-/** A line that opens a Python string in triple quotes, and a line after which such a string is a value, not a docstring. */
-const TRIPLE_QUOTE = /^\s*[rub]{0,2}("""|''')/i;
+/** A Python line that opens with triple quotes, and a line after which such a string is a value, not a docstring. */
+const OPENS_WITH_TRIPLE_QUOTE = /^\s*[rub]{0,2}(?:"""|''')/i;
 const TAKES_A_VALUE = /[([{,=+%\\]\s*$/;
+
+/** The 1-based lines of Python source that are docstrings: text for developers, which no visitor sees. */
+function docstringLines(lines: string[]): Set<number> {
+  const out = new Set<number>();
+  let open = ''; // the quotes of a string that runs on from the line before
+  let docstring = false;
+  let before = '';
+  lines.forEach((source, i) => {
+    if (!open && /^\s*#/.test(source)) return;
+    const line = source.replace(/'"""'|"'''"/g, ''); // quotes that are themselves in quotes
+    const quote = open || line.match(/"""|'''/)?.[0];
+    if (quote) {
+      if (!open) docstring = OPENS_WITH_TRIPLE_QUOTE.test(line) && !TAKES_A_VALUE.test(before);
+      if (docstring) out.add(i + 1);
+      if (line.split(quote).length % 2 === 0) open = open ? '' : quote;
+    }
+    if (line.trim()) before = line;
+  });
+  return out;
+}
 
 /** Every line of product code a person could see: no tests, docs, prompts, docstrings or comments. */
 function* productLines(root: string): Generator<NoticeInCode> {
@@ -101,20 +121,9 @@ function* productLines(root: string): Generator<NoticeInCode> {
     if (/(^|\/)[^/]*prompt[^/]*$/i.test(file)) continue;
     const lines = text.split('\n');
     let inPrompt = false;
-    const python = /\.py$/i.test(file);
-    let docstring = '';
-    let before = '';
+    const docstrings = /\.py$/i.test(file) ? docstringLines(lines) : null;
     for (let i = 0; i < lines.length; i++) {
-      if (docstring) {
-        if (lines[i].includes(docstring)) docstring = '';
-        continue;
-      }
-      const quote = python && !TAKES_A_VALUE.test(before) ? lines[i].match(TRIPLE_QUOTE)?.[1] : undefined;
-      if (lines[i].trim()) before = lines[i];
-      if (quote) {
-        if (lines[i].split(quote).length < 3) docstring = quote;
-        continue;
-      }
+      if (docstrings?.has(i + 1)) continue;
       if (inPrompt) {
         if (lines[i].includes('`')) inPrompt = false;
         continue;

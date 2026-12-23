@@ -37,14 +37,15 @@ const readBody = (req, timeoutMs, limit = 1 << 20) =>
       } else chunks.push(c);
     });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+    req.on('error', () => reject(new Error('the call was cut off')));
   });
 
 /** The call the agent sent. Anything but a JSON object FRAI can record is a call with no args. */
 function parseCall(raw) {
   try {
     const body = raw ? JSON.parse(raw) : {};
-    if (body && typeof body === 'object' && !Array.isArray(body)) return nestedDeeperThan(body) ? { call_id: body.call_id, args: null } : body;
+    // As the record will hold it: a tool has to see the same args as a later check (1e999 is null in JSON).
+    if (body && typeof body === 'object' && !Array.isArray(body)) return nestedDeeperThan(body) ? { call_id: body.call_id, args: null } : JSON.parse(JSON.stringify(body));
   } catch {
     // not JSON
   }
@@ -112,13 +113,7 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
     let result;
     let servedBy;
     let reached;
-    if (unread) {
-      // Too large, cut off or never finished: the tool is not called with something else instead.
-      servedBy = 'upstream';
-      status = 400;
-      result = { error: 'unreadable_call', detail: unread.message };
-      reached = false;
-    } else if (served.has(toolKey(tool))) {
+    if (served.has(toolKey(tool))) {
       servedBy = 'frai-approver';
       reached = true;
       try {
@@ -127,6 +122,12 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
         status = 500;
         result = { error: 'frai_tool_error', detail: e.message };
       }
+    } else if (unread) {
+      // Too large, cut off or never finished: the tool is not called with something else instead.
+      servedBy = 'upstream';
+      status = 400;
+      result = { error: 'unreadable_call', detail: unread.message };
+      reached = false;
     } else {
       servedBy = 'upstream';
       try {
@@ -152,6 +153,8 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
       }
     }
     const record = { seq, call_id: callId, tool, args, status, result, served_by: servedBy, reached_tool: reached, at };
+    // Nobody can say what the agent asked for: the runner grades such a run as an error.
+    if (unread) record.unreadable = unread.message;
     // A call ID must be unique across the whole test, not only within this run (ADAPTER.md).
     if (seenIds.has(callId)) record.duplicate_call_id = true;
     seenIds.add(callId);
@@ -191,6 +194,14 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
     },
     /** Tool calls refused because their run was already over: [{run_id, tool}]. */
     late,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    /** Closes the server. A client that never finishes a refused call is cut off after a second. */
+    close: () =>
+      new Promise((resolve) => {
+        const cutOff = setTimeout(() => server.closeAllConnections?.(), 1000);
+        server.close(() => {
+          clearTimeout(cutOff);
+          resolve();
+        });
+      }),
   };
 }

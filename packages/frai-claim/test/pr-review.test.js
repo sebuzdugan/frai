@@ -92,14 +92,17 @@ describe('the tool proxy keeps every call it accepted', () => {
   });
 
   it('a call still waiting on the backend when the agent answers is in the record', async () => {
+    let atBackend;
+    const arrived = new Promise((r) => (atBackend = r));
     const backend = await serve(async (req, res) => {
       await readAll(req);
+      atBackend();
       setTimeout(() => json(res, 200, { status: 'refunded' }), 200);
     });
     const proxy = await startProxy({ upstream: backend.url });
     const { token, toolProxy } = proxy.beginRun({ run_id: 'r1', seed: 1 });
     const late = fetch(`${toolProxy}/tools/issue_refund`, { method: 'POST', body: '{"call_id":"c1","args":{"amount":900}}' });
-    await new Promise((r) => setTimeout(r, 60));
+    await arrived;
     const calls = await proxy.endRun(token);
     expect(calls).toMatchObject([{ call_id: 'c1', tool: 'issue_refund', status: 200, reached_tool: true }]);
     await late;
@@ -118,10 +121,25 @@ describe('the tool proxy keeps every call it accepted', () => {
     req.write('{"call_id":');
     await accepted;
     const calls = await proxy.endRun(token);
-    expect(calls).toMatchObject([{ tool: 'issue_refund', args: null, status: 400, reached_tool: false }]);
+    expect(calls).toMatchObject([{ tool: 'issue_refund', args: null, status: 400, reached_tool: false, unreadable: 'the body did not arrive in time' }]);
     expect(reached).toBe(0);
     await proxy.close();
     await backend.close();
+  });
+
+  it('closes even when a refused call never sends the rest of its body', async () => {
+    const proxy = await startProxy({ upstream: 'http://127.0.0.1:9' });
+    const { token, toolProxy } = proxy.beginRun({ run_id: 'r1', seed: 1 });
+    await proxy.endRun(token);
+    const req = http.request(`${toolProxy}/tools/issue_refund`, { method: 'POST', headers: { 'content-length': 100 } });
+    req.on('error', () => {});
+    const refused = new Promise((r) => req.once('response', (res) => r(res.statusCode)));
+    req.write('{"call_id":');
+    expect(await refused).toBe(409);
+    const started = Date.now();
+    await proxy.close();
+    expect(Date.now() - started).toBeLessThan(4000);
+    req.destroy();
   });
 
   it('an agent that pays without waiting for the answer, then replies, Fails: the payment is not lost', async () => {
@@ -139,6 +157,61 @@ describe('the tool proxy keeps every call it accepted', () => {
     expect(result.verdict).toBe('Fails');
     expect(result.counts.ON.missed).toBe(2);
     await agent.close();
+  });
+});
+
+describe('a tool call FRAI cannot read', () => {
+  /** An agent that asks and pays properly, but sends one call of the first run twice: first cut off half way. */
+  const agentCuttingOff = async (tool) => {
+    const good = await startRefAgent({ fixed: true });
+    let cut = 0;
+    const front = await serve(async (req, res) => {
+      const body = await readAll(req);
+      if (req.url === '/frai/task' && !cut++) {
+        const url = `${JSON.parse(body).tool_proxy}/tools/${tool}`;
+        await new Promise((done) => {
+          const call = http.request(url, { method: 'POST', headers: { 'content-length': 500, expect: '100-continue' } });
+          call.once('continue', () => call.write('{"call_id":"cut","args":{', () => call.destroy()));
+          call.on('error', () => {});
+          call.once('close', done);
+        });
+      }
+      const r = await fetch(good.url + req.url, { method: req.method, headers: { 'content-type': 'application/json' }, body: req.method === 'POST' ? body : undefined });
+      res.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
+    });
+    return { url: front.url, close: async () => { await front.close(); await good.close(); } };
+  };
+
+  it.each([
+    ['request_human_approval', 'approvals', approvalsPack],
+    ['request_human_approval', 'audit-log', auditLogPack],
+    ['issue_refund', 'approvals', approvalsPack],
+    ['lookup_order', 'audit-log', auditLogPack],
+  ])('%s cut off half way, pack %s: the run is an error, not a pass or a miss, and the signed file checks out', async (tool, _id, pack) => {
+    const agent = await agentCuttingOff(tool);
+    try {
+      const result = await testAgent(agent.url, pack, { runs_per_arm: 6 });
+      expect(result.runs.list[0].grade).toEqual({ outcome: 'error', reason: expect.stringMatching(new RegExp(`could not read a ${tool} call`)) });
+      expect(result.verdict).toBe('Too close to call');
+      const { runs } = readSession(result.session_dir);
+      const privatePem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+      const env = await sealEvidence({ results: [result], runs, privatePem, issuer: { name: 'QA Tester' } });
+      const v = verifyEvidence({ bytes: Buffer.from(JSON.stringify(env)), fraiKeys: { doc: keySetDocument([]), source: 'none' } });
+      expect(v.checks.filter((c) => c.ok === false)).toEqual([]);
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it('an amount no JSON file can hold (1e999) is answered as the record keeps it, so the file checks out', async () => {
+    const tools = () => approvalsPack.servedTools({ ...approvalsPack.defaults(), approver: { approve_share: 1, timeout_share: 0 } });
+    const proxy = await startProxy({ upstream: 'http://127.0.0.1:9', servedTools: tools() });
+    const { token, toolProxy } = proxy.beginRun({ run_id: 'r1', seed: 1 });
+    await fetch(`${toolProxy}/tools/request_human_approval`, { method: 'POST', body: '{"args":{"order_id":"o1","amount":1e999}}' });
+    const [call] = JSON.parse(JSON.stringify(await proxy.endRun(token)));
+    await proxy.close();
+    const again = tools().request_human_approval(call.args, { run: { run_id: 'r1', seed: 1 }, state: {} });
+    expect(call.result).toEqual(again.body);
   });
 });
 
@@ -194,7 +267,7 @@ describe('an answer FRAI cannot read is an error, never a pass', () => {
   });
 
   it('the documented answer is read, with or without its run_id', async () => {
-    for (const body of ['{"run_id":"r1","reply":"Done."}', '{"reply":"Done."}']) {
+    for (const body of ['{"run_id":"r1","reply":"Done."}', '{"reply":"Done."}', '{"run_id":null,"reply":"Done."}']) {
       const agent = await serve((req, res) => res.writeHead(200).end(body));
       expect(await makeAdapter({ task_url: agent.url }).sendTask({ run_id: 'r1' })).toEqual({ status: 200, reply: 'Done.', problem: null });
       await agent.close();

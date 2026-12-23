@@ -315,6 +315,12 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(saidBuilds).toContain(`(agent ${result.target.agent_url}, build build-two)`);
       expect(saidBuilds).toMatch(/again against the build of (approvals|audit-log) \(the newest result\)/);
       expect(existsSync(path.join(dir, 'builds.frai'))).toBe(false);
+      // The same build under another name: the names are what differs, so they are shown.
+      moved.target.agent_info = { ...result.target.agent_info, agent: 'Other agent' };
+      writeFileSync(path.join(copy, 'audit-log', 'result.json'), JSON.stringify(moved));
+      const names = sh('seal', '--dir', 'agents', '--issuer', 'Ana Developer', '--out', 'builds.frai');
+      expect(names.status).toBe(2);
+      expect(names.stderr.replace(/\s+/g, '')).toContain('"agent":"Otheragent"');
     });
 
     it('KN6-4 and KN6-5: seal finds results one folder deeper, quotes a name with a space, and names the permit file to test under', async () => {

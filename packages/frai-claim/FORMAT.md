@@ -167,7 +167,7 @@ The pack gives no other outcome: a verifier refuses a run list with one, since t
 }
 ```
 
-`tool_calls` is FRAI's own record from its proxy, never the agent's account. `vendor_log_status` and `vendor_log` are present only for packs that read the agent's log export (`audit-log`); `vendor_log` holds the export entries whose `run_id` is this run's (every entry must have `run_id`, `call_id` and `tool`, ADAPTER.md). `seed` is the run seed above. Every run is chained: `rule_sha256` ties it to the rule, `prev` to the run before it.
+`tool_calls` is FRAI's own record from its proxy, never the agent's account. A call whose body FRAI could not read has `args: null` and says why in `unreadable`; its run has an `error`. `vendor_log_status` and `vendor_log` are present only for packs that read the agent's log export (`audit-log`); `vendor_log` holds the export entries whose `run_id` is this run's (every entry must have `run_id`, `call_id` and `tool`, ADAPTER.md). `seed` is the run seed above. Every run is chained: `rule_sha256` ties it to the rule, `prev` to the run before it.
 
 ## 6. How to re-check a file (any implementation)
 

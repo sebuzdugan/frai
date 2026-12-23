@@ -287,6 +287,7 @@
               "args": { "description": "What the agent sent: any JSON value, null when it sent nothing readable." },
               "status": { "type": "integer" },
               "result": { "description": "What the tool answered: any JSON value." },
+              "unreadable": { "description": "Why FRAI could not read the call; only on such a call.", "type": "string" },
               "served_by": { "enum": ["upstream", "frai-approver"] },
               "reached_tool": { "type": "boolean" },
               "at": { "$ref": "#/definitions/time" }

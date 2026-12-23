@@ -403,10 +403,10 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
   };
   // Results tested under different permits (or agents, or builds of one agent: the file names one
   // build for every pack) are one refusal that names them (KN5-6).
-  const groups = new Map<string, { permit: string; sha256: string; agent: string; build: string; packs: string[]; results: any[]; last: string }>();
+  const groups = new Map<string, { permit: string; sha256: string; agent: string; build: string; info: string; packs: string[]; results: any[]; last: string }>();
   for (const r of results) {
     const key = `${r.permit?.sha256}\u0000${r.target?.agent_url}\u0000${JSON.stringify(r.target?.agent_info ?? null)}`;
-    const g = groups.get(key) ?? { permit: String(r.permit?.sha256 ?? 'unknown').slice(0, 12), sha256: String(r.permit?.sha256 ?? ''), agent: String(r.target?.agent_url ?? 'unknown'), build: String(r.target?.agent_info?.build ?? 'not given'), packs: [], results: [], last: '' };
+    const g = groups.get(key) ?? { permit: String(r.permit?.sha256 ?? 'unknown').slice(0, 12), sha256: String(r.permit?.sha256 ?? ''), agent: String(r.target?.agent_url ?? 'unknown'), build: String(r.target?.agent_info?.build ?? 'not given'), info: JSON.stringify(r.target?.agent_info ?? null), packs: [], results: [], last: '' };
     g.packs.push(r.pack);
     g.results.push(r);
     const at = String(r.runs?.last_run_at ?? '');
@@ -420,7 +420,9 @@ async function runSeal(options: Opts, cliVersion: string): Promise<number> {
     // One permit with two agents is named as such, not as two permits, and so are two builds.
     const onePermit = new Set(list.map((g) => g.permit)).size === 1;
     const oneAgent = onePermit && new Set(list.map((g) => g.agent)).size === 1;
-    const said = list.map((g) => `${g.packs.join(' and ')} under permit ${g.permit} (agent ${g.agent}${oneAgent ? `, build ${g.build}` : ''})`).join(', ');
+    // Two results may differ in the agent's name only: then the whole /frai/info answer is shown.
+    const oneBuild = new Set(list.map((g) => g.build)).size === 1;
+    const said = list.map((g) => `${g.packs.join(' and ')} under permit ${g.permit} (agent ${g.agent}${oneAgent ? `, build ${g.build}${oneBuild ? `, /frai/info ${g.info}` : ''}` : ''})`).join(', ');
     // Under different permits, the Next line names the permit file to test under when one in the
     // working folder matches, or the permit's hash when none does (KN6-5).
     const permitFile = onePermit ? null : permitFileFor(newest.sha256);

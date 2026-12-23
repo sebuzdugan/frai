@@ -241,6 +241,8 @@ export async function runPack({
         }
         if (!error) answered.add(run_id);
         const tool_calls = await proxy.endRun(token);
+        const unread = tool_calls.find((c) => c.unreadable);
+        if (unread) error ??= `FRAI could not read a ${unread.tool} call: ${unread.unreadable}`;
         const finished_at = now().toISOString();
         const raw = {
           v: 1,

@@ -105,6 +105,11 @@ describe('findNoticeInCode: Python', () => {
     ['a string', `st.title("${NOTICE}")\n`, 1],
     ['triple quotes in a call', `st.markdown(\n    """\n    ${NOTICE}\n    """\n)\n`, 3],
     ['triple quotes in an assignment', `WELCOME = """\n${NOTICE}\n"""\n`, 2],
+    ['after a string of several lines', `QUERY = """\nselect 1\n"""\nst.title("Shop")\nst.caption("${NOTICE}")\n`, 5],
+    ['after triple quotes in a call', `st.markdown("""\nHello\n""".strip())\n\nst.caption("${NOTICE}")\n`, 5],
+    ['after a string that closes on a line of its own', `A = {"css": '''\nbody {}\n''',\n}\nst.caption("${NOTICE}")\n`, 5],
+    ['after quoted quotes', `Q = '"""'\ndef f():\n    """\n    Help.\n    """\nst.caption("${NOTICE}")\n`, 6],
+    ['after triple quotes in a comment', `# """ is a quote\nst.caption("${NOTICE}")\n`, 2],
     ['after a docstring', `def page():\n    """The chat page."""\n    st.title("${NOTICE}")\n`, 3],
   ])('text the code shows is a notice: %s', (_name, source, line) => {
     expect(findNoticeInCode(project({ 'app/chat.py': source }))[0]).toMatchObject({ file: 'app/chat.py', line });

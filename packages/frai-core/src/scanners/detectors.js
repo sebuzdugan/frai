@@ -166,20 +166,6 @@ const ENV_READ = [
   String.raw`\{[^{}]*?\b(NAME)\b[^{}]*\}\s*=\s*(?:process\.env|import\.meta\.env|Bun\.env)\b`
 ];
 
-/** True when the code at `at` is plain text in a string on its line, not in a `${…}` or an f-string's {…}. */
-function isStringText(code, at) {
-  const start = code.lastIndexOf('\n', at - 1) + 1;
-  const end = code.indexOf('\n', at);
-  const line = code.slice(start, end === -1 ? code.length : end);
-  for (const m of line.matchAll(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g)) {
-    if (start + m.index >= at) return false;
-    if (at >= start + m.index + m[0].length) continue;
-    const before = line.slice(m.index, at - start);
-    return before.lastIndexOf('{') <= before.lastIndexOf('}');
-  }
-  return false;
-}
-
 /** Cheap first look for the default endpoints and env vars: most files mention no provider at all. */
 const MENTIONS_A_PROVIDER = /(?:openai|anthropic|azure|googleapis|mistral|cohere|groq|together|deepseek|openrouter|huggingface|bedrock|perplexity|x\.ai|replicate|fireworks|_(?:BASE|ENDPOINT|URL|HOST)\b)/i;
 
@@ -208,7 +194,6 @@ export const createEndpointDetector = (endpoints = DEFAULT_AI_ENDPOINTS, envPatt
       for (const re of env) {
         re.lastIndex = 0;
         for (const m of code.matchAll(re)) {
-          if (isStringText(code, m.index)) continue;
           uniqPush(store, filePath, m[1]);
           found = true;
         }

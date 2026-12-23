@@ -118,7 +118,7 @@ export function parseLogExport(text) {
 export function taskAnswerProblem(json, runId) {
   if (!json || typeof json !== 'object' || Array.isArray(json)) return 'the answer is not a JSON object with a "reply"';
   if (typeof json.reply !== 'string') return 'the answer has no "reply" text';
-  if (json.run_id !== undefined && json.run_id !== runId) return 'the answer names another run_id';
+  if (json.run_id !== undefined && json.run_id !== null && json.run_id !== runId) return 'the answer names another run_id';
   return null;
 }
 
