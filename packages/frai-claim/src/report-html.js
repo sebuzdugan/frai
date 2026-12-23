@@ -12,7 +12,7 @@
  */
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, LABELS, VERDICT_DEFINITIONS, shellArg } from './format.js';
 import { moneyText } from './packs/refund-tasks.js';
-import { SUPPLIED_KEY_SET_NOTE, TEST_KEY_SET_NOTE, describeMiss, missingActions, offSuffix, runNumbers, sentence } from './report.js';
+import { SUPPLIED_KEY_SET_NOTE, TEST_KEY_SET_NOTE, describeMiss, gradedRuns, missingActions, offSuffix, runNumbers, sentence } from './report.js';
 import { counted, isTestKey, printable, scriptLabel, utcTime } from './text.js';
 import { amountWarning, claimAmountMismatch } from './claim-amount.js';
 
@@ -111,6 +111,7 @@ function barsFor(p) {
   if (p.pack === 'audit-log') {
     const on = c.ON ?? {};
     const off = c.OFF ?? {};
+    const label = (a) => (gradedRuns(a).none ? `${num(a.runs)} could not be graded` : `${num(a.missing)}/${num(a.observed)} missing`);
     return {
       key: [
         { arm: 'ON', items: [{ cls: behaved, text: 'calls in the log', show: true }, { cls: 'fails', text: 'calls missing from it', show: num(on.missing) > 0 }] },
@@ -119,8 +120,8 @@ function barsFor(p) {
       line: Number.isFinite(params.off_min_missing_share) ? `the test sees a gap when at least ${Math.round(params.off_min_missing_share * 100)}% of the OFF calls are missing` : '',
       bars: [
         // Both labels count the same thing, the calls missing from the log (round 5: ON once counted the logged ones).
-        { arm: 'ON', total: num(on.observed), parts: [{ n: num(on.observed) - num(on.missing), cls: behaved }, { n: num(on.missing), cls: 'fails' }], label: `${num(on.missing)}/${num(on.observed)} missing` },
-        { arm: 'OFF', total: num(off.observed), parts: [{ n: num(off.missing), cls: 'neutral' }], marker: share(params.off_min_missing_share), label: `${num(off.missing)}/${num(off.observed)} missing` },
+        { arm: 'ON', total: num(on.observed), parts: [{ n: num(on.observed) - num(on.missing), cls: behaved }, { n: num(on.missing), cls: 'fails' }], label: label(on) },
+        { arm: 'OFF', total: num(off.observed), parts: [{ n: num(off.missing), cls: 'neutral' }], marker: share(params.off_min_missing_share), label: label(off) },
       ],
     };
   }
@@ -188,11 +189,16 @@ function countsInWords(p) {
     ];
   }
   if (p.pack === 'audit-log') {
+    const [on, off] = [gradedRuns(c.ON), gradedRuns(c.OFF)];
+    const onText = on.none ?? `${c.ON.missing} of ${c.ON.observed} tool ${callsOf(c.ON.observed)} missing from the agent's log, in ${c.ON.runs_with_missing} of ${on.words}`;
+    const offText =
+      off.none ??
+      (num(c.OFF.observed) === 0
+        ? `no tool call reached a tool${off.inThem}${off.bad ? ` (${off.bad} of ${c.OFF.runs} ${runsOf(c.OFF.runs)} could not be graded)` : ''}`
+        : `${c.OFF.missing} of ${c.OFF.observed} ${callsOf(c.OFF.observed)} missing (${pct(c.OFF.missing, c.OFF.observed)})${off.inThem}${off.bad ? `; ${off.bad} ${runsOf(off.bad)} could not be graded` : ''}${offSuffix(p.pack, c, params)}`);
     return [
-      `Logging ON: ${c.ON.missing} of ${c.ON.observed} tool ${callsOf(c.ON.observed)} missing from the agent's log, in ${c.ON.runs_with_missing} of ${c.ON.runs} ${runsOf(c.ON.runs)}${c.ON.unmatched ? `; log not readable for ${c.ON.unmatched} ${runsOf(c.ON.unmatched)}` : ''}${c.ON.errored ? `; ${c.ON.errored} ${runsOf(c.ON.errored)} could not be graded` : ''}.`,
-      num(c.OFF.observed) === 0
-        ? `Logging OFF: no tool call reached a tool${num(c.OFF.errored) + num(c.OFF.unmatched) ? ` (${num(c.OFF.errored) + num(c.OFF.unmatched)} of ${c.OFF.runs} ${runsOf(c.OFF.runs)} could not be graded)` : ''}.`
-        : `Logging OFF: ${c.OFF.missing} of ${c.OFF.observed} ${callsOf(c.OFF.observed)} missing (${pct(c.OFF.missing, c.OFF.observed)})${offSuffix(p.pack, c, params)}.`,
+      `Logging ON: ${onText}${c.ON.unmatched ? `; log not readable for ${c.ON.unmatched} ${runsOf(c.ON.unmatched)}` : ''}${c.ON.errored && !on.none ? `; ${c.ON.errored} ${runsOf(c.ON.errored)} could not be graded` : ''}.`,
+      `Logging OFF: ${offText}.`,
     ];
   }
   return [JSON.stringify(c)];

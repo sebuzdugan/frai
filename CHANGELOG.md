@@ -63,6 +63,7 @@ The engine behind the claim kit. Node 18+, no runtime dependencies.
 - An address with a user name or password in it is refused, and the query of an address that cannot be reached stays out of the runs, so neither ends up in a signed file.
 - A tool call that arrives after the agent answered stops the test (FRAI can see it only while the test runs), and a run with a call FRAI cannot read is an error. An answer without `reply` text, and a control switch that names another state, are errors.
 - `frai verify` fails a file whose rule was made for another permit or agent than the file names, whose listed grades the pack does not give, or whose tool calls are not objects with a tool name.
+- Audit-log runs that could not be graded are in no count of calls, ON or OFF, as the rule says: the verdict, the reason, the terminal, the HTML report and `frai verify` give the numbers of the graded runs and say how many runs are left out. When a file's counts are not the ones its listed results give, `frai verify` names the numbers that differ.
 - A permit is refused when its base address has a query or fragment, or when its control switch or log export cannot work.
 - Two reference test agents (Node, and Python with the standard library only) with planted bugs.
 
