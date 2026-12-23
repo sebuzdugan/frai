@@ -49,9 +49,9 @@ async function draftHosted(root, files, libraries, projectName, yes) {
         return null;
     }
     if (!yes) {
-        console.log(`\n  FRAI will send your project name, the AI libraries found and the first ${MAX_LINES} lines of these files\n  to ${HOSTED} to draft your answers:`);
+        console.log(`\n  FRAI will send your project name, the AI libraries found, and the paths and first ${MAX_LINES} lines of these\n  files to ${HOSTED} to draft your answers:`);
         payload.files.forEach((f) => console.log(dim(`    ${f.path}`)));
-        console.log(dim('  frai.cc does not store them. .env files are not sent, but a key written in a file above would be.'));
+        console.log(dim('  frai.cc passes them to its AI provider and does not store them. .env files are not sent, but a key\n  written in a file above would be.'));
         const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
         const answer = (await rl.question('  Send them? [y/N] ')).trim().toLowerCase();
         rl.close();
@@ -61,7 +61,7 @@ async function draftHosted(root, files, libraries, projectName, yes) {
         }
     }
     else {
-        console.log(dim(`  Sending the first ${MAX_LINES} lines of ${payload.files.length} file${payload.files.length === 1 ? '' : 's'} to ${HOSTED} (--yes).`));
+        console.log(dim(`  Sending your project name, the AI libraries found, and the path${payload.files.length === 1 ? '' : 's'} and first ${MAX_LINES} lines of ${payload.files.length} file${payload.files.length === 1 ? '' : 's'} to\n  ${HOSTED} (--yes).`));
     }
     console.log(dim('  Drafting…'));
     let res;
@@ -102,7 +102,8 @@ export async function runDraft(options = {}) {
         ? JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
         : {};
     const scan = Scanners.scanCodebase({ root });
-    const files = scan.aiFiles ?? [];
+    // A .env.js can call an AI library too: a file named .env is never read for a draft.
+    const files = (scan.aiFiles ?? []).filter((f) => !path.basename(f).startsWith('.env'));
     if (files.length === 0) {
         console.log('\n  No AI code found in this project, so there is nothing to draft.');
         console.log(dim('  If your AI lives elsewhere, run this in that repo.\n'));
@@ -119,7 +120,7 @@ export async function runDraft(options = {}) {
     console.log(dim(`  ${files.length} AI file${files.length === 1 ? '' : 's'}${libraryNames.size ? `, using ${[...libraryNames].join(', ')}` : ''}`));
     let section = null;
     if (hasLocalAgentAuth()) {
-        console.log(dim('  Using your own Claude. The code it reads is sent to Anthropic, or to the Claude service you set\n  up, under your own account. It is not sent to frai.cc.'));
+        console.log(dim('  Using your own Claude. The code it reads is sent to Anthropic, or to the Claude service you set\n  up, under your own account. ' + (options.yes ? 'If that fails, frai.cc drafts instead (--yes).' : 'frai.cc is used only if that fails and you say yes.')));
         section = await draftLocally(root);
     }
     if (!section) {

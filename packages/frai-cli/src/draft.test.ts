@@ -44,8 +44,17 @@ describe('frai draft says where the code goes', () => {
     ownClaude.mockResolvedValue('### from Claude');
     expect(await draft()).toBe(0);
     expect(sent).not.toHaveBeenCalled();
-    expect(said).toContain('Using your own Claude. The code it reads is sent to Anthropic, or to the Claude service you set\n  up, under your own account. It is not sent to frai.cc.');
+    expect(said).toContain('Using your own Claude. The code it reads is sent to Anthropic, or to the Claude service you set\n  up, under your own account. frai.cc is used only if that fails and you say yes.');
     expect(said).not.toMatch(/nothing leaves/i);
+  });
+
+  it('with --yes, says before Claude reads anything that frai.cc is next if it fails', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'made-up');
+    ownClaude.mockRejectedValue(new Error('no credit'));
+    expect(await draft({ yes: true })).toBe(0);
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(said).toContain('If that fails, frai.cc drafts instead (--yes).');
+    expect(said).not.toMatch(/not sent to frai\.cc/);
   });
 
   it('when Claude fails and the answer is no: nothing went to frai.cc, which is all it can say', async () => {
@@ -60,9 +69,10 @@ describe('frai draft says where the code goes', () => {
 
   it('on frai.cc: says what is sent, and that a key inside a listed file goes with it', async () => {
     answer.mockResolvedValue('y');
+    for (const name of ['.env.js', '.env.production.js']) writeFileSync(path.join(root, name), 'import OpenAI from "openai";\nexport const key = "made-up";\n');
     expect(await draft()).toBe(0);
-    expect(said).toContain('FRAI will send your project name, the AI libraries found and the first 120 lines of these files\n  to https://www.frai.cc to draft your answers:\n    chat.js\n');
-    expect(said).toContain('frai.cc does not store them. .env files are not sent, but a key written in a file above would be.');
+    expect(said).toContain('FRAI will send your project name, the AI libraries found, and the paths and first 120 lines of these\n  files to https://www.frai.cc to draft your answers:\n    chat.js\n');
+    expect(said).toContain('frai.cc passes them to its AI provider and does not store them. .env files are not sent, but a key\n  written in a file above would be.');
     expect(said).not.toMatch(/secrets are never read/);
     expect(JSON.parse(sent.mock.calls[0][1].body).files.map((f: { path: string }) => f.path)).toEqual(['chat.js']);
   });
@@ -70,7 +80,7 @@ describe('frai draft says where the code goes', () => {
   it('with --yes it does not ask, but still says what it sends and where', async () => {
     expect(await draft({ yes: true })).toBe(0);
     expect(answer).not.toHaveBeenCalled();
-    expect(said).toContain('Sending the first 120 lines of 1 file to https://www.frai.cc (--yes).');
+    expect(said).toContain('Sending your project name, the AI libraries found, and the path and first 120 lines of 1 file to\n  https://www.frai.cc (--yes).');
   });
 
   it('with no terminal to ask, it does not call a draft by your own Claude local', async () => {
