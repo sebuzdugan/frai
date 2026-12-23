@@ -11,7 +11,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { approvalsPack, auditLogPack, checkPermit, createPermit, keySetDocument, readSession, requestTimestamp, reserveRuns, runPack, runsUsed, sealEvidence, verifyEvidence } from '../src/index.js';
-import { makeAdapter } from '../src/adapter.js';
+import { fetchNoRedirect, makeAdapter } from '../src/adapter.js';
 import { startProxy } from '../src/proxy.js';
 import { TAG, time } from '../src/timestamp/der.js';
 import { startRefAgent } from '../agents/node-ref-agent.js';
@@ -73,6 +73,15 @@ const testAgent = (url, pack, overrides = { runs_per_arm: 4 }) =>
     seed: 7,
     outDir: path.join(tmp, `s${++session}`),
   });
+
+const catchError = (f) => {
+  try {
+    f();
+  } catch (e) {
+    return e;
+  }
+  return null;
+};
 
 const nested = (n) => `${'['.repeat(n)}${']'.repeat(n)}`;
 
@@ -306,6 +315,27 @@ describe('an answer FRAI cannot read is an error, never a pass', () => {
   });
 });
 
+describe('a token in the query of an endpoint stays out of the runs, which a signed file shows', () => {
+  it('when the log export cannot be reached', async () => {
+    const agent = await startRefAgent({ fixed: true });
+    const permit = createPermit({ agent_url: agent.url, sandbox: 'qa', owner: 'QA Tester', authorised: true, allowed_hosts: ['127.0.0.1'] });
+    permit.target.log_export = { type: 'http', url: 'http://127.0.0.1:9/logs?token=throwaway' };
+    const result = await runPack({ permit, pack: auditLogPack, overrides: { runs_per_arm: 1 }, seed: 7, outDir: path.join(tmp, `s${++session}`) });
+    const { runs } = readSession(result.session_dir);
+    expect(runs[0].vendor_log_status).toContain('could not reach http://127.0.0.1:9/logs (');
+    expect(JSON.stringify([result, runs])).not.toContain('throwaway');
+    await agent.close();
+  });
+
+  it('when the endpoint answers with a redirect', async () => {
+    const moved = await serve((req, res) => res.writeHead(302, { location: 'http://127.0.0.1:9/login?token=throwaway' }).end());
+    const err = await fetchNoRedirect(`${moved.url}/logs?token=throwaway`).catch((e) => e);
+    expect(err.message).toContain(`${moved.url}/logs answered HTTP 302, a redirect to 127.0.0.1:9;`);
+    expect(err.message).not.toContain('throwaway');
+    await moved.close();
+  });
+});
+
 describe('the control switch has to say what it did', () => {
   it.each([
     ['nothing (204)', 204, ''],
@@ -398,6 +428,26 @@ describe('the permit is refused before any run is reserved', () => {
     expect(() => createPermit({ ...input, tools_upstream: url })).toThrow('--tools-upstream must be the address alone');
     expect(() => checkPermit(permitWith({ agent_url: url }), { plannedRuns: 2 })).toThrow("the permit's agent URL holds a \"?\" or \"#\"");
     expect(() => checkPermit(permitWith({ tools_upstream: url }), { plannedRuns: 2 })).toThrow("the permit's tools upstream holds a \"?\" or \"#\"");
+  });
+
+  it.each([
+    ['agent URL', (u) => ({ agent_url: u })],
+    ['tools upstream', (u) => ({ tools_upstream: u })],
+    ['task URL', (u) => ({ task_url: u })],
+    ['log export', (u) => ({ log_export: { type: 'http', url: u } })],
+  ])('a user name or password in the %s, which is never repeated', (_, target) => {
+    const url = 'http://ana:throwaway@127.0.0.1:4410';
+    const err = catchError(() => checkPermit(permitWith(target(url)), { plannedRuns: 2 }));
+    expect(err?.message).toContain('holds a user name or password');
+    expect(err.message + err.next).not.toContain('throwaway');
+  });
+
+  it('a user name or password in --agent or --tools-upstream: no permit is written', () => {
+    for (const field of ['agent_url', 'tools_upstream']) {
+      const err = catchError(() => createPermit({ ...input, [field]: 'http://ana:throwaway@127.0.0.1:4410/?a=1' }));
+      expect(err?.message).toContain('must not hold a user name or password');
+      expect(err.message).not.toContain('throwaway');
+    }
   });
 
   it('an endpoint given in full may have a query', () => {

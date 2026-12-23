@@ -10,6 +10,9 @@ import { printable } from './text.js';
 
 export const ADAPTER_VERSION = 'frai-adapter/1';
 
+/** An address without its query: these messages go into the runs a signed file shows, and a query can hold a token. */
+const withoutQuery = (url) => String(url).replace(/[?#].*$/s, '');
+
 /**
  * Thrown when an endpoint answers with a redirect. FRAI never follows one: the permit lists the
  * hosts FRAI may contact, and a redirect could send it anywhere (another host, port or scheme).
@@ -23,7 +26,7 @@ export class RedirectRefused extends Error {
     } catch {
       // keep the raw Location
     }
-    super(`${url} answered HTTP ${res.status}, a redirect to ${where}; FRAI does not follow redirects (it only contacts the endpoints in the permit)`);
+    super(`${withoutQuery(url)} answered HTTP ${res.status}, a redirect to ${where}; FRAI does not follow redirects (it only contacts the endpoints in the permit)`);
     this.name = 'RedirectRefused';
     this.status = res.status;
     this.location = to;
@@ -46,7 +49,7 @@ export class NetworkError extends Error {
     const code = cause?.cause?.code ?? cause?.code ?? null;
     const timedOut = cause?.name === 'TimeoutError' || cause?.name === 'AbortError';
     const why = timedOut ? 'no answer in time' : NETWORK_WORDS[code] ?? cause?.cause?.message ?? cause?.message ?? String(cause);
-    super(`could not reach ${url} (${why})`);
+    super(`could not reach ${withoutQuery(url)} (${why})`);
     this.name = 'NetworkError';
     this.url = url;
     this.code = code;

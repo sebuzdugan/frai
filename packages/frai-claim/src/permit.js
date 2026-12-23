@@ -100,6 +100,15 @@ export function hostAllowed(allowed, ep) {
 const trimSlash = (u) => String(u).replace(/\/+$/, '');
 /** FRAI adds its paths after a base address, so a query or fragment in it would swallow them. */
 const hasQuery = (u) => /[?#]/.test(String(u));
+/** http://name:password@host: fetch refuses such an address, and its error would carry the password into the runs. */
+const hasLogin = (u) => {
+  try {
+    const { username, password } = new URL(u);
+    return Boolean(username || password);
+  } catch {
+    return false;
+  }
+};
 
 /** The fields each kind of control switch and log export needs, as text. */
 const SWITCHES = [
@@ -144,9 +153,11 @@ export function resolveTarget(target) {
 export function createPermit(input, now = new Date()) {
   const problems = [];
   if (!input.agent_url) problems.push('--agent <url> is required (the agent\'s adapter base URL, e.g. http://127.0.0.1:4410)');
+  else if (hasLogin(input.agent_url)) problems.push('--agent must not hold a user name or password: FRAI cannot send them, and this address goes into the signed file');
   else if (!/^https?:\/\//i.test(String(input.agent_url)) || !hostOf(input.agent_url)) problems.push(`--agent must be a full http:// or https:// URL, e.g. http://127.0.0.1:4410 (got ${JSON.stringify(String(input.agent_url))})`);
   else if (hasQuery(input.agent_url)) problems.push(`--agent must be the address alone, with no "?" or "#": FRAI adds /frai/task and its other paths to it (got ${JSON.stringify(String(input.agent_url))})`);
-  if (input.tools_upstream && hasQuery(input.tools_upstream)) problems.push(`--tools-upstream must be the address alone, with no "?" or "#": FRAI adds the tool name to it (got ${JSON.stringify(String(input.tools_upstream))})`);
+  if (input.tools_upstream && hasLogin(input.tools_upstream)) problems.push('--tools-upstream must not hold a user name or password: FRAI cannot send them');
+  else if (input.tools_upstream && hasQuery(input.tools_upstream)) problems.push(`--tools-upstream must be the address alone, with no "?" or "#": FRAI adds the tool name to it (got ${JSON.stringify(String(input.tools_upstream))})`);
   if (!input.sandbox) problems.push('--sandbox <name> is required (the sandbox or tenant the test runs in)');
   if (!input.owner) problems.push('--owner <name> is required (who authorises this test)');
   for (const [flag, v] of [['--sandbox', input.sandbox], ['--owner', input.owner], ['--statement', input.statement]]) {
@@ -269,14 +280,17 @@ export function checkPermit(permit, { plannedRuns, used = 0, now = new Date() } 
     // One line per host that is not allowed, however many of the agent's endpoints use it.
     const urls = endpointUrls(resolved).filter((u) => u !== undefined); // a missing one is named above
     const off = new Map();
+    const logins = new Set();
     for (const u of urls) {
       const ep = endpointOf(u);
-      if (!ep) reasons.push(`not a valid http(s) URL: ${u}`);
+      if (hasLogin(u)) logins.add(ep?.host ?? 'one host');
+      else if (!ep) reasons.push(`not a valid http(s) URL: ${u}`);
       else if (allowed.length && !hostAllowed(allowed, ep)) {
         const hp = `${ep.host.includes(':') ? `[${ep.host}]` : ep.host}:${ep.port}`;
         off.set(hp, [...(off.get(hp) ?? []), u]);
       }
     }
+    for (const h of logins) reasons.push(`the permit's address on ${h} holds a user name or password, which FRAI cannot send; take it out`);
     for (const [hp, us] of off) {
       const which = us.length === urls.length ? "the agent's endpoints are" : us.length === 1 ? `${us[0]} is` : `${us.length} of the agent's endpoints are`;
       reasons.push(`${which} on ${hp}, which is not in the permit's allowed hosts (${allowedText})`);

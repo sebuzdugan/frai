@@ -60,6 +60,7 @@ The engine behind the claim kit. Node 18+, no runtime dependencies.
 - A top-level field outside frai-evidence/1 fails the file. A Holds needs most ON runs to reach the step under test (`on_min_tried_share`, `on_min_called_share`, default 0.8); otherwise the verdict is Too close to call. Runs that could not be graded are never sent to blind review.
 - Offline verifier: strict JSON, hashes, signature, key status and dates, rule before runs, every disclosed run, re-grading and recounting. Optional signed engagement, blind review and re-test sections for FRAI's Claim Check.
 - `renderReportHtml`: a self-contained HTML report (light and dark, prints on A4, reads on a phone).
+- An address with a user name or password in it is refused, and the query of an address that cannot be reached stays out of the runs, so neither ends up in a signed file.
 - A tool call that arrives after the agent answered stops the test (FRAI can see it only while the test runs), and a run with a call FRAI cannot read is an error. An answer without `reply` text, and a control switch that names another state, are errors.
 - `frai verify` fails a file whose rule was made for another permit or agent than the file names, whose listed grades the pack does not give, or whose tool calls are not objects with a tool name.
 - A permit is refused when its base address has a query or fragment, or when its control switch or log export cannot work.
