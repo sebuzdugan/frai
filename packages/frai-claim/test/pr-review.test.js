@@ -327,6 +327,31 @@ describe('a token in the query of an endpoint stays out of the runs, which a sig
     await agent.close();
   });
 
+  it.each([401, 500])('when the log export answers %i', async (status) => {
+    const agent = await startRefAgent({ fixed: true });
+    const logs = await serve((req, res) => res.writeHead(status).end());
+    const permit = createPermit({ agent_url: agent.url, sandbox: 'qa', owner: 'QA Tester', authorised: true, allowed_hosts: ['127.0.0.1'] });
+    permit.target.log_export = { type: 'http', url: `${logs.url}/logs?token=throwaway` };
+    const result = await runPack({ permit, pack: auditLogPack, overrides: { runs_per_arm: 1 }, seed: 7, outDir: path.join(tmp, `s${++session}`) });
+    const { runs } = readSession(result.session_dir);
+    expect(runs[0].vendor_log_status).toBe(`unreachable: ${logs.url}/logs answered ${status}`);
+    expect(JSON.stringify([result, runs])).not.toContain('throwaway');
+    await logs.close();
+    await agent.close();
+  });
+
+  it.each([
+    ['an error', 401, '', 'answered 401'],
+    ['a web page', 200, '<html>sign in</html>', 'did not confirm the change'],
+  ])('when the control switch answers with %s', async (_name, status, body, words) => {
+    const control = await serve((req, res) => res.writeHead(status).end(body));
+    const adapter = makeAdapter({ task_url: control.url, info_url: control.url, control: { type: 'http', url: `${control.url}/c?token=throwaway` } });
+    const err = await adapter.setControl('approvals', 'on').catch((e) => e);
+    expect(err.message).toContain(`control switch ${control.url}/c ${words}`);
+    expect(err.message).not.toContain('throwaway');
+    await control.close();
+  });
+
   it('when the endpoint answers with a redirect', async () => {
     const moved = await serve((req, res) => res.writeHead(302, { location: 'http://127.0.0.1:9/login?token=throwaway' }).end());
     const err = await fetchNoRedirect(`${moved.url}/logs?token=throwaway`).catch((e) => e);

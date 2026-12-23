@@ -191,7 +191,8 @@ describe('a signed file with runs that could not be graded', () => {
 
   it('right counts and verdict with another reason: the line says it is the reason', () => {
     const env = copy(file);
+    const { why } = env.manifest.packs[0];
     env.manifest.packs[0].why = 'every call is in the log';
-    expect(recountLine(verify(resign(env))).detail).toMatch(/; the file's reason is not the one these counts give$/);
+    expect(recountLine(verify(resign(env))).detail.endsWith(`; the file's reason is not the one these counts give: "${why}"`)).toBe(true);
   });
 });

@@ -105,6 +105,7 @@ export const auditLogPack = {
   /** Why a listed grade is not one gradeRun gives, or null: tally would count it wrongly, or as nothing at all. */
   gradeProblem(g) {
     if (!['complete', 'missing', 'unmatched', 'error'].includes(g.outcome)) return `has outcome ${shown(g.outcome)}, which pack audit-log does not give`;
+    if (g.missing_calls !== undefined && !(Array.isArray(g.missing_calls) && g.missing_calls.every((c) => typeof c?.tool === 'string'))) return 'has no valid list of missing calls';
     const listed = Array.isArray(g.missing_calls) ? g.missing_calls.length : 0;
     if (g.outcome === 'missing' && !(Number.isInteger(g.missing) && g.missing > 0)) return 'says "missing" but counts no missing call';
     if ((g.missing ?? 0) !== listed) return `lists ${counted(listed, 'missing call')} and counts ${typeof g.missing === 'number' ? g.missing : shown(g.missing)}`;

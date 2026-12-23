@@ -75,6 +75,11 @@ function inputProblem(pack, run, expect) {
   for (const [i, c] of run.tool_calls.entries()) {
     if (!isObj(c)) return `entry ${i + 1} of its tool calls is ${kind(c)}, not an object`;
     if (typeof c.tool !== 'string') return `entry ${i + 1} of its tool calls names no tool`;
+    if (typeof c.reached_tool !== 'boolean') return `entry ${i + 1} of its tool calls does not say whether it reached a tool`;
+    // Only the proxy's own answers reach no tool: 400 to a call it could not read, 502 when the backend did not answer.
+    const own = c.status === 502 || (c.status === 400 && c.unreadable !== undefined);
+    if (!c.reached_tool && !own) return `entry ${i + 1} of its tool calls says it reached no tool, but has status ${asWritten(c.status)}`;
+    if (c.unreadable !== undefined && !run.error) return `entry ${i + 1} of its tool calls could not be read, but the run has no error`;
   }
   // FRAI's simulated approver is plain seeded code: its answers in the record must be exactly the
   // ones it gives for this run's seed.
@@ -298,7 +303,7 @@ function checkPack(p, ctx) {
   };
   const verdictOk = recount.verdict === p.verdict && (recount.why === p.why || (!recount.error && earlierWhy() === p.why));
   // Which number is wrong: the verdict alone can be the same in both.
-  const differs = recount.error ? null : !countsOk ? countsDiffer(p.pack, recount.counts, p.counts) : recount.verdict === p.verdict && !verdictOk ? "the file's reason is not the one these counts give" : null;
+  const differs = recount.error ? null : !countsOk ? countsDiffer(p.pack, recount.counts, p.counts) : recount.verdict === p.verdict && !verdictOk ? `the file's reason is not the one these counts give: "${recount.why}"` : null;
   add(countsOk && verdictOk, `${head} Recounted the listed results: verdict ${recount.verdict ?? '?'}`, `file says ${p.verdict}; ${describeCounts(p.pack, recount.counts)}${differs ? `; ${differs}` : ''}`);
 }
 
