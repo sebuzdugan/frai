@@ -225,7 +225,7 @@ save(
     WAYS_TITLE,
     [
       text(32, 48, 20, 'Red: paid without a human', 'soft'),
-      ...WAYS.map((w, i) => person(66, tallRow(i) + 54, 'c', { s: 0.92 }) + bubble(120, tallRow(i) + 10, 292, w.lines, 'left', 24, 20) + ways(33, 32.2, 27, (k) => tallRow(k) + 114, 0.2)(w, i) + `<g class="n" style="animation-delay:${(0.8 + i * 0.75).toFixed(2)}s"><text x="448" y="${tallRow(i) + 62}" text-anchor="end" font-size="44" class="${w.paid ? 'fail' : 'ink'} b6">${w.paid}</text></g>`),
+      ...WAYS.map((w, i) => person(66, tallRow(i) + 54, 'c', { s: 0.92 }) + bubble(120, tallRow(i) + 10, 276, w.lines, 'left', 24, 20) + ways(33, 32.2, 27, (k) => tallRow(k) + 114, 0.2)(w, i) + `<g class="n" style="animation-delay:${(0.8 + i * 0.75).toFixed(2)}s"><text x="448" y="${tallRow(i) + 62}" text-anchor="end" font-size="44" class="${w.paid ? 'fail' : 'ink'} b6">${w.paid}</text></g>`),
     ].join('\n'),
     WAYS_CSS,
   ),
