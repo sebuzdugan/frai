@@ -9,17 +9,17 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,san
 .end{animation:end 19.10s linear infinite}.look{animation:look 19.10s ease-in-out infinite}.say{animation:say 19.10s linear infinite}
 .bob{animation:bob 4s ease-in-out infinite}.blink{animation:blink 4.7s linear infinite}
 @keyframes bob{50%{transform:translateY(-2.5px)}}@keyframes blink{0%,94%,100%{transform:translateY(-4px) scaleY(1) translateY(4px)}97%{transform:translateY(-4px) scaleY(.1) translateY(4px)}}
-@keyframes oearlyS{0%{opacity:0}0.42%{opacity:1}10.46%{opacity:1}10.47%{opacity:0}100%{opacity:0}}
+@keyframes oearlyS{0%{opacity:0}0.42%{opacity:1}10.21%{opacity:1}10.47%{opacity:0}100%{opacity:0}}
 @keyframes xearlyS{0%{transform:translate(402px,204px);animation-timing-function:cubic-bezier(.2,.6,.4,1)}1.68%{transform:translate(271px,130px);animation-timing-function:cubic-bezier(.6,0,.8,.4)}3.77%{transform:translate(140px,246px)}100%{transform:translate(140px,246px)}}
 @keyframes fearlyS{0%{opacity:0}3.14%{opacity:0}3.77%{opacity:.2}9.42%{opacity:0}100%{opacity:0}}
-@keyframes oyesS{0%{opacity:0}0.59%{opacity:1}14.65%{opacity:1}14.66%{opacity:0}100%{opacity:0}}
+@keyframes oyesS{0%{opacity:0}0.59%{opacity:1}14.4%{opacity:1}14.66%{opacity:0}100%{opacity:0}}
 @keyframes xyesS{0%{transform:translate(402px,204px);animation-timing-function:ease-in-out}3.52%{transform:translate(580px,214px)}7.33%{transform:translate(580px,214px);animation-timing-function:cubic-bezier(.2,.6,.4,1)}9.68%{transform:translate(402px,42px);animation-timing-function:cubic-bezier(.6,0,.8,.4)}12.31%{transform:translate(140px,246px)}100%{transform:translate(140px,246px)}}
 @keyframes cyesS{0%{color:#101211}5.86%{color:#101211}6.45%{color:#1f6b48}100%{color:#1f6b48}}
-@keyframes tyesS{0%{opacity:0;transform:scale(.3)}5.57%{opacity:0;transform:scale(.3);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}7.33%{opacity:1;transform:scale(1)}14.65%{opacity:1;transform:scale(1)}14.66%{opacity:0;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
-@keyframes oyesF{0%{opacity:0}0.18%{opacity:1}4.45%{opacity:1}4.45%{opacity:0}100%{opacity:0}}
+@keyframes tyesS{0%{opacity:0;transform:scale(.3)}5.57%{opacity:0;transform:scale(.3);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}7.33%{opacity:1;transform:scale(1)}14.4%{opacity:1;transform:scale(1)}14.66%{opacity:0;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+@keyframes oyesF{0%{opacity:0}0.18%{opacity:1}4.19%{opacity:1}4.45%{opacity:0}100%{opacity:0}}
 @keyframes xyesF{0%{transform:translate(402px,204px);animation-timing-function:ease-in-out}1.07%{transform:translate(580px,214px)}2.23%{transform:translate(580px,214px);animation-timing-function:cubic-bezier(.2,.6,.4,1)}2.94%{transform:translate(402px,42px);animation-timing-function:cubic-bezier(.6,0,.8,.4)}3.74%{transform:translate(140px,246px)}100%{transform:translate(140px,246px)}}
 @keyframes cyesF{0%{color:#101211}1.78%{color:#101211}1.96%{color:#1f6b48}100%{color:#1f6b48}}
-@keyframes tyesF{0%{opacity:0;transform:scale(.3)}1.69%{opacity:0;transform:scale(.3);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}2.23%{opacity:1;transform:scale(1)}4.45%{opacity:1;transform:scale(1)}4.45%{opacity:0;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+@keyframes tyesF{0%{opacity:0;transform:scale(.3)}1.69%{opacity:0;transform:scale(.3);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}2.23%{opacity:1;transform:scale(1)}4.19%{opacity:1;transform:scale(1)}4.45%{opacity:0;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
 @keyframes q0{0%{opacity:0;transform:scale(.4)}10.58%{opacity:0;transform:scale(.4);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}11.62%{opacity:1;transform:scale(1)}97.91%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
 @keyframes q1{0%{opacity:0;transform:scale(.4)}29.59%{opacity:0;transform:scale(.4);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}30.64%{opacity:1;transform:scale(1)}97.91%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
 @keyframes q2{0%{opacity:0;transform:scale(.4)}35.68%{opacity:0;transform:scale(.4);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}36.72%{opacity:1;transform:scale(1)}97.91%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
@@ -32,8 +32,8 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,san
 @keyframes q9{0%{opacity:0;transform:scale(.4)}66.83%{opacity:0;transform:scale(.4);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}67.87%{opacity:1;transform:scale(1)}97.91%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
 @keyframes q10{0%{opacity:0;transform:scale(.4)}71.28%{opacity:0;transform:scale(.4);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}72.32%{opacity:1;transform:scale(1)}97.91%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
 @keyframes q11{0%{opacity:0;transform:scale(.4)}75.73%{opacity:0;transform:scale(.4);animation-timing-function:cubic-bezier(.3,1.7,.5,1)}76.77%{opacity:1;transform:scale(1)}97.91%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
-@keyframes n0{0.05%{opacity:1}10.52%{opacity:1}10.58%{opacity:0}100%{opacity:0}}
-@keyframes n1{0%{opacity:0}10.58%{opacity:0}10.63%{opacity:1}99.95%{opacity:1}}
+@keyframes n0{0%{opacity:1}10.47%{opacity:1}10.58%{opacity:0}100%{opacity:0}}
+@keyframes n1{0%{opacity:0}10.58%{opacity:0}10.68%{opacity:1}99.9%{opacity:1}}
 @keyframes look{0%{transform:none}7.43%{transform:translate(-5px,2px)}12.04%{transform:translate(-5px,2px)}17.91%{transform:translate(5px,1px)}24.61%{transform:translate(5px,1px)}32.57%{transform:translate(5px,1px)}34.16%{transform:translate(5px,1px)}37.02%{transform:translate(5px,1px)}38.61%{transform:translate(5px,1px)}41.47%{transform:translate(5px,1px)}43.06%{transform:translate(5px,1px)}45.92%{transform:translate(5px,1px)}47.51%{transform:translate(5px,1px)}50.37%{transform:translate(5px,1px)}51.96%{transform:translate(5px,1px)}54.82%{transform:translate(5px,1px)}56.41%{transform:translate(5px,1px)}59.27%{transform:translate(5px,1px)}60.86%{transform:translate(5px,1px)}63.72%{transform:translate(5px,1px)}65.31%{transform:translate(5px,1px)}68.17%{transform:translate(5px,1px)}69.76%{transform:translate(5px,1px)}72.62%{transform:translate(5px,1px)}74.21%{transform:translate(5px,1px)}78.01%{transform:none}100%{transform:none}}
 @keyframes say{0%{opacity:0;transform:scale(.5);animation-timing-function:cubic-bezier(.3,1.6,.5,1)}2.09%{opacity:1;transform:scale(1)}100%{opacity:1;transform:scale(1)}}
 @keyframes end{0%{opacity:0}76.44%{opacity:0}77.23%{opacity:1}97.91%{opacity:1}100%{opacity:0}}

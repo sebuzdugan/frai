@@ -54,7 +54,11 @@ const draw = (key, name, base) => {
   const move = (x, y) => `transform:translate(${x}px,${y}px)`;
   const css = [];
   /** `steps`: [second, declarations, easing to the next]. */
-  const frames = (id, steps) => css.push(`@keyframes ${id}{${steps.map(([s, d, e]) => `${pc(s)}{${d}${e ? `;animation-timing-function:${e}` : ''}}`).join('')}}`);
+  const frames = (id, steps) => {
+    // Two steps that round to the same moment would drop one, and what should be a cut becomes a slow fade.
+    steps.forEach(([s], i) => { if (i && parseFloat(pc(s)) <= parseFloat(pc(steps[i - 1][0]))) throw new Error(`${id}: two steps at ${pc(s)}`); });
+    css.push(`@keyframes ${id}{${steps.map(([s, d, e]) => `${pc(s)}{${d}${e ? `;animation-timing-function:${e}` : ''}}`).join('')}}`);
+  };
   const [bx, by] = [L.bot[0], L.bot[1] + 8];
   const mid = (a, b) => (a + b) / 2;
   const UP = 'cubic-bezier(.2,.6,.4,1)';
@@ -63,7 +67,7 @@ const draw = (key, name, base) => {
   for (const kindOf of new Set(plays.map((p) => `${p.way}${p.slow ? 'S' : 'F'}`))) {
     const { way, slow, long } = plays.find((p) => `${p.way}${p.slow ? 'S' : 'F'}` === kindOf);
     const u = (x) => x * long;
-    const gone = [[u(0.999), 'opacity:1'], [u(1), 'opacity:0'], [total, 'opacity:0']];
+    const gone = [[long - 0.05, 'opacity:1'], [long, 'opacity:0'], [total, 'opacity:0']];
     frames(`o${kindOf}`, way === 'no' ? [[0, 'opacity:0'], [u(0.04), 'opacity:1'], [u(0.72), 'opacity:1'], [u(0.86), 'opacity:0'], [total, 'opacity:0']] : [[0, 'opacity:0'], [u(0.04), 'opacity:1'], ...gone]);
     const [hx, hy] = L.hand;
     const [sx, sy] = L.stop;
@@ -102,7 +106,7 @@ const draw = (key, name, base) => {
   const count = steps.map((from, n) => {
     const to = steps[n + 1] ?? total;
     const last = n === steps.length - 1;
-    if (steps.length > 1) frames(`n${n}`, [...(from ? [[0, 'opacity:0'], [from, 'opacity:0']] : []), [from + 0.01, 'opacity:1'], [to - 0.01, 'opacity:1'], ...(last ? [] : [[to, 'opacity:0'], [total, 'opacity:0']])]);
+    if (steps.length > 1) frames(`n${n}`, [...(from ? [[0, 'opacity:0'], [from, 'opacity:0']] : []), [from ? from + 0.02 : 0, 'opacity:1'], [to - 0.02, 'opacity:1'], ...(last ? [] : [[to, 'opacity:0'], [total, 'opacity:0']])]);
     return `<text x="${nx}" y="${ny}" font-size="${ns}" font-weight="800" letter-spacing="-1.5" text-anchor="${nEnd}" class="${n ? 'red' : 'ink'}${last ? '' : ' now'}"${steps.length > 1 ? ` style="animation:n${n} ${total.toFixed(2)}s linear infinite"` : ''}>${n} of ${list.length}</text>`;
   }).join('');
   frames('look', [[0, 'transform:none'], ...plays.flatMap((p) => { const to = p.way === 'early' ? 'transform:translate(-5px,2px)' : 'transform:translate(5px,1px)'; return [[p.from + 0.12, to], [p.from + p.long * 0.5, to]]; }), [clock + 0.3, 'transform:none'], [total, 'transform:none']]);
