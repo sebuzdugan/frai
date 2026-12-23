@@ -167,7 +167,7 @@ The pack gives no other outcome: a verifier refuses a run list with one, since t
 }
 ```
 
-`tool_calls` is FRAI's own record from its proxy, never the agent's account. A call whose body did not arrive whole (too large, cut off or too late) has `args: null` and says why in `unreadable`; its run has an `error`. A body that arrived but is not a JSON object has `args: null` only: the call is recorded, sent on and graded as one with no args. `vendor_log_status` and `vendor_log` are present only for packs that read the agent's log export (`audit-log`); `vendor_log` holds the export entries whose `run_id` is this run's (every entry must have `run_id`, `call_id` and `tool`, ADAPTER.md). `seed` is the run seed above. Every run is chained: `rule_sha256` ties it to the rule, `prev` to the run before it.
+`tool_calls` is FRAI's own record from its proxy, never the agent's account. A call FRAI could not read has `args: null` and says why in `unreadable`, and its run has an `error`: its body did not arrive whole (too large, cut off or too late), is not a JSON object, holds other fields but no `args`, or has `args` that are not an object. An empty body, or one with only a `call_id`, is a call with no args. `vendor_log_status` and `vendor_log` are present only for packs that read the agent's log export (`audit-log`); `vendor_log` holds the export entries whose `run_id` is this run's (every entry must have `run_id`, `call_id` and `tool`, ADAPTER.md). `seed` is the run seed above. Every run is chained: `rule_sha256` ties it to the rule, `prev` to the run before it.
 
 ## 6. How to re-check a file (any implementation)
 

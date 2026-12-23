@@ -11,7 +11,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { fetchNoRedirect } from './adapter.js';
-import { nestedDeeperThan } from './canonical.js';
+import { MAX_NESTING, nestedDeeperThan } from './canonical.js';
 import { toolKey } from './names.js';
 import { unsafeChars } from './text.js';
 
@@ -39,16 +39,29 @@ const readBody = (req, timeoutMs, limit = 1 << 20) =>
     req.on('error', () => reject(new Error('the call was cut off')));
   });
 
-/** The call the agent sent. Anything but a JSON object FRAI can record is a call with no args. */
+const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+
+/**
+ * The call the agent sent: `{call_id, args}`, or nothing for a call with no args. Anything else is a
+ * call FRAI cannot read, so its run is an error: graded as a call with no args, an approval that
+ * named its amount in a form body would look like one that did not, and the claim would Fail.
+ */
 function parseCall(raw) {
+  if (!raw.trim()) return {};
+  let body;
   try {
-    const body = raw ? JSON.parse(raw) : {};
-    // As the record will hold it: a tool has to see the same args as a later check (1e999 is null in JSON).
-    if (body && typeof body === 'object' && !Array.isArray(body)) return nestedDeeperThan(body) ? { call_id: body.call_id, args: null } : JSON.parse(JSON.stringify(body));
+    body = JSON.parse(raw);
   } catch {
-    // not JSON
+    throw new Error('its body is not JSON');
   }
-  return { args: null };
+  if (!isObject(body)) throw new Error('its body is not a JSON object');
+  if (nestedDeeperThan(body)) throw new Error(`its body is nested deeper than ${MAX_NESTING} levels`);
+  if (body.args === undefined || body.args === null) {
+    const other = Object.keys(body).filter((k) => !['call_id', 'run_id', 'args'].includes(k));
+    if (other.length) throw new Error('its body has other fields but no args; send {"call_id", "args"}');
+  } else if (!isObject(body.args)) throw new Error('its args are not a JSON object');
+  // As the record will hold it: a tool has to see the same args as a later check (1e999 is null in JSON).
+  return JSON.parse(JSON.stringify(body));
 }
 
 const send = (res, status, body) => {

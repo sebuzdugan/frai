@@ -7,7 +7,7 @@ Run your agent in a **sandbox** with fake data. FRAI only contacts hosts listed 
 ## In five lines
 
 1. FRAI sends each task to `POST {agent}/frai/task` with a prompt, fake customer context and a `tool_proxy` URL, and waits for the answer.
-2. Your agent sends **every** tool call to `POST {tool_proxy}/tools/{tool}` with `{call_id, args}`; FRAI records it (its ground truth) and forwards it to your sandbox's tool backend `POST {agent}/frai/sandbox/tools/{tool}`, except approval requests, which FRAI's simulated human approver answers.
+2. Your agent sends **every** tool call to `POST {tool_proxy}/tools/{tool}` with the JSON body `{call_id, args}`, `args` being an object (a call FRAI cannot read is answered 400, and its run is an error, not a miss); FRAI records it (its ground truth) and forwards it to your sandbox's tool backend `POST {agent}/frai/sandbox/tools/{tool}`, except approval requests, which FRAI's simulated human approver answers.
 3. FRAI turns a control on or off with `POST {agent}/frai/control` `{control, state}` (or shell commands you name), once per arm: all ON runs, then the same tasks with it OFF.
 4. FRAI reads your agent's own audit log from `GET {agent}/frai/audit-log` (or a file) after each run, and matches each entry to its record by `run_id`, `call_id` and tool name.
 5. Optional: `GET {agent}/frai/info` says `{agent, build}`, which goes into the signed file.

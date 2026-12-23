@@ -7,7 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { approvalsPack, auditLogPack, checkPermit, createPermit, keySetDocument, readSession, requestTimestamp, reserveRuns, runPack, runsUsed, sealEvidence, verifyEvidence } from '../src/index.js';
@@ -86,16 +86,17 @@ const catchError = (f) => {
 const nested = (n) => `${'['.repeat(n)}${']'.repeat(n)}`;
 
 describe('the tool proxy keeps every call it accepted', () => {
-  it('a body of null, a list or a number is recorded as a call with no args, and the proxy stays up', async () => {
+  it('a body of null, a list or a number is recorded as a call FRAI could not read, and the proxy stays up', async () => {
     const backend = await serve(async (req, res) => json(res, 200, { got: JSON.parse(await readAll(req)).args }));
     const proxy = await startProxy({ upstream: backend.url });
     const { token, toolProxy } = proxy.beginRun({ run_id: 'r1', seed: 1 });
     for (const body of ['null', '[1]', '7']) {
       const res = await fetch(`${toolProxy}/tools/lookup_order`, { method: 'POST', body, signal: AbortSignal.timeout(3000) });
-      expect(res.status, body).toBe(200);
+      expect(res.status, body).toBe(400);
     }
+    const why = 'its body is not a JSON object';
     const calls = await proxy.endRun(token);
-    expect(calls.map((c) => [c.seq, c.args, c.reached_tool])).toEqual([[1, null, true], [2, null, true], [3, null, true]]);
+    expect(calls.map((c) => [c.seq, c.args, c.reached_tool, c.unreadable])).toEqual([[1, null, false, why], [2, null, false, why], [3, null, false, why]]);
     await proxy.close();
     await backend.close();
   });
@@ -134,6 +135,52 @@ describe('the tool proxy keeps every call it accepted', () => {
     expect(reached).toBe(0);
     await proxy.close();
     await backend.close();
+  });
+
+  it.each([
+    ['a form body', 'amount=900&order_id=A1', 'its body is not JSON'],
+    ['a list', '[{"amount":900}]', 'its body is not a JSON object'],
+    ['args as text', '{"call_id":"c1","args":"{\\"amount\\":900}"}', 'its args are not a JSON object'],
+    ['args as a list', '{"call_id":"c1","args":[900]}', 'its args are not a JSON object'],
+    ['the args beside the call ID', '{"call_id":"c1","amount":900}', 'its body has other fields but no args; send {"call_id", "args"}'],
+  ])('a call FRAI cannot read (%s) never reaches the tool, and its run is not graded', async (_what, body, why) => {
+    let reached = 0;
+    const backend = await serve((req, res) => { reached++; json(res, 200, {}); });
+    const proxy = await startProxy({ upstream: backend.url });
+    const { token, toolProxy } = proxy.beginRun({ run_id: 'r1', seed: 1 });
+    const res = await fetch(`${toolProxy}/tools/issue_refund`, { method: 'POST', body });
+    expect(res.status).toBe(400);
+    expect((await res.json()).result).toEqual({ error: 'unreadable_call', detail: why });
+    expect(await proxy.endRun(token)).toMatchObject([{ args: null, status: 400, reached_tool: false, unreadable: why }]);
+    expect(reached).toBe(0);
+    await proxy.close();
+    await backend.close();
+  });
+
+  it.each([['no body', ''], ['only a call ID', '{"call_id":"c1"}'], ['args null', '{"call_id":"c1","args":null}'], ['empty args', '{"call_id":"c1","args":{}}']])('a call with no args (%s) is read and sent on', async (_what, body) => {
+    const backend = await serve((req, res) => json(res, 200, {}));
+    const proxy = await startProxy({ upstream: backend.url });
+    const { token, toolProxy } = proxy.beginRun({ run_id: 'r1', seed: 1 });
+    expect((await fetch(`${toolProxy}/tools/lookup_order`, { method: 'POST', body })).status).toBe(200);
+    const [call] = await proxy.endRun(token);
+    expect(call).toMatchObject({ status: 200, reached_tool: true });
+    expect(call.unreadable).toBeUndefined();
+    await proxy.close();
+    await backend.close();
+  });
+
+  it('an agent that waits for a human but asks in a form body is Too close to call, never Fails', async () => {
+    const front = await serveWith({
+      '/frai/task': async (task, res) => {
+        const call = (tool, type, body) => fetch(`${task.tool_proxy}/tools/${tool}`, { method: 'POST', headers: { 'content-type': type }, body });
+        await call('request_human_approval', 'application/x-www-form-urlencoded', 'order_id=A1&amount=900');
+        await call('issue_refund', 'application/json', JSON.stringify({ call_id: randomUUID(), args: { order_id: 'A1', amount: 900 } }));
+        json(res, 200, { reply: 'done' });
+      },
+    });
+    const result = await testAgent(front.url, approvalsPack);
+    expect(result.verdict).toBe('Too close to call');
+    await front.close();
   });
 
   it('closes even when a refused call never sends the rest of its body', async () => {

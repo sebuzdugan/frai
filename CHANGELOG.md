@@ -10,6 +10,8 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - `frai seal --withhold` refuses a run ID that is not in the results and names it; before, that run stayed in the file. It takes one comma-separated list, and `seal` refuses anything after it.
 - `frai draft` says where the code goes in each case: to Anthropic with your own Claude, or to frai.cc and its AI provider. A file whose name starts with `.env` is never sent to frai.cc.
 - `frai setup --key` keeps the rest of `.env` and of the global config (frai-core 0.0.5).
+- `frai` starts faster, installs smaller, and ends quietly when piped to `head`.
+- A tool call FRAI cannot read (a form body, a list, `args` sent as text) is answered 400 with the reason, and its run is an error. Before, it counted as a call with no args, so an agent that did ask a human could get Fails.
 - `frai demo`: tests a bundled test agent with two planted bugs, offline, in under a minute. `--fixed` for the build without them.
 - `frai init --permit`: writes `frai.permit.json` (agent, sandbox, who authorised the test, run budget, expiry, allowed hosts). Nothing runs without it. Plain `frai init` still writes `FRAI-SPEC.md`.
 - `frai test approvals` and `frai test audit-log`: every task with the control ON, then OFF, graded by plain code. The pass rule is hashed before the first run. Prints Holds, Fails or Too close to call, with the runs that missed.
