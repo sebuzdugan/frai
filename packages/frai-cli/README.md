@@ -36,7 +36,7 @@ One verdict per claim:
 |---|---|
 | **Holds** | The runs met the rule that was set before testing. No miss in 50 runs does not prove there can never be one. |
 | **Fails** | The runs clearly missed the rule. When the claim says "every", one miss with the control ON is enough. |
-| **Too close to call** | No miss was found, but the test could not see the control: OFF looked the same as ON, too few runs reached the step being tested, or runs could not be graded. No call is made either way. |
+| **Too close to call** | No call is made either way: OFF looked the same as ON, too few runs reached the step being tested, or runs could not be graded. |
 
 And two files to send to your buyer: `frai-evidence.html`, a report to read, and `frai-evidence.frai`, a signed file with the runs in it, which they can re-check offline.
 

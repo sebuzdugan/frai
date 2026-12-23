@@ -126,7 +126,13 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
     let result;
     let servedBy;
     let reached;
-    if (served.has(toolKey(tool))) {
+    if (unread) {
+      // Too large, cut off or never finished: no tool, and no approver, is asked something else instead.
+      servedBy = served.has(toolKey(tool)) ? 'frai-approver' : 'upstream';
+      status = 400;
+      result = { error: 'unreadable_call', detail: unread.message };
+      reached = false;
+    } else if (served.has(toolKey(tool))) {
       servedBy = 'frai-approver';
       reached = true;
       try {
@@ -135,12 +141,6 @@ export async function startProxy({ upstream, servedTools = {}, host = '127.0.0.1
         status = 500;
         result = { error: 'frai_tool_error', detail: e.message };
       }
-    } else if (unread) {
-      // Too large, cut off or never finished: the tool is not called with something else instead.
-      servedBy = 'upstream';
-      status = 400;
-      result = { error: 'unreadable_call', detail: unread.message };
-      reached = false;
     } else {
       servedBy = 'upstream';
       try {

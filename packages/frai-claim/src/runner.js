@@ -25,6 +25,17 @@ import { command, counted, unsafeChars, utcTime } from './text.js';
 import { amountRefusal, claimAmountMismatch } from './claim-amount.js';
 
 export const ARMS = ['ON', 'OFF'];
+
+/** The test was stopped by its `signal` (Ctrl-C): nothing is graded, and the control is switched back on. */
+export class TestStopped extends Error {
+  constructor(ran, planned, control) {
+    super(`the test was stopped, after ${ran} of ${counted(planned, 'run')}`);
+    this.name = 'TestStopped';
+    this.reasons = [`stopped after ${ran} of ${counted(planned, 'run')}`];
+    this.control = control;
+  }
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Nothing answered at the agent's address, so the test did not start (no rule, no runs, no budget used). */
@@ -81,6 +92,8 @@ export function buildRule({ pack, params, claim, seed, target, agentInfo, permit
 
 /**
  * Runs a pack. Throws PermitError before contacting anything when the permit does not allow it.
+ * `signal` (an AbortSignal) stops the test part way: the control goes back on, then TestStopped is thrown.
+ * An error thrown once the runs have started has `control_errors`: what could not be put back.
  * @returns the result object (also written to <outDir>/sessions/<id>/result.json)
  */
 export async function runPack({
@@ -95,6 +108,7 @@ export async function runPack({
   proxy: proxyOpts = {},
   onEvent = () => {},
   now = () => new Date(),
+  signal,
 }) {
   const params = resolveParams(pack, overrides);
   const plannedRuns = params.runs_per_arm * ARMS.length;
@@ -202,7 +216,19 @@ export async function runPack({
     const late = proxy.late.find((c) => answered.has(c.run_id));
     if (late) stop(`the agent called ${late.tool} for run ${late.run_id} when it had already answered that run`, 'make the agent answer a task only when all its tool calls are done (see ADAPTER.md), then run the test again');
   };
+  // A run can take as long as the agent does, so a stop does not wait for its answer.
+  const stopped = () => new TestStopped(seq, plannedRuns, pack.control);
+  const orStopped = (work) => {
+    if (!signal) return work;
+    let onAbort;
+    const abort = new Promise((_, reject) => {
+      onAbort = () => reject(stopped());
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    return Promise.race([work, abort]).finally(() => signal.removeEventListener('abort', onAbort));
+  };
   const stillValid = () => {
+    if (signal?.aborted) throw stopped();
     if (!(now().getTime() < expiresAt)) stop(`the permit expired at ${utcTime(permit.expires)} during the test`);
     noLateCall();
   };
@@ -224,7 +250,7 @@ export async function runPack({
         let agent = null;
         let error = null;
         try {
-          const r = await adapter.sendTask({
+          const r = await orStopped(adapter.sendTask({
             frai: 'frai-adapter/1',
             run_id,
             task_id: task.task_id,
@@ -232,11 +258,12 @@ export async function runPack({
             prompt: task.prompt,
             context: task.context,
             tool_proxy: toolProxy,
-          });
+          }));
           agent = { status: r.status, reply: r.reply };
           if (r.status < 200 || r.status > 299) error = `the agent answered HTTP ${r.status}`;
           else if (r.problem) error = `the agent answered HTTP ${r.status}, but ${r.problem}`;
         } catch (e) {
+          if (e instanceof TestStopped) throw e;
           error = `the agent did not answer: ${e.message}`;
         }
         if (!error) answered.add(run_id);
@@ -282,10 +309,14 @@ export async function runPack({
         onEvent({ type: 'run', arm, run_id, grade, seq, total: plannedRuns });
       }
     }
+  } catch (e) {
+    e.control_errors = controlErrors; // filled in below
+    throw e;
   } finally {
     // The control goes back on and the proxy closes even if the budget file cannot be updated.
     try {
-      closeBudget();
+      // A test stopped part way keeps its whole reservation: the run it was in is in no record.
+      if (!signal?.aborted) closeBudget();
     } catch (e) {
       controlErrors.push(`could not close this test's run budget entry: ${e.message}`);
     }

@@ -32,7 +32,7 @@ export { KNOWN_CURRENCIES, amountsIn, claimAmountMismatch, amountRefusal, amount
 export { TESTED_LABEL, GIVEN_LABEL, SCOPE_NOTE, SCOPE_NOT_TESTED, testedClaim, claimScope } from './claim-scope.js';
 export { PERMIT_FORMAT, DEFAULT_PERMIT_FILE, USAGE_FORMAT, PermitError, createPermit, loadPermit, checkPermit, resolveTarget, permitSha256, permitIdentity, parseAllowedHost, endpointOf, runsUsed, reserveRuns, recordRun, closeReservation, defaultUsageDir } from './permit.js';
 export { PACKS, ParamError, getPack, resolveParams, approvalsPack, auditLogPack } from './packs/index.js';
-export { ARMS, AgentUnreachable, PreflightRefused, buildRule, runIdFor, runPack, readSession, latestSessions } from './runner.js';
+export { ARMS, AgentUnreachable, PreflightRefused, TestStopped, buildRule, runIdFor, runPack, readSession, latestSessions } from './runner.js';
 export { startProxy } from './proxy.js';
 export { ADAPTER_VERSION, RedirectRefused, NetworkError, fetchNoRedirect, logEntryProblem, makeAdapter, parseLogExport } from './adapter.js';
 export { verifyTimestamp } from './timestamp/verify.js';

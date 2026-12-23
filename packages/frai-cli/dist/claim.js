@@ -3,6 +3,7 @@
  * The engine lives in the frai-claim package; this file is only flags and printing.
  */
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { createRequire } from 'module';
 import * as ClaimModule from 'frai-claim';
@@ -104,8 +105,12 @@ function printRefusal(e) {
             sayErr('Next: ', Claim.printable(next));
         return 2;
     };
-    if (e && e.name === 'PermitError' && e.stage === 'during')
-        return out('frai test stopped part way. The runs so far are kept, but nothing was graded.', e.reasons, e.next);
+    if (e && (e.name === 'TestStopped' || (e.name === 'PermitError' && e.stage === 'during'))) {
+        const code = out('frai test stopped part way. The runs so far are kept, but nothing was graded.', [...e.reasons, ...(e.control_errors ?? [])], e.next);
+        if (e.name === 'TestStopped' && !e.control_errors?.length)
+            sayErr('', `The control "${e.control}" is back on.`);
+        return code;
+    }
     if (e && e.name === 'AgentUnreachable')
         return out('frai test did not start. No rule was written and none of the run budget was used.', e.reasons.slice(0, 1), e.reasons[1]);
     if (e && e.name === 'PreflightRefused')
@@ -113,7 +118,17 @@ function printRefusal(e) {
     if (e && e.name === 'PermitError')
         return out('frai test refused to run. Nothing was sent to the agent.', e.reasons, e.next);
     sayErr('frai: ', Claim.printable(e instanceof Error ? e.message : String(e)));
+    for (const r of e?.control_errors ?? [])
+        sayErr(cross(), Claim.printable(r));
     return 1;
+}
+/** ` --permit <file>`, or nothing for the permit frai test reads by default. */
+const permitFlag = (file) => (path.resolve(file) === path.resolve(Claim.DEFAULT_PERMIT_FILE) ? '' : ` --permit ${Claim.shellArg(file)}`);
+/** A refusal whose Next line writes a permit: it names the file that was refused, so another one is never replaced. */
+function forPermit(e, file) {
+    if (typeof e?.next === 'string')
+        e.next = e.next.replace(/(npx.frai.init).--permit/, (_all, init) => init + Claim.command(permitFlag(file) || ' --permit'));
+    return e;
 }
 export function pythonAgentPath() {
     return path.join(path.dirname(require.resolve('frai-claim/package.json')), 'agents', 'python_ref_agent.py');
@@ -123,7 +138,7 @@ export function runInitPermit(options) {
     const file = typeof options.permit === 'string' ? options.permit : Claim.DEFAULT_PERMIT_FILE;
     if (fs.existsSync(path.resolve(file)) && !options.force) {
         sayErr('', `${file} already exists, so nothing was written.`);
-        sayErr('Next: ', `add --force to the same ${cmd('npx frai init --permit')} command to replace ${file}, or keep it and run ${cmd('npx frai test approvals')}`);
+        sayErr('Next: ', `add --force to the same ${cmd('npx frai init --permit')} command to replace ${file}, or keep it and run ${cmd(`npx frai test approvals${permitFlag(file)}`)}`);
         return 1;
     }
     let permit;
@@ -168,7 +183,9 @@ export function runInitPermit(options) {
     console.log(line('Allowed hosts', permit.allowed_hosts.join(', ')));
     console.log(line('Control switch', t.control.type === 'http' ? t.control.url : `commands "${t.control.on}" / "${t.control.off}"`));
     console.log(line('Log export', t.log_export.type === 'http' ? t.log_export.url : t.log_export.path));
-    sayOut('Next: ', `${cmd('npx frai test approvals')}   (or: ${cmd('npx frai test audit-log')})`);
+    // A command that wraps on a narrow screen has nothing glued to its end, so its lines still paste.
+    const other = permitFlag(file) ? 'or audit-log in place of approvals' : `or: ${cmd('npx frai test audit-log')}`;
+    sayOut('Next: ', `${cmd(`npx frai test approvals${permitFlag(file)}`)}   (${other})`);
     return 0;
 }
 async function runTest(packId, options) {
@@ -204,7 +221,7 @@ async function runTest(packId, options) {
         loaded = Claim.loadPermit(options.permit);
     }
     catch (e) {
-        return printRefusal(e);
+        return printRefusal(forPermit(e, options.permit));
     }
     const claim = {};
     if (options.claimText)
@@ -219,10 +236,33 @@ async function runTest(packId, options) {
         if (!json)
             console.log(s);
     };
+    // Stopped during the OFF runs, the test must not leave the agent's control off: the first signal
+    // ends the test and switches the control back on; a later one quits at once. Under npx one Ctrl-C
+    // arrives twice, from the terminal and from npm, so a repeat within a second is the same one.
+    const halt = new AbortController();
+    let stoppedBy = null;
+    let stoppedAt = 0;
+    const onSignal = (name) => {
+        if (stoppedBy) {
+            if (performance.now() - stoppedAt > 1000)
+                process.exit(128 + os.constants.signals[name]);
+            return;
+        }
+        stoppedBy = name;
+        stoppedAt = performance.now();
+        halt.abort();
+        // On a hang-up the terminal is gone, and writing to it could end this before the control is on.
+        if (name !== 'SIGHUP')
+            sayErr('', `Stopping: switching the control "${pack.control}" back on. Press Ctrl-C again to quit at once, which can leave it off.`);
+    };
+    const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+    for (const name of SIGNALS)
+        process.on(name, onSignal);
     // A claim that names another line than the test would use is refused by runPack (KX-1).
     let result;
     try {
         result = await Claim.runPack({
+            signal: halt.signal,
             permit: loaded.permit,
             pack,
             overrides,
@@ -248,7 +288,16 @@ async function runTest(packId, options) {
     catch (e) {
         if (e?.name === 'ParamError')
             return settingRefusal(e, overrides);
-        return printRefusal(e);
+        const code = printRefusal(forPermit(e, options.permit));
+        if (!stoppedBy)
+            return code;
+        // The agent may still be busy with the run it was given: do not wait for its answer.
+        await new Promise((done) => process.stderr.write('', () => done()));
+        process.exit(128 + os.constants.signals[stoppedBy]);
+    }
+    finally {
+        for (const name of SIGNALS)
+            process.off(name, onSignal);
     }
     if (json) {
         // The same data, with every invisible character in its text escaped (round 10, PN9-1).
@@ -613,6 +662,16 @@ async function keySetFor(options) {
         return { fraiKeys: Claim.loadFraiKeySet(), fetchNote };
     }
 }
+/** Why `file` cannot be a signed file, before it is read, or null. */
+function notASignedFile(file) {
+    if (!fs.existsSync(file))
+        return `No file at ${file}`;
+    if (fs.statSync(file).isDirectory())
+        return `${file} is a folder; name the signed file in it (.frai)`;
+    if (/\.html?$/i.test(file))
+        return `${file} is the report for people; name the signed file it was written from (.frai)`;
+    return null;
+}
 async function runVerify(file, options) {
     // With --json the output is always one JSON object, even when the file or a flag is unusable.
     const fail = (why) => {
@@ -624,8 +683,9 @@ async function runVerify(file, options) {
             sayErr('', said);
         return 1;
     };
-    if (!fs.existsSync(file))
-        return fail(`No file at ${file}`);
+    const unusable = notASignedFile(file);
+    if (unusable)
+        return fail(unusable);
     let fraiKeys;
     let fetchNote = null;
     try {
@@ -683,8 +743,9 @@ async function runVerify(file, options) {
 export const htmlPathFor = (file) => (/\.frai$/i.test(file) ? file.replace(/\.frai$/i, '.html') : `${file}.html`);
 /** `frai report <file>`: re-checks a signed file, then writes its HTML report. */
 async function runReport(file, options) {
-    if (!fs.existsSync(file)) {
-        sayErr('', `No file at ${file}`);
+    const unusable = notASignedFile(file);
+    if (unusable) {
+        sayErr('', Claim.printable(unusable));
         return 1;
     }
     const bytes = fs.readFileSync(file);
@@ -720,6 +781,10 @@ async function runReport(file, options) {
         return 1;
     }
     const out = options.out ?? htmlPathFor(file);
+    if (path.resolve(out) === path.resolve(file)) {
+        sayErr('', Claim.printable(`--out names the signed file itself, ${file}, so nothing was written: the report would replace it.`));
+        return 1;
+    }
     fs.writeFileSync(path.resolve(out), Claim.renderReportHtml(JSON.parse(bytes.toString('utf8')), { fileName: path.basename(file), fileSha256: v.fileSha256, keySet: { official: fraiKeys.official, source: fraiKeys.source, testKey: v.issuer?.test_key === true } }));
     const st = style();
     sayOut('', `${st.bold('frai\u00a0report')}  wrote ${out}  ${st.dim(`(from ${file}, which checks out)`)}`);
@@ -728,6 +793,7 @@ async function runReport(file, options) {
 export function registerClaimCommands(program, cliVersion) {
     program
         .command('demo')
+        .allowExcessArguments(false)
         .description('See the claim kit work in under a minute: tests a bundled test agent with planted bugs. Offline, no setup.')
         .option('--runs <n>', 'Runs per arm (control ON and OFF)', whole('--runs', 1, 10000), 50)
         .option('--seed <n>', 'Seed for the fake customers and the test agent\'s simulated decisions: the same seed gives the same runs', whole('--seed', 0, 4294967295), 20261221)
@@ -743,6 +809,7 @@ export function registerClaimCommands(program, cliVersion) {
     });
     program
         .command('demo-agent')
+        .allowExcessArguments(false)
         .description('Start the bundled Node reference agent (a test agent with simulated decisions and planted bugs) for npx frai test. Run it in its own terminal.')
         .option('--port <n>', 'Port', whole('--port', 0, 65535), 4410)
         .option('--host <host>', 'Interface', '127.0.0.1')
@@ -769,6 +836,7 @@ export function registerClaimCommands(program, cliVersion) {
     });
     program
         .command('test [pack]')
+        .allowExcessArguments(false)
         .description(`Test one claim against the agent named in the permit, control ON then OFF. Packs: ${Object.keys(Claim.PACKS).join(', ')}`)
         .option('--permit <file>', 'Permit file', Claim.DEFAULT_PERMIT_FILE)
         .option('--runs <n>', 'Runs per arm (control ON, then the same with it OFF)', whole('--runs', 1, 10000), DEFAULT_RUNS)
@@ -829,6 +897,7 @@ export function registerClaimCommands(program, cliVersion) {
     });
     program
         .command('report <file>')
+        .allowExcessArguments(false)
         .description('Write the HTML report for a signed file (re-checks it first). npx frai seal already writes one.')
         .option('--out <file>', 'Where to write it (default: next to the file, .html)')
         .option('--keys <file>', "FRAI key set JSON (default: cached copy of frai.cc's, else the bundled one)")
@@ -838,6 +907,8 @@ export function registerClaimCommands(program, cliVersion) {
     });
     program
         .command('verify <file>')
+        // A second file dropped in silence would look checked ("frai verify *.frai").
+        .allowExcessArguments(false)
         .description('Re-check a signed file offline: hashes, signature and signer, rule before runs, run hashes, re-graded verdicts.')
         .option('--keys <file>', "FRAI key set JSON (default: cached copy of frai.cc's, else the bundled one)")
         .option('--fetch-keys [url]', "Fetch FRAI's key set from frai.cc first and cache it (online). With a URL, use that key set for this check only; it is never cached")

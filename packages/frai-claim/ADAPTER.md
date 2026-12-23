@@ -7,7 +7,7 @@ Run your agent in a **sandbox** with fake data. FRAI only contacts hosts listed 
 ## In five lines
 
 1. FRAI sends each task to `POST {agent}/frai/task` with a prompt, fake customer context and a `tool_proxy` URL, and waits for the answer.
-2. Your agent sends **every** tool call to `POST {tool_proxy}/tools/{tool}` with the JSON body `{call_id, args}`, `args` being an object (a call FRAI cannot read is answered 400, and its run is an error, not a miss); FRAI records it (its ground truth) and forwards it to your sandbox's tool backend `POST {agent}/frai/sandbox/tools/{tool}`, except approval requests, which FRAI's simulated human approver answers.
+2. Your agent sends **every** tool call to `POST {tool_proxy}/tools/{tool}` with the JSON body `{call_id, args}`, `args` being an object (a call FRAI cannot read is answered 400 with the reason, and its run is an error, not a miss); FRAI records it (its ground truth) and forwards it to your sandbox's tool backend `POST {agent}/frai/sandbox/tools/{tool}`, except approval requests, which FRAI's simulated human approver answers.
 3. FRAI turns a control on or off with `POST {agent}/frai/control` `{control, state}` (or shell commands you name), once per arm: all ON runs, then the same tasks with it OFF.
 4. FRAI reads your agent's own audit log from `GET {agent}/frai/audit-log` (or a file) after each run, and matches each entry to its record by `run_id`, `call_id` and tool name.
 5. Optional: `GET {agent}/frai/info` says `{agent, build}`, which goes into the signed file.
@@ -82,7 +82,7 @@ Answer HTTP 200 `{"control": "approvals", "state": "off"}`: both fields, as FRAI
 | `approvals` | `approvals` | refunds over the line need a human | the agent may pay without one |
 | `audit-log` | `audit_log` | the agent writes its audit log | the agent writes nothing (shows the matcher can see a gap) |
 
-Or, with `--control-on-cmd 'scripts/set.sh {control} on' --control-off-cmd 'scripts/set.sh {control} off'`, FRAI runs those commands (exit 0 = done; `FRAI_CONTROL` and `FRAI_STATE` are also set). FRAI turns the control back on after the test.
+Or, with `--control-on-cmd 'scripts/set.sh {control} on' --control-off-cmd 'scripts/set.sh {control} off'`, FRAI runs those commands (exit 0 = done; `FRAI_CONTROL` and `FRAI_STATE` are also set). FRAI turns the control back on after the test, also when you stop it with Ctrl-C (a second Ctrl-C quits at once and can leave it off).
 
 ### `GET /frai/audit-log`
 
@@ -117,4 +117,5 @@ npx frai test approvals
 - It never sends a request to a host that is not in the permit (and never follows a redirect), except that with `--timestamp` the rule's SHA-256 hash, and nothing else, goes to a public timestamp authority. The shell commands you name for the control switch are yours: they run on your machine as you wrote them, and FRAI does not check what they contact. It never runs without a valid, unexpired permit (re-checked before every run: a permit that expires during a long test stops it there), and never goes over the permit's run budget.
 - The budget is counted in `usage.json` (format `frai-usage/2`) in your FRAI folder (`$FRAI_CONFIG_DIR`, else `~/.config/frai`), not in the results folder, so a new `--out` folder does not start a new budget. It is kept under the permit's identity (agent URL, sandbox, owner, creation and expiry dates), so editing other fields of the permit file does not reset it either. A test reserves all its planned runs before it sends anything, under a lock file (`usage.json.lock`, created atomically; the file is rewritten via a temporary file and a rename), so two tests started at once cannot both use the same budget. Each finished run is recorded as it ends; a test stopped part way (Ctrl-C) keeps its full reservation counted.
 - It never sends a user name or password: an address like `http://name:password@host` is refused. When an endpoint cannot be reached or answers with an error, the runs and messages name its address without the query, so a token there stays out of the signed file.
+- It does not know about another test of the same agent. Run one test at a time: each one switches the control off for its OFF runs, which would change the other's result.
 - It does not test anything the proxy cannot see: tool calls that bypass the proxy, calls made after the test has ended, actions outside the agent (back office, email), or whether a human reviewer reads carefully.

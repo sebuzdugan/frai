@@ -8,6 +8,7 @@
 import { spawn, spawnSync } from 'child_process';
 import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, appendFileSync } from 'fs';
 import http from 'http';
+import { createRequire } from 'module';
 import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
 import path from 'path';
@@ -53,6 +54,8 @@ function logRun(args: string[], { out, code }: { out: string; code: number }) {
   appendFileSync(path.join(dir, `${name}.log`), `$ frai ${args.join(' ')}\n${out.trimEnd()}\n[exit ${code}]\n\n`);
 }
 
+const FIXTURES = path.join(path.dirname(createRequire(import.meta.url).resolve('frai-claim/package.json')), 'fixtures');
+
 const MEASURED = [
   '- **Pre-ship metrics & thresholds**: groundedness >= 0.85; refusal rate <= 2%',
   '- **Eval dataset**: eval/policy-qa.jsonl, 300 real questions',
@@ -97,6 +100,44 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       const help = run(empty, '--help').out;
       expect(help.indexOf('  demo ')).toBeGreaterThan(0);
       expect(help.indexOf('  demo ')).toBeLessThan(help.indexOf('  review '));
+    });
+
+    it('CLI-01h: a second file or pack on the line is refused, never skipped in silence', () => {
+      const dir = project('two-names', { 'README.md': '# x\n' });
+      const good = path.join(FIXTURES, 'self-tested.frai');
+      for (const args of [['verify', good, 'forged.frai'], ['report', good, 'other.frai'], ['test', 'approvals', 'audit-log'], ['demo', 'approvals']]) {
+        const r = run(dir, ...args);
+        expect([args[0], r.code]).toEqual([args[0], 1]);
+        expect(r.out).toContain('too many arguments');
+      }
+      expect(run(dir, 'verify', good).code).toBe(0);
+    });
+
+    it('CLI-01i: a folder or the HTML report given for the signed file is named as such, and a report never replaces the signed file', () => {
+      const dir = project('wrong-file', { 'frai-evidence.html': '<!doctype html>', 'sub/x.txt': 'x' });
+      const file = path.join(dir, 'mine.frai');
+      const bytes = readFileSync(path.join(FIXTURES, 'self-tested.frai'));
+      writeFileSync(file, bytes);
+      for (const cmd of ['verify', 'report']) {
+        expect(run(dir, cmd, 'sub')).toMatchObject({ code: 1, out: expect.stringContaining('sub is a folder; name the signed file in it (.frai)') });
+        expect(run(dir, cmd, 'frai-evidence.html')).toMatchObject({ code: 1, out: expect.stringContaining('is the report for people; name the signed file') });
+      }
+      expect(run(dir, 'report', 'mine.frai', '--out', './mine.frai')).toMatchObject({ code: 1, out: expect.stringContaining('nothing was written') });
+      expect(readFileSync(file).equals(bytes)).toBe(true);
+    });
+
+    it('CLI-01j: with a permit of another name, every Next line names it, so the default one is never tested or replaced', () => {
+      const dir = project('second-permit', { 'README.md': '# x\n' });
+      const init = (...more: string[]) => run(dir, 'init', '--permit', ...more, '--agent', 'http://127.0.0.1:1', '--sandbox', 's', '--owner', 'Ana Developer', '--authorised');
+      const next = (r: { out: string }) => r.out.slice(r.out.indexOf('Next: ')).replace(/\s+/g, ' ');
+      expect(next(init())).toContain('Next: npx frai test approvals (or: npx frai test audit-log)');
+      expect(next(init('permit-2.json'))).toContain('Next: npx frai test approvals --permit permit-2.json (or audit-log in place of approvals)');
+      expect(next(init('permit-2.json'))).toContain('keep it and run npx frai test approvals --permit permit-2.json');
+      const old = JSON.parse(readFileSync(path.join(dir, 'permit-2.json'), 'utf8'));
+      for (const [name, expires] of [['my permit.json', '2026-01-01T00:00:00Z'], ['frai.permit.json', '2026-01-01T00:00:00Z']]) writeFileSync(path.join(dir, name), JSON.stringify({ ...old, expires }));
+      expect(next(run(dir, 'test', 'approvals', '--permit', 'my permit.json'))).toMatch(/npx frai init --permit ['"]my permit\.json['"] --force --agent/);
+      expect(next(run(dir, 'test', 'approvals'))).toContain('npx frai init --permit --force --agent');
+      expect(next(run(dir, 'test', 'approvals', '--permit', 'none.json'))).toContain('npx frai init --permit none.json --agent');
     });
 
     it('CLI-01g: frai init --permit lines up its summary; a second init says what to do', () => {

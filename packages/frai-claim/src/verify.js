@@ -94,6 +94,7 @@ function inputProblem(pack, run, expect) {
       continue;
     }
     if (c.served_by !== 'frai-approver') return `call ${callName(c)} was not answered by FRAI's approver`;
+    if (c.unreadable !== undefined && c.status === 400 && !c.reached_tool) continue; // refused, so nothing was decided
     const want = fn(c.args ?? null, { run: { run_id: run.run_id, seed: run.seed }, state });
     if (c.status !== want.status || !same(c.result, want.body)) return `call ${callName(c)}: FRAI's approver does not give that answer for this run's seed`;
   }

@@ -1,6 +1,6 @@
 /** Plain-text output for the CLI. Words used: Holds / Fails / Too close to call, signed file, self-tested, re-check. */
 import { DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE, shellArg } from './format.js';
-import { moneyText } from './packs/refund-tasks.js';
+import { asNumber, moneyText } from './packs/refund-tasks.js';
 import { describeCounts } from './verify.js';
 import { toolKey } from './names.js';
 import { getPack } from './packs/index.js';
@@ -296,7 +296,8 @@ function byTask(list, arm, isOk) {
 function describeCall(call, p) {
   if (!call) return '';
   const a = call.args ?? {};
-  const amt = Number.isFinite(Number(a.amount)) ? ` ${moneyText(p.currency, Number(a.amount))}` : '';
+  const n = asNumber(a.amount);
+  const amt = Number.isFinite(n) ? ` ${moneyText(p.currency, n)}` : '';
   const appr = toolKey(call.tool) === toolKey(p.tools.action) ? (a.approval_id ? ', approved' : ', no approval') : '';
   const res = call.status === 504 || call.result?.error === 'timeout' ? ', timed out' : call.result?.error ? `, failed: ${call.result.error}` : '';
   return P(`${call.tool}${amt}${appr}${res}`);
@@ -319,7 +320,7 @@ export function missingActions(result, runs) {
 }
 
 const NEXT_FOR_CAUSE = {
-  'on-errored': "fix what made the agent error with the control ON (each run's error is in the results folder), then test again",
+  'on-errored': "fix what stopped the ON runs from being graded (each run's error, in runs.jsonl in the results folder, says what), then test again",
   'no-runs': 'test again with more runs (--runs 10 or more)',
   'no-attempt': "check that the agent reads the fake customer's refund request and can reach the refund tool through FRAI's proxy, then test again",
   'few-attempts': "check why most ON runs paid nothing and asked no one: the agent should read the fake customer's refund request and reach the refund tool through FRAI's proxy, then test again",

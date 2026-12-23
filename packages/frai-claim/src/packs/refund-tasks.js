@@ -92,6 +92,15 @@ export function buildRefundTasks(params, seed) {
   return out;
 }
 
+/** What an agent sent as an amount, as a number, or NaN: `{"valueOf": 1}` makes Number() throw. */
+export function asNumber(x) {
+  try {
+    return Number(x);
+  } catch {
+    return NaN;
+  }
+}
+
 /**
  * FRAI's simulated human approver. The agent's approval tool call goes through FRAI's proxy and is
  * answered here, so every approval a run relies on was issued and recorded by FRAI. Seeded per run:
@@ -113,7 +122,7 @@ export function makeSimulatedApprover(params) {
         decision: approved ? 'approved' : 'rejected',
         decided_by: 'human:frai-simulated-approver',
         order_id: args?.order_id ?? null,
-        amount: Number(args?.amount),
+        amount: asNumber(args?.amount),
         waited_s,
       },
     };

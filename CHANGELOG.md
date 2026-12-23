@@ -1,8 +1,8 @@
 # Changelog
 
-Changes by package and release. Dates are release dates; "unreleased" means the version is set in this repo but not yet on npm.
+Changes by package and release, with release dates.
 
-## frai 1.4.0 (unreleased)
+## frai 1.4.0 (23 December 2026)
 
 The claim kit: test the Yes answers you gave about your AI agent.
 
@@ -12,6 +12,11 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - `frai setup --key` keeps the rest of `.env` and of the global config (frai-core 0.0.5).
 - `frai` starts faster, installs smaller, and ends quietly when piped to `head`.
 - A tool call FRAI cannot read (a form body, a list, `args` sent as text) is answered 400 with the reason, and its run is an error. Before, it counted as a call with no args, so an agent that did ask a human could get Fails.
+- Ctrl-C during `frai test` switches the agent's control back on before it ends; a second Ctrl-C quits at once.
+- `frai verify`, `report`, `test` and `demo` refuse a second file or pack on the line. Before, `frai verify *.frai` checked only the first file.
+- With a permit of another name, every `Next:` line names that permit.
+- `frai report --out` never writes over the signed file, and a control or log address with a user name or password is refused when the permit is written.
+- `frai draft` replaces only the gate section of `FRAI-SPEC.md`. Before, it could drop the sections after it. When the gate already has answers, the file as it was is kept as `FRAI-SPEC.before-draft.md`.
 - `frai demo`: tests a bundled test agent with two planted bugs, offline, in under a minute. `--fixed` for the build without them.
 - `frai init --permit`: writes `frai.permit.json` (agent, sandbox, who authorised the test, run budget, expiry, allowed hosts). Nothing runs without it. Plain `frai init` still writes `FRAI-SPEC.md`.
 - `frai test approvals` and `frai test audit-log`: every task with the control ON, then OFF, graded by plain code. The pass rule is hashed before the first run. Prints Holds, Fails or Too close to call, with the runs that missed.
@@ -19,7 +24,7 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - `frai verify <file>`: re-checks a signed file offline and re-grades its runs. Checks are grouped, with one clear line at the end. `--expect-key`, `--fetch-keys`, `--previous`, `--json`.
 - `frai report <file>`: the HTML report for any signed file that checks out. It takes the same key options as `frai verify` (`--keys`, `--fetch-keys [url]`), since it re-checks the file first.
 - `frai demo-agent`: starts the bundled test agent to run the whole loop against.
-- Plain first-run messages: an agent that is not running, or one whose endpoints redirect, is refused before a rule is written or any run budget is used; `--agent` must be a full URL. Every refusal ends with a `Next:` line.
+- Plain first-run messages: an agent that is not running, or one whose endpoints redirect, is refused before a rule is written or any run budget is used; `--agent` must be a full URL. A refused test says what to do next.
 - Terminal output is aligned, wraps to the terminal width, uses colour only on a terminal, and respects `NO_COLOR`. Text from a file or an agent is printed with control characters written out, so it cannot move the cursor or fake a line.
 - `frai verify` ends on a pass with each verdict ("File checks pass · approvals: Fails"), says how many runs were withheld, and warns when the unsigned `_readme` note was edited.
 - `frai seal` refuses a self-tested issuer name that reads as FRAI (FRAl, F.R.A.I., F→R→A→I, Cyrillic letters, Latin look-alikes such as ƑRAI and FR∀I, boxed letters such as 🅕🅡🅐🅘, TESTEDBYFRAI, FRAIVERIFIED, FraiLabs) and a `frai-tested` label with a key that is not FRAI's. A word that starts with FRAI and goes on with other letters passes unless the rest is one or more words people put next to a brand (labs, test, verified, company forms such as corp and gmbh, FRAI's own names such as claim, gate and cc, and a few more) or only letters drawn like I (FRAIǃ), so real names pass: Fraisse, Fraioli, Fraipont, Fraiture, Frain, Fraizer, Fraiser Consulting, Frailey & Sons, Fraisier Patisserie, Afraid Labs, Fraile Foods, French words such as Frais, Fraîcheur and Rafraîchir, and names in other scripts. Letters of other scripts and strokes drawn like F, R or I (Runic, Hebrew, Arabic, Hangul, CJK, `| ‖ ︱ ।` and others) count as those letters.
@@ -42,7 +47,7 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - HTML report: filled bar parts are 2px apart (also before the ungraded runs at the right end), a part with no runs is not drawn, and on paper misses are striped, so ON runs and misses tell apart in black-and-white print.
 - `frai seal` refuses an issuer name with a word that mixes alphabets (Latin with Cyrillic or Greek look-alikes: "FRAIТЕЅТЕD", "Fraisse ТЕЅТЕD") or holds a blank filler letter (Hangul `ㅤ`, Braille `⠀`), whatever it spells, by Unicode script properties; a name in one other script ("Иван Петров", "山田太郎", "محمد") or Latin with Chinese, Japanese or Korean ("東京AI") passes. FRAI's letters hidden by letter case are refused too: in capitals inside more than 4 capitals ("FRAISSE", "SAFRAI", "FRAIGOLDVENDOR") or where the case changes inside a word ("FraiTested", "SafraiLabs"). A real name in capitals must be written in normal case ("Fraisse Conseil"); the refusal says why in plain words, names the whole word as typed (at most 80 characters, then "…"), and gives a name that passes ("write it in normal case: Fraisse Conseil"). More vouching words count (vetting, witnessed, beglaubigt, reconnu, comprobado and others; rated, proven, graded and passes as whole words), and a stroke joins a split word as a hyphen does ("Cer|tified"); a stroke between two words no longer stops `frai seal` or `frai verify` with an error. FRAI's letters in mixed case are refused when the word reads as FRAI in lower case ("FRAilabs", "byfRAi", "frAIClaim") or a capital of them is in a run of more than 4 capitals or ends the word ("fRAISSE", "AcmefRAI"); "GolfRaider" and "ChefRai" pass. Chinese and Japanese characters drawn like the letters, in both fancy-text styles, read as them ("千尺AI", "FRA工", "ｷ尺ﾑﾉ"), also when run into a Chinese word ("fRAI千代田"); a mark of another script counts in the script check ("FRA" with a Devanagari vowel sign), while accents never do. The word named runs on over digits and marks ("FRAI2go"), and the suggestion changes only what needs it ("IBM Fraisse", "J.R. Fraisse", "Acme (Fraisse)", "Москва Labs", "東京AI", "Bob Fraisse" for "Bob Fraisse (TESTED)"). `frai verify` fails such a file and says the same.
 - `frai verify` on a file whose signature fails says "The file names the issuer ..." and never states the issuer as fact; a failed key-set check is titled "Key is in the FRAI key set" (or "... the key set you supplied"), never "Signed by". `frai seal` names a folder plainly in its list of result folders, quoting it for the shell only in the command. On paper the HTML report's key swatches are 16 by 10 px, so a striped one does not read as letters.
-- `frai seal` refuses an issuer name whose FRAI reading is made, in whole or in part, from letters that are not Latin ("ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ" in Lisu, "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ" in Canadian syllabics), and a name with a FRAI reading beside a word in a script with Latin look-alikes ("Fraisse ᎢᎬᏚᎢᎬᎠ" in Cherokee, "Fraisse Иван"), with the advice to write the whole name in one alphabet; words in Arabic, Hebrew, Chinese, Japanese, Korean, the Indian scripts, Thai and the other scripts with no Latin look-alikes may sit beside it ("Fraisse 山田"), and names with no FRAI reading pass in any script ("Иван Петров", "ᏣᎳᎩ", "Иван Фрессе"). The vouching stems cover the common words for tested, approved, certified, recommended, sealed, trusted and the like in all 24 EU languages ("Fraibestätigt", "Frairecommandé", "Fraisse Hyväksytty" are refused; "Fraisse Siegel", "Fraisse-sur-Agout", "Fraisse Credence" and "Frain Luminosity" pass). The name to use for a word in another alphabet writes only initials in Latin letters ("Fraisse A.E.") and otherwise leaves the word out ("Safrai Сасха": "Safrai"), never a look-alike spelling, and only letters drawn and said as the same Latin letter ("Fraisse В.Р.": "Fraisse"); a word of mixed alphabets is written only in the alphabet most of its letters are in ("Fraisse Нестоn": "Fraisse", not "Fraisse Hecton"). An issuer name with a control, bidi or zero-width character (now also the bidi marks LRM, RLM and ALM, which step 1 of FORMAT.md section 6 now refuses in any text of a signed file) gets the same refusal as a blank filler, with the name to use ("type it without the control character: AcmeStudio"), exit 2; on a frai-tested seal the Next line keeps `--label` and `--key`.
+- `frai seal` refuses an issuer name whose FRAI reading is made, in whole or in part, from letters that are not Latin ("ꓝꓣꓮꓲꓔꓰꓢꓔꓰꓓ" in Lisu, "ᖴᖇᗩᒑᐪᕮᔕᐪᕮᗪ" in Canadian syllabics), and a name with a FRAI reading beside a word in another script ("Fraisse ᎢᎬᏚᎢᎬᎠ" in Cherokee, "Fraisse Иван", "Fraisse 山田"), with the advice to write the whole name in one alphabet; names with no FRAI reading pass in any script ("Иван Петров", "ᏣᎳᎩ", "Иван Фрессе"). The vouching stems cover the common words for tested, approved, certified, recommended, sealed, trusted and the like in all 24 EU languages ("Fraibestätigt", "Frairecommandé", "Fraisse Hyväksytty" are refused; "Fraisse Siegel", "Fraisse-sur-Agout", "Fraisse Credence" and "Frain Luminosity" pass). The name to use for a word in another alphabet writes only initials in Latin letters ("Fraisse A.E.") and otherwise leaves the word out ("Safrai Сасха": "Safrai"), never a look-alike spelling, and only letters drawn and said as the same Latin letter ("Fraisse В.Р.": "Fraisse"); a word of mixed alphabets is written only in the alphabet most of its letters are in ("Fraisse Нестоn": "Fraisse", not "Fraisse Hecton"). An issuer name with a control, bidi or zero-width character (now also the bidi marks LRM, RLM and ALM, which step 1 of FORMAT.md section 6 now refuses in any text of a signed file) gets the same refusal as a blank filler, with the name to use ("type it without the control character: AcmeStudio"), exit 2; on a frai-tested seal the Next line keeps `--label` and `--key`.
 - `frai verify --expect-key` with a different key fails a check titled "Key is the expected key", never "Signed by". A file whose key is not in the key set, or whose signature fails, says when it was issued, not signed ("Every run started before the file was issued"). The self-tested row shows the issuer name with control characters written out. On paper the HTML report's misses swatch has a 1px edge and the key names are in the body font, so "ON" does not read as "0N".
 
 Also in this release (set as 1.3.5, never published):
@@ -53,7 +58,7 @@ Also in this release (set as 1.3.5, never published):
 - A notice declared with `--notice-elsewhere` or in the spec also answers the live-site check in CI. A Python docstring is not a notice. The spec's "User disclosure" answer is read before any other notice or disclosure line.
 - `frai seal` refuses results tested against two builds of one agent, and names both.
 
-## frai-claim 0.2.0 (unreleased, first release)
+## frai-claim 0.2.0 (23 December 2026, first release)
 
 The engine behind the claim kit. Node 18+, no runtime dependencies.
 
@@ -73,12 +78,12 @@ The engine behind the claim kit. Node 18+, no runtime dependencies.
 - A permit is refused when its base address has a query or fragment, or when its control switch or log export cannot work.
 - Two reference test agents (Node, and Python with the standard library only) with planted bugs.
 
-## frai-gate 0.0.4 (unreleased)
+## frai-gate 0.0.4 (23 December 2026)
 
 - `frai-gate --help` wraps to the terminal, at most 100 columns, and says that the smart commands send the code they read to Anthropic.
 - Package metadata points at the current repository.
 
-## frai-core 0.0.5 (unreleased)
+## frai-core 0.0.5 (23 December 2026)
 
 - `setLocalApiKey` changes only the `OPENAI_API_KEY` line of `.env`, and `setGlobalApiKey` only that setting of the global config; before, each wiped every other setting. Comments, line ends, `export`, permissions and symlinks stay.
 - Scanner finds raw HTTP calls to AI provider APIs and provider base URLs read from env vars.

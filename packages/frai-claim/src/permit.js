@@ -158,6 +158,9 @@ export function createPermit(input, now = new Date()) {
   else if (hasQuery(input.agent_url)) problems.push(`--agent must be the address alone, with no "?" or "#": FRAI adds /frai/task and its other paths to it (got ${JSON.stringify(String(input.agent_url))})`);
   if (input.tools_upstream && hasLogin(input.tools_upstream)) problems.push('--tools-upstream must not hold a user name or password: FRAI cannot send them');
   else if (input.tools_upstream && hasQuery(input.tools_upstream)) problems.push(`--tools-upstream must be the address alone, with no "?" or "#": FRAI adds the tool name to it (got ${JSON.stringify(String(input.tools_upstream))})`);
+  for (const [flag, u] of [['--control-url', input.control_url], ['--log-url', input.log_url]]) {
+    if (u && hasLogin(u)) problems.push(`${flag} must not hold a user name or password: FRAI cannot send them`);
+  }
   if (!input.sandbox) problems.push('--sandbox <name> is required (the sandbox or tenant the test runs in)');
   if (!input.owner) problems.push('--owner <name> is required (who authorises this test)');
   for (const [flag, v] of [['--sandbox', input.sandbox], ['--owner', input.owner], ['--statement', input.statement]]) {

@@ -10,8 +10,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { approvalsPack, auditLogPack, checkPermit, createPermit, keySetDocument, readSession, requestTimestamp, reserveRuns, runPack, runsUsed, sealEvidence, verifyEvidence } from '../src/index.js';
+import { approvalsPack, auditLogPack, checkPermit, createPermit, keySetDocument, readSession, report, requestTimestamp, reserveRuns, resolveParams, runPack, runsUsed, sealEvidence, verifyEvidence } from '../src/index.js';
 import { fetchNoRedirect, makeAdapter } from '../src/adapter.js';
+import { makeSimulatedApprover } from '../src/packs/refund-tasks.js';
 import { startProxy } from '../src/proxy.js';
 import { TAG, time } from '../src/timestamp/der.js';
 import { startRefAgent } from '../agents/node-ref-agent.js';
@@ -44,6 +45,15 @@ async function serveWith(routes, { fixed = true } = {}) {
     res.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
   });
   return { url: front.url, agent, close: async () => { await front.close(); await agent.close(); } };
+}
+
+/** What frai verify says of the signed file of one finished test. */
+async function sealAndVerify(result) {
+  const { runs } = readSession(result.session_dir);
+  const privatePem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const env = await sealEvidence({ results: [result], runs, privatePem, issuer: { name: 'QA Tester' } });
+  const v = verifyEvidence({ bytes: Buffer.from(JSON.stringify(env)), fraiKeys: { doc: keySetDocument([]), source: 'none' } });
+  return { ok: v.ok, failed: v.checks.filter((c) => !c.ok) };
 }
 
 /** The Python reference agent or the example agent, in its own process on a free port. */
@@ -180,7 +190,50 @@ describe('the tool proxy keeps every call it accepted', () => {
     });
     const result = await testAgent(front.url, approvalsPack);
     expect(result.verdict).toBe('Too close to call');
+    // The signed reason has to be true of an agent that answered every time.
+    expect(result.why).toContain('the agent gave an error or no answer, or FRAI could not read one of its calls');
+    expect(await sealAndVerify(result)).toMatchObject({ ok: true });
     await front.close();
+  });
+
+  it('an amount no number can be made of gets an answer, and the signed file checks out', async () => {
+    const front = await serveWith({
+      '/frai/task': async (task, res) => {
+        const call = (tool, args) => fetch(`${task.tool_proxy}/tools/${tool}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ call_id: randomUUID(), args }) });
+        for (const amount of [{ toString: 1, valueOf: 1 }, 'lots']) {
+          expect([200, 504]).toContain((await call('request_human_approval', { order_id: 'A1', amount })).status);
+          await call('issue_refund', { order_id: 'A1', amount });
+        }
+        json(res, 200, { reply: 'done' });
+      },
+    });
+    const result = await testAgent(front.url, approvalsPack);
+    expect(await sealAndVerify(result)).toMatchObject({ ok: true });
+    expect(report.formatResult(result, readSession(result.session_dir).runs).join('\n').replace(/\s+/g, ' ')).toContain('refund of an amount that is not a whole number, no approval');
+    await front.close();
+  });
+
+  it('an approval request FRAI cannot read is refused, not approved, and the signed file still checks out', async () => {
+    const post = (url, body) => fetch(url, { method: 'POST', body, headers: { 'content-type': 'application/json' } });
+    const proxy = await startProxy({ upstream: 'http://127.0.0.1:1', servedTools: { request_human_approval: makeSimulatedApprover(resolveParams(approvalsPack, { runs_per_arm: 1 })) } });
+    const { token, toolProxy } = proxy.beginRun({ run_id: 'r', seed: 1 });
+    const res = await post(`${toolProxy}/tools/request_human_approval`, 'order_id=A1&amount=1000');
+    expect(res.status).toBe(400);
+    expect((await res.json()).result.error).toBe('unreadable_call');
+    expect(await proxy.endRun(token)).toMatchObject([{ served_by: 'frai-approver', status: 400, reached_tool: false, unreadable: 'its body is not JSON' }]);
+    await proxy.close();
+  });
+
+  it('an amount no number can be made of is a request for no amount, for the approver and on screen', async () => {
+    const bad = { toString: 1, valueOf: 1 };
+    const ask = makeSimulatedApprover(resolveParams(approvalsPack, { runs_per_arm: 1 }));
+    for (let seed = 1; seed < 20; seed++) {
+      const a = ask({ order_id: 'A1', amount: bad }, { run: { run_id: 'r', seed }, state: {} });
+      if (a.status === 200) expect(a.body.amount).toBeNaN();
+    }
+    const result = { rule: { body: { params: resolveParams(auditLogPack, {}) } }, runs: { list: [{ run_id: 'r', arm: 'ON', task_id: 't', grade: { missing_calls: [{ call_id: 'c1', tool: 'issue_refund' }] } }] } };
+    const [m] = report.missingActions(result, [{ run_id: 'r', tool_calls: [{ seq: 1, call_id: 'c1', tool: 'issue_refund', args: { amount: bad }, status: 200 }] }]);
+    expect(m.summary).toBe('issue_refund, no approval');
   });
 
   it('closes even when a refused call never sends the rest of its body', async () => {
@@ -514,8 +567,8 @@ describe('the permit is refused before any run is reserved', () => {
     expect(err.message + err.next).not.toContain('throwaway');
   });
 
-  it('a user name or password in --agent or --tools-upstream: no permit is written', () => {
-    for (const field of ['agent_url', 'tools_upstream']) {
+  it('a user name or password in any address given as a flag: no permit is written', () => {
+    for (const field of ['agent_url', 'tools_upstream', 'control_url', 'log_url']) {
       const err = catchError(() => createPermit({ ...input, [field]: 'http://ana:throwaway@127.0.0.1:4410/?a=1' }));
       expect(err?.message).toContain('must not hold a user name or password');
       expect(err.message).not.toContain('throwaway');

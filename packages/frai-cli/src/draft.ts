@@ -99,15 +99,29 @@ async function draftHosted(root: string, files: string[], libraries: string[], p
   return body.section;
 }
 
-/** Replaces the gate section of an existing spec, keeping everything the team wrote above it. */
-function mergeIntoSpec(specPath: string, section: string): boolean {
+/**
+ * Replaces the gate section of a spec and nothing else: it ends at the next `## ` heading or `---`
+ * line. When someone has already answered a field in it, the spec as it was is kept beside it.
+ */
+export function mergeIntoSpec(specPath: string, section: string): { merged: boolean; backup?: string } {
   const spec = readFileSync(specPath, 'utf8');
-  const marker = spec.indexOf('## FRAI Gate');
-  if (marker === -1) return false;
-  const afterGate = spec.indexOf('\n---', marker);
-  const tail = afterGate === -1 ? '' : spec.slice(afterGate);
-  writeFileSync(specPath, `${spec.slice(0, marker)}## FRAI Gate\n\n${section.trim()}\n${tail}`);
-  return true;
+  const heading = /^## FRAI Gate.*$/m.exec(spec);
+  if (!heading) return { merged: false };
+  const from = heading.index + heading[0].length;
+  const length = spec.slice(from).search(/\r?\n(?=---[ \t]*\r?$|## )/m);
+  const end = length === -1 ? spec.length : from + length;
+  const answered = /^\s*- \*\*.*:[ \t]*\S/m.test(spec.slice(from, end).replace(/<!--[\s\S]*?-->/g, ''));
+  let backup: string | undefined;
+  if (answered) {
+    const { dir, name, ext } = path.parse(specPath);
+    for (let n = 1; !backup; n++) {
+      const file = path.join(dir, `${name}.before-draft${n === 1 ? '' : `-${n}`}${ext}`);
+      if (!existsSync(file)) backup = file;
+    }
+    writeFileSync(backup, spec, { flag: 'wx' });
+  }
+  writeFileSync(specPath, `${spec.slice(0, heading.index)}## FRAI Gate\n\n${section.trim()}\n${spec.slice(end)}`);
+  return { merged: true, backup };
 }
 
 export async function runDraft(options: DraftOptions = {}): Promise<number> {
@@ -151,8 +165,10 @@ export async function runDraft(options: DraftOptions = {}): Promise<number> {
   }
 
   const specPath = ['FRAI-SPEC.md', 'frai-spec.md'].map((f) => path.join(root, f)).find((f) => existsSync(f));
-  if (specPath && mergeIntoSpec(specPath, section)) {
+  const { merged, backup } = specPath ? mergeIntoSpec(specPath, section) : { merged: false, backup: undefined };
+  if (specPath && merged) {
     console.log(`\n  Wrote the answers into ${path.relative(root, specPath)}.`);
+    if (backup) console.log(`  It already had answers, so the file as it was is kept in ${path.relative(root, backup)}.`);
     console.log(dim('  Read them, replace every "NEEDS HUMAN INPUT", then run: npx frai gate check FRAI-SPEC.md\n'));
     return 0;
   }
