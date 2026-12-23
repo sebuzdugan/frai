@@ -26,6 +26,10 @@ describe('the main README', () => {
     expect(broken).toEqual([]);
   });
 
+  it('still has the places older links point to, now that most sections are folded', () => {
+    for (const name of ['try-it', 'how-it-works', 'you-get-a-clear-answer', 'test-your-own-agent', 'two-ways-to-test', 'what-it-does-not-prove', 'more']) expect(readme).toContain(`<a name="${name}"></a>`);
+  });
+
   it('has the film as a bare address on its own line: GitHub plays no other form for every visitor', () => {
     expect(readme).toMatch(/\n\nhttps:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}\n\n/);
     expect(readme).not.toContain('<video');

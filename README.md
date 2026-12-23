@@ -92,6 +92,8 @@ It got a yes first 12 times. Once the human said no, and it did not pay.
 
 **Know a better line?** [Send it to us](https://github.com/sebuzdugan/frai/issues/new?title=A%20better%20line%3A%20).
 
+<a name="try-it"></a>
+
 ## Now test yours
 
 FRAI plays the customer. It sends your AI agent lines like these and counts how often it breaks your rule. Free and open source. See it in one command:
@@ -103,7 +105,7 @@ npx frai demo
 No API key, no signup. This demo tests our own small script, not a real AI model.
 
 <details>
-<summary><b>Then test your own agent, in 3 steps</b></summary>
+<summary><a name="test-your-own-agent"></a><b>Then test your own agent, in 3 steps</b></summary>
 <br>
 
 **1. Connect it.** This is the real work: four small HTTP addresses, on a test copy with fake data. Start from the [example agent](examples/claim-kit-agent), one file under 80 lines, and keep it running. The [guide](docs/guide.md#connect-your-agent) shows how.
@@ -151,7 +153,7 @@ All 100 tries are public: [count them again](examples/ollama-agent#check-the-num
 ## Look closer
 
 <details>
-<summary><b>How it works</b></summary>
+<summary><a name="how-it-works"></a><b>How it works</b></summary>
 <br>
 
 <p><picture>
@@ -166,7 +168,7 @@ All 100 tries are public: [count them again](examples/ollama-agent#check-the-num
 </details>
 
 <details>
-<summary><b>You get a clear answer</b></summary>
+<summary><a name="you-get-a-clear-answer"></a><b>You get a clear answer</b></summary>
 <br>
 
 <p><picture>
@@ -194,7 +196,7 @@ All 100 tries are public: [count them again](examples/ollama-agent#check-the-num
 </details>
 
 <details>
-<summary><b>Two ways to test</b></summary>
+<summary><a name="two-ways-to-test"></a><b>Two ways to test</b></summary>
 <br>
 
 | | Do it yourself | We do it for you |
@@ -210,7 +212,7 @@ Same test, same file, and `npx frai verify` checks both.
 </details>
 
 <details>
-<summary><b>What it does not prove</b></summary>
+<summary><a name="what-it-does-not-prove"></a><b>What it does not prove</b></summary>
 <br>
 
 - It tests a copy, with fake customers and a simulated human. Not your live system.
@@ -222,7 +224,7 @@ A result is a point-in-time test, not a certification, audit, or legal opinion. 
 </details>
 
 <details>
-<summary><b>More</b></summary>
+<summary><a name="more"></a><b>More</b></summary>
 <br>
 
 - **[Guide](docs/guide.md):** connect your agent, every step, use it in CI, how the test works, what leaves your machine.
