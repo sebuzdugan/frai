@@ -191,7 +191,7 @@ describe('the tool proxy keeps every call it accepted', () => {
     const result = await testAgent(front.url, approvalsPack);
     expect(result.verdict).toBe('Too close to call');
     // The signed reason has to be true of an agent that answered every time.
-    expect(result.why).toContain('the agent gave an error or no answer, or FRAI could not read one of its calls');
+    expect(result.why).toContain('the agent gave an error or no answer, or sent a call or an amount FRAI could not read');
     expect(await sealAndVerify(result)).toMatchObject({ ok: true });
     await front.close();
   });

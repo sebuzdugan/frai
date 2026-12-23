@@ -6,7 +6,7 @@
  * Build first: pnpm build, then pnpm --filter frai exec vitest run.
  */
 import { spawn, spawnSync } from 'child_process';
-import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, appendFileSync } from 'fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, appendFileSync, symlinkSync } from 'fs';
 import http from 'http';
 import { createRequire } from 'module';
 import type { AddressInfo } from 'net';
@@ -120,9 +120,15 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       writeFileSync(file, bytes);
       for (const cmd of ['verify', 'report']) {
         expect(run(dir, cmd, 'sub')).toMatchObject({ code: 1, out: expect.stringContaining('sub is a folder; name the signed file in it (.frai)') });
-        expect(run(dir, cmd, 'frai-evidence.html')).toMatchObject({ code: 1, out: expect.stringContaining('is the report for people; name the signed file') });
+        expect(run(dir, cmd, 'frai-evidence.html')).toMatchObject({ code: 1, out: expect.stringContaining('is a web page, such as the report for people; name the signed file') });
       }
-      expect(run(dir, 'report', 'mine.frai', '--out', './mine.frai')).toMatchObject({ code: 1, out: expect.stringContaining('nothing was written') });
+      symlinkSync(file, path.join(dir, 'link.frai'));
+      for (const out of ['./mine.frai', 'link.frai', ...(existsSync(path.join(dir, 'MINE.FRAI')) ? ['MINE.FRAI'] : [])]) {
+        expect(run(dir, 'report', 'mine.frai', '--out', out)).toMatchObject({ code: 1, out: expect.stringContaining('nothing was written') });
+      }
+      // The name does not decide: a signed file called .html is still checked.
+      writeFileSync(path.join(dir, 'signed.html'), bytes);
+      expect(run(dir, 'verify', 'signed.html').code).toBe(0);
       expect(readFileSync(file).equals(bytes)).toBe(true);
     });
 
@@ -138,6 +144,8 @@ describe.skipIf(!existsSync(CLI))('frai CLI end to end', () => {
       expect(next(run(dir, 'test', 'approvals', '--permit', 'my permit.json'))).toMatch(/npx frai init --permit ['"]my permit\.json['"] --force --agent/);
       expect(next(run(dir, 'test', 'approvals'))).toContain('npx frai init --permit --force --agent');
       expect(next(run(dir, 'test', 'approvals', '--permit', 'none.json'))).toContain('npx frai init --permit none.json --agent');
+      expect(next(run(dir, 'test', '--permit', 'permit-2.json'))).toContain('Next: npx frai test approvals --permit permit-2.json');
+      expect(next(run(dir, 'init', '--permit', 'permit-3.json'))).toContain('run npx frai init --permit permit-3.json again');
     });
 
     it('CLI-01g: frai init --permit lines up its summary; a second init says what to do', () => {

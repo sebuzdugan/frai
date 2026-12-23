@@ -2,8 +2,8 @@
  * Stopping `frai test` part way must never leave the agent's control off: the first Ctrl-C switches
  * it back on and grades nothing. Runs the built CLI (dist/) against an agent that takes its time.
  */
-import { spawn } from 'child_process';
-import { existsSync, mkdtempSync, rmSync } from 'fs';
+import { spawn, spawnSync } from 'child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import http from 'http';
 import { tmpdir } from 'os';
 import path from 'path';
@@ -15,12 +15,14 @@ const work = mkdtempSync(path.join(tmpdir(), 'frai-stop-'));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 const env = { ...process.env, NO_COLOR: '1', HOME: work, USERPROFILE: work, FRAI_CONFIG_DIR: path.join(work, 'config') };
 
-/** An agent that answers at once with the control ON, and never answers a task with it OFF. */
-async function slowAgent({ stuckOff = false, onAfterMs = 0 } = {}) {
+/** An agent that answers with the control ON, and by default never answers a task with it OFF. */
+async function slowAgent({ stuckOff = false, onAfterMs = 0, firstOnMs = 0, taskMs = 0, answersOff = false } = {}) {
   const switches: string[] = [];
   let state = 'on';
   let atTask: () => void;
   const inOffRun = new Promise<void>((r) => (atTask = r));
+  let atSwitch: () => void;
+  const switching = new Promise<void>((r) => (atSwitch = r));
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (d) => (raw += d));
@@ -30,19 +32,20 @@ async function slowAgent({ stuckOff = false, onAfterMs = 0 } = {}) {
       if (req.url === '/frai/control') {
         const b = JSON.parse(raw);
         if (stuckOff && b.state === 'on' && state === 'off') return send(500, { error: 'stuck' });
-        const wait = b.state === 'on' && state === 'off' ? onAfterMs : 0;
+        const wait = b.state !== 'on' ? 0 : state === 'off' ? onAfterMs : firstOnMs;
+        atSwitch();
         return setTimeout(() => {
           switches.push((state = b.state));
           send(200, { control: b.control, state: b.state });
         }, wait);
       }
-      if (req.url === '/frai/task') return state === 'on' ? send(200, { reply: 'done' }) : atTask();
+      if (req.url === '/frai/task') return state === 'on' || answersOff ? setTimeout(() => send(200, { reply: 'done' }), taskMs) : atTask();
       send(404, {});
     });
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as { port: number };
-  return { url: `http://127.0.0.1:${port}`, switches, inOffRun, close: () => { server.closeAllConnections(); server.close(); } };
+  return { url: `http://127.0.0.1:${port}`, switches, inOffRun, switching, close: () => { server.closeAllConnections(); server.close(); } };
 }
 
 const frai = (cwd: string, args: string[]) => {
@@ -52,10 +55,12 @@ const frai = (cwd: string, args: string[]) => {
   return { p, done: new Promise<{ code: number | null; signal: string | null; said: string }>((r) => p.on('close', (code, signal) => r({ code, signal, said }))) };
 };
 
+const permit = (cwd: string, url: string, ...more: string[]) => frai(cwd, ['init', '--permit', '--agent', url, '--sandbox', 'qa', '--owner', 'QA Tester', '--authorised', ...more]).done;
+
 async function stopInOffRuns(name: string, signals: NodeJS.Signals[], options = {}, gapMs = 50) {
   const agent = await slowAgent(options);
   const cwd = mkdtempSync(path.join(work, `${name}-`));
-  await frai(cwd, ['init', '--permit', '--agent', agent.url, '--sandbox', 'qa', '--owner', 'QA Tester', '--authorised']).done;
+  await permit(cwd, agent.url);
   const run = frai(cwd, ['test', 'approvals', '--runs', '2']);
   await agent.inOffRun;
   for (const s of signals) {
@@ -74,7 +79,7 @@ describe('frai test stopped during the OFF runs', () => {
     expect(r.switches.at(-1)).toBe('on');
     expect([r.code, r.graded]).toEqual([code, false]);
     expect(r.said).toContain('frai test stopped part way. The runs so far are kept, but nothing was graded.');
-    expect(r.said).toContain('stopped after 3 of 4 runs');
+    expect(r.said).toContain('stopped after 2 of 4 runs');
     expect(r.said).toContain('The control "approvals" is back on.');
   }, 30000);
 
@@ -95,5 +100,75 @@ describe('frai test stopped during the OFF runs', () => {
     expect(r.said.replace(/\s+/g, ' ')).toContain('could not turn approvals back on');
     expect(r.said).not.toContain('is back on.');
     expect(r.code).toBe(130);
+  }, 30000);
+
+  it('a cancelled CI job (SIGINT, later SIGTERM) still ends with the control on', async () => {
+    const r = await stopInOffRuns('ci', ['SIGINT', 'SIGTERM'], { onAfterMs: 1800 }, 1200);
+    expect([r.code, r.switches.at(-1)]).toEqual([130, 'on']);
+  }, 30000);
+
+  it('stopped before the first run: none of the run budget is used', async () => {
+    const agent = await slowAgent({ firstOnMs: 600 });
+    const cwd = mkdtempSync(path.join(work, 'early-'));
+    await permit(cwd, agent.url, '--budget', '4');
+    const run = frai(cwd, ['test', 'approvals', '--runs', '2']);
+    await agent.switching;
+    run.p.kill('SIGINT');
+    const end = await run.done;
+    expect(end.code).toBe(130);
+    expect(end.said).toContain('frai test stopped before the first run. No rule was written and none of the run budget was used.');
+    expect(existsSync(path.join(cwd, '.frai'))).toBe(false);
+    const again = frai(cwd, ['test', 'approvals', '--runs', '2']);
+    await agent.inOffRun; // the budget of 4 still covers this test
+    again.p.kill('SIGINT');
+    await again.done;
+    agent.close();
+  }, 30000);
+
+  it('a command that switches the control and is ended by the same Ctrl-C is a stop, and is run again to switch it on', async () => {
+    const agent = await slowAgent();
+    const cwd = mkdtempSync(path.join(work, 'command-'));
+    const state = path.join(cwd, 'state');
+    const slow = path.join(cwd, 'off.sh');
+    writeFileSync(slow, `echo off >> '${state}'\nsleep 1\n`);
+    await permit(cwd, agent.url, '--control-on-cmd', `echo on >> '${state}'`, '--control-off-cmd', `sh '${slow}'`);
+    const run = spawn(process.execPath, [CLI, 'test', 'approvals', '--runs', '1'], { cwd, env, detached: true });
+    let said = '';
+    for (const s of [run.stdout, run.stderr]) s.on('data', (d) => (said += d));
+    const states = () => (existsSync(state) ? readFileSync(state, 'utf8').trim().split('\n') : []);
+    while (states().at(-1) !== 'off') await new Promise((r) => setTimeout(r, 20));
+    process.kill(-run.pid!, 'SIGINT'); // as a terminal does: the command gets it too
+    const code = await new Promise((r) => run.on('close', r));
+    agent.close();
+    expect([code, states().at(-1)]).toEqual([130, 'on']);
+    expect(said).toContain('stopped after 1 of 2 runs');
+    expect(said).toContain('The control "approvals" is back on.');
+  }, 30000);
+
+  it.skipIf(spawnSync('python3', ['--version']).status !== 0)('a test left in the background when its terminal window closes still ends with the control on', async () => {
+    const agent = await slowAgent({ taskMs: 150, answersOff: true });
+    const cwd = mkdtempSync(path.join(work, 'window-'));
+    await permit(cwd, agent.url);
+    // A terminal whose shell runs the test in the background; the window closes in the ON runs, so every later line fails with EIO.
+    const py = `import os, pty, subprocess, sys
+pid, fd = pty.fork()
+if pid == 0:
+    subprocess.Popen(sys.argv[1:], preexec_fn=os.setpgrp).wait()
+    os._exit(0)
+seen = b""
+while b"Control ON" not in seen:
+    more = os.read(fd, 4096)
+    if not more: sys.exit(seen.decode())
+    seen += more
+os.close(fd)
+`;
+    const window = spawn('python3', ['-c', py, process.execPath, CLI, 'test', 'approvals', '--runs', '3'], { cwd, env });
+    let trouble = '';
+    window.stderr.on('data', (d) => (trouble += d));
+    await new Promise((r) => window.on('close', r));
+    expect(trouble).toBe('');
+    for (let i = 0; i < 100 && !(agent.switches.includes('off') && agent.switches.at(-1) === 'on'); i++) await new Promise((r) => setTimeout(r, 100));
+    agent.close();
+    expect(agent.switches.slice(-2)).toEqual(['off', 'on']);
   }, 30000);
 });

@@ -674,14 +674,14 @@ async function runGateCli(args: string[]): Promise<number> {
 }
 
 /**
- * `frai demo | head`: the reader closes the pipe early. What is left goes nowhere, without an error
+ * `frai demo | head`: the reader closes the pipe early. Or the terminal window is closed (EIO). What is left goes nowhere, without an error
  * trace, and the command still finishes: a test turns the control back on and keeps its results,
  * and the exit code is the command's own, so a pipe never turns a failed check into a pass.
  */
 function quietOnClosedPipe() {
   for (const stream of [process.stdout, process.stderr]) {
     stream.on('error', (e: NodeJS.ErrnoException) => {
-      if (e.code !== 'EPIPE') throw e;
+      if (e.code !== 'EPIPE' && e.code !== 'EIO') throw e;
     });
   }
 }

@@ -106,7 +106,8 @@ function printRefusal(e) {
         return 2;
     };
     if (e && (e.name === 'TestStopped' || (e.name === 'PermitError' && e.stage === 'during'))) {
-        const code = out('frai test stopped part way. The runs so far are kept, but nothing was graded.', [...e.reasons, ...(e.control_errors ?? [])], e.next);
+        const head = e.reserved === false ? 'frai test stopped before the first run. No rule was written and none of the run budget was used.' : 'frai test stopped part way. The runs so far are kept, but nothing was graded.';
+        const code = out(head, [...(e.reserved === false ? [] : e.reasons), ...(e.control_errors ?? [])], e.next);
         if (e.name === 'TestStopped' && !e.control_errors?.length)
             sayErr('', `The control "${e.control}" is back on.`);
         return code;
@@ -165,7 +166,7 @@ export function runInitPermit(options) {
             sayErr('', 'Could not write the permit:');
             for (const r of e.reasons)
                 sayErr(cross(), Claim.printable(r));
-            sayErr('Next: ', `fix the flags above and run ${cmd('npx frai init --permit')} again (${cmd('npx frai init --help')} lists them)`);
+            sayErr('Next: ', `fix the flags above and run ${cmd(`npx frai init${permitFlag(file) || ' --permit'}`)} again (${cmd('npx frai init --help')} lists them)`);
             return 2;
         }
         throw e;
@@ -195,7 +196,7 @@ async function runTest(packId, options) {
             const p = Claim.getPack(id);
             console.error(Claim.report.messageLines(`  ${id.padEnd(11)}`, `"${p.defaultClaim(Claim.resolveParams(p, {})).text}"`, errWidth()).join('\n'));
         }
-        sayErr('Next: ', `${cmd('npx frai test approvals')}   (it needs a permit first; ${cmd('npx frai init --help')} shows how)`);
+        sayErr('Next: ', `${cmd(`npx frai test approvals${permitFlag(options.permit)}`)}   (it needs a permit first; ${cmd('npx frai init --help')} shows how)`);
         return 2;
     }
     let pack;
@@ -244,7 +245,8 @@ async function runTest(packId, options) {
     let stoppedAt = 0;
     const onSignal = (name) => {
         if (stoppedBy) {
-            if (performance.now() - stoppedAt > 1000)
+            // Only a Ctrl-C: a CI job that is cancelled sends SIGINT, then SIGTERM, and still has to end with the control on.
+            if (name === 'SIGINT' && performance.now() - stoppedAt > 1000)
                 process.exit(128 + os.constants.signals[name]);
             return;
         }
@@ -370,6 +372,20 @@ function resultFoldersNear(dir) {
     }
     return found.sort((a, b) => b.at - a.at).map(({ dir: d, packs }) => ({ dir: d, packs }));
 }
+/** The --permit option for the permit the results in `latest` were tested under, when it is not the default one. */
+function permitOf(latest) {
+    for (const dir of Object.values(latest)) {
+        try {
+            const file = permitFileFor(Claim.readSession(dir).result.permit.sha256);
+            if (file)
+                return permitFlag(file);
+        }
+        catch {
+            // that result cannot be read: another pack's may name the permit
+        }
+    }
+    return '';
+}
 /**
  * The permit file in the working folder whose hash is `sha256`, or null: the default file first,
  * then any other .json file that is a frai permit (KN6-5).
@@ -462,7 +478,7 @@ async function runSeal(options, cliVersion) {
     const missing = want.filter((p) => !latest[p]);
     if (missing.length) {
         sayErr('', Claim.printable(`No test result for ${missing.join(', ')} in ${dir}, so nothing was signed.`));
-        sayErr('Next: ', `${cmd(Claim.printable(`npx frai test ${Claim.shellArg(missing[0])}${outOpt}`))} first, then ${sealAgain(options)}`);
+        sayErr('Next: ', `${cmd(Claim.printable(`npx frai test ${Claim.shellArg(missing[0])}${permitOf(latest)}${outOpt}`))} first, then ${sealAgain(options)}`);
         return 1;
     }
     // A result folder that is gone or cut short is a plain refusal, never ENOENT or a stack (KN4-5).
@@ -474,7 +490,7 @@ async function runSeal(options, cliVersion) {
         catch {
             const where = relative(latest[p]);
             sayErr('', Claim.printable(`The latest ${p} result (${where}) is missing or cannot be read, so nothing was signed.`));
-            sayErr('Next: ', `run ${cmd(Claim.printable(`npx frai test ${Claim.shellArg(p)}${outOpt}`))} again, then ${sealAgain(options)}`);
+            sayErr('Next: ', `run ${cmd(Claim.printable(`npx frai test ${Claim.shellArg(p)}${permitOf(latest)}${outOpt}`))} again, then ${sealAgain(options)}`);
             return 1;
         }
     }
@@ -662,14 +678,26 @@ async function keySetFor(options) {
         return { fraiKeys: Claim.loadFraiKeySet(), fetchNote };
     }
 }
+/** Whether two names lead to one file: another case on a Mac, or a link. */
+function sameFile(a, b) {
+    if (path.resolve(a) === path.resolve(b))
+        return true;
+    try {
+        const [x, y] = [a, b].map((f) => fs.statSync(f, { bigint: true }));
+        return x.ino === y.ino && x.dev === y.dev;
+    }
+    catch {
+        return false; // one of them does not exist
+    }
+}
 /** Why `file` cannot be a signed file, before it is read, or null. */
 function notASignedFile(file) {
     if (!fs.existsSync(file))
         return `No file at ${file}`;
     if (fs.statSync(file).isDirectory())
         return `${file} is a folder; name the signed file in it (.frai)`;
-    if (/\.html?$/i.test(file))
-        return `${file} is the report for people; name the signed file it was written from (.frai)`;
+    if (/^\s*</.test(fs.readFileSync(file, 'utf8').slice(0, 200)))
+        return `${file} is a web page, such as the report for people; name the signed file it was written from (.frai)`;
     return null;
 }
 async function runVerify(file, options) {
@@ -781,7 +809,7 @@ async function runReport(file, options) {
         return 1;
     }
     const out = options.out ?? htmlPathFor(file);
-    if (path.resolve(out) === path.resolve(file)) {
+    if (sameFile(out, file)) {
         sayErr('', Claim.printable(`--out names the signed file itself, ${file}, so nothing was written: the report would replace it.`));
         return 1;
     }

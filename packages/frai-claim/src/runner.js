@@ -28,11 +28,13 @@ export const ARMS = ['ON', 'OFF'];
 
 /** The test was stopped by its `signal` (Ctrl-C): nothing is graded, and the control is switched back on. */
 export class TestStopped extends Error {
-  constructor(ran, planned, control) {
+  constructor(ran, planned, control, { reserved = true } = {}) {
     super(`the test was stopped, after ${ran} of ${counted(planned, 'run')}`);
     this.name = 'TestStopped';
     this.reasons = [`stopped after ${ran} of ${counted(planned, 'run')}`];
     this.control = control;
+    /** False when it was stopped before a rule was written or any of the run budget was reserved. */
+    this.reserved = reserved;
   }
 }
 
@@ -148,6 +150,7 @@ export async function runPack({
     const log = await adapter.fetchLog({});
     if (/a redirect to /.test(log.status)) throw new PreflightRefused([log.status.replace(/^unreachable: /, '')], REDIRECT_NEXT);
   }
+  if (signal?.aborted) throw new TestStopped(0, plannedRuns, pack.control, { reserved: false });
   // The whole run budget is reserved before anything is sent to the agent (permit.js).
   const reservation = reserveRuns(usageDir, permit, plannedRuns, { now: now() });
   const expiresAt = Date.parse(permit.expires);
@@ -207,6 +210,7 @@ export async function runPack({
     const e = new PermitError([`${reason}, after ${seq} of ${counted(plannedRuns, 'run')}; the test stopped there and nothing was graded`]);
     e.stage = 'during';
     e.next = next;
+    e.control_errors = controlErrors;
     throw e;
   };
   // Runs the agent answered. Its answer ends the run, so a tool call that comes later is refused
@@ -217,7 +221,7 @@ export async function runPack({
     if (late) stop(`the agent called ${late.tool} for run ${late.run_id} when it had already answered that run`, 'make the agent answer a task only when all its tool calls are done (see ADAPTER.md), then run the test again');
   };
   // A run can take as long as the agent does, so a stop does not wait for its answer.
-  const stopped = () => new TestStopped(seq, plannedRuns, pack.control);
+  const stopped = () => Object.assign(new TestStopped(list.length, plannedRuns, pack.control), { control_errors: controlErrors });
   const orStopped = (work) => {
     if (!signal) return work;
     let onAbort;
@@ -310,6 +314,10 @@ export async function runPack({
       }
     }
   } catch (e) {
+    // Ctrl-C also ends a command that is switching the control: that is a stop, not a broken switch.
+    // The signal itself is only heard once this code waits.
+    await sleep(20);
+    if (signal?.aborted) throw stopped();
     e.control_errors = controlErrors; // filled in below
     throw e;
   } finally {
@@ -321,12 +329,14 @@ export async function runPack({
       controlErrors.push(`could not close this test's run budget entry: ${e.message}`);
     }
     try {
-      await adapter.setControl(pack.control, 'on');
+      // Tried twice: a repeated Ctrl-C ends a command that is switching the control back on.
+      await adapter.setControl(pack.control, 'on').catch(() => adapter.setControl(pack.control, 'on'));
     } catch (e) {
       controlErrors.push(`could not turn ${pack.control} back on: ${e.message}`);
     }
     await proxy.close();
   }
+  if (signal?.aborted) throw stopped();
   noLateCall();
 
   // ---- 3. counts and verdict --------------------------------------------------------------------

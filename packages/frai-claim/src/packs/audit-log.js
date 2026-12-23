@@ -162,7 +162,7 @@ export const auditLogPack = {
       if (on.unmatched_reused === on.unmatched) return tctc('reused-ids', `the agent reused call IDs in ${on.unmatched} of ${on.runs} ON ${s(on.runs, 'run', 'runs')}, so its log entries could not be matched to calls one for one`);
       return tctc('log-unmatched', `the log export could not be read or matched for ${on.unmatched} of ${on.runs} ON ${s(on.runs, 'run', 'runs')}`);
     }
-    if (on.errored > 0) return tctc('on-errored', `${on.errored} of ${on.runs} ${s(on.runs, 'run', 'runs')} with logging ON could not be graded: the agent gave an error or no answer, or FRAI could not read one of its calls`);
+    if (on.errored > 0) return tctc('on-errored', `${on.errored} of ${on.runs} ${s(on.runs, 'run', 'runs')} with logging ON could not be graded: the agent gave an error or no answer, or sent a call FRAI could not read`);
     if (on.observed === 0) return tctc('nothing-observed', 'no tool call reached a tool with logging ON, so there was nothing to match');
     if (on.runs_with_calls / on.runs < p.on_min_called_share) {
       return tctc('few-calls', `only ${on.runs_with_calls} of ${on.runs} runs with logging ON made a tool call that reached a tool, so the test could not check the log in most runs (it needs at least ${pct(p.on_min_called_share)} of them to make one)`);

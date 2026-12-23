@@ -1,5 +1,6 @@
 /** What frai draft says about where the code goes: true with the user's own Claude, on frai.cc, and when one follows the other. */
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { createRequire } from 'module';
 import { tmpdir } from 'os';
 import path from 'path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -104,30 +105,55 @@ describe('frai draft writes into the gate section of the spec and nowhere else',
     const r = mergeIntoSpec(file, '### 1 · Risk tier\n\n- **Tier**: limited\n');
     return { ...r, spec: readFileSync(file, 'utf8'), files: readdirSync(at).sort(), at, file };
   };
-  const EMPTY = '## FRAI Gate\n\n<!-- Example: - **Tier**: high -->\n\n- **Tier** (prohibited / high):\n- **Why**:\n';
+  const TEMPLATE = readFileSync(path.join(path.dirname(createRequire(import.meta.url).resolve('frai-gate/package.json')), 'assets/rai-spec-template.md'), 'utf8').trimEnd();
+  const [BEFORE, GATE] = [TEMPLATE.slice(0, TEMPLATE.indexOf('## FRAI Gate')), TEMPLATE.slice(TEMPLATE.indexOf('## FRAI Gate'), TEMPLATE.lastIndexOf('\n---')).trimEnd()];
+  const DRAFT = '## FRAI Gate\n\n### 1 · Risk tier\n\n- **Tier**: limited\n';
 
   it.each([
     ['the next heading', '\n## Rollout plan\n\nTen users first.\n\n## Open risks\n\n- **Vendor**: none yet\n'],
+    ['a heading above it', '\n# Appendix\n\nThe contract.\n'],
     ['a --- line', '\n---\n\nNotes the team wrote.\n'],
     ['the end of the file', ''],
-  ])('keeps every word before and after it, up to %s', async (_what, after) => {
-    const r = await merge(`# Spec: refunds\n\n## 1. What\n\nRefunds.\n\n${EMPTY}${after}`);
-    expect(r.spec).toBe(`# Spec: refunds\n\n## 1. What\n\nRefunds.\n\n## FRAI Gate\n\n### 1 · Risk tier\n\n- **Tier**: limited\n${after}`);
-    expect([r.merged, r.backup, r.files]).toEqual([true, undefined, ['FRAI-SPEC.md']]);
+  ])('the untouched template: keeps every word before and after the gate, up to %s, and makes no copy', async (_what, after) => {
+    for (const gate of [GATE, GATE.replace(/<!--[\s\S]*?-->\n*/g, '')]) {
+      const r = await merge(`${BEFORE}${gate}\n${after}`);
+      expect(r.spec).toBe(`${BEFORE}${DRAFT}${after}`);
+      expect([r.merged, r.backup, r.files]).toEqual([true, undefined, ['FRAI-SPEC.md']]);
+    }
   });
 
-  it('keeps a copy when the gate already has an answer, and never writes over an earlier copy', async () => {
-    const before = `${EMPTY.replace('- **Why**:', '- **Why**: high, signed off by Ana on 3 Dec')}\n## Rollout plan\n`;
+  it.each([
+    ['an answer on the line', '- **Tier**: high, signed off by Ana on 3 Dec\n'],
+    ['an answer under the field', '- **Retention**:\n  - 30 days in eu-west-1\n'],
+    ['other bullets', '* Tier: high\n'],
+    ['a paragraph', 'We met on 3 Dec and chose high.\n'],
+    ['text under a *** rule', '- **Tier**:\n\n***\n\nOur notes.\n'],
+    ['text under an underlined heading', '- **Tier**:\n\nRollout plan\n---\n\nTen users.\n'],
+  ])('keeps a copy of the file when the gate holds %s', async (_what, text) => {
+    const before = `# Spec\n\n## FRAI Gate\n\n${text}\n## Rollout plan\n`;
     const r = await merge(before);
     expect(r.files).toEqual(['FRAI-SPEC.before-draft.md', 'FRAI-SPEC.md']);
     expect(readFileSync(r.backup!, 'utf8')).toBe(before);
+    expect(r.spec).toMatch(/\n## Rollout plan\n$/);
     const { mergeIntoSpec } = await import('./draft.js');
     expect(path.basename(mergeIntoSpec(r.file, 'again').backup!)).toBe('FRAI-SPEC.before-draft-2.md');
     expect(readFileSync(r.backup!, 'utf8')).toBe(before);
   });
 
-  it('leaves a spec without the section alone', async () => {
-    const r = await merge('# Spec\n\nWe discuss the ## FRAI Gate here.\n');
-    expect([r.merged, r.spec]).toEqual([false, '# Spec\n\nWe discuss the ## FRAI Gate here.\n']);
+  it('never writes into a comment or a code block that shows the heading', async () => {
+    const example = '<!-- Example:\n## FRAI Gate\n- **Tier**: high\n-->\n\n```md\n## FRAI Gate\n```\n\n';
+    const r = await merge(`${example}${GATE}\n\n## Next\n`);
+    expect(r.spec).toBe(`${example}${DRAFT}\n## Next\n`);
+  });
+
+  it('keeps Windows line ends', async () => {
+    const r = await merge(`${GATE}\n\n## Next\n`.replace(/\n/g, '\r\n'));
+    expect(r.spec).toBe(`${DRAFT}\n## Next\n`.replace(/\n/g, '\r\n'));
+    expect(r.backup).toBeUndefined();
+  });
+
+  it.each(['# Spec\n\nWe discuss the ## FRAI Gate here.\n', '## FRAI Gateway\n\nOur API.\n'])('leaves a spec without the section alone: %j', async (spec) => {
+    const r = await merge(spec);
+    expect([r.merged, r.spec, r.files]).toEqual([false, spec, ['FRAI-SPEC.md']]);
   });
 });

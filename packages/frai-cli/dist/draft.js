@@ -7,9 +7,11 @@
  * sending the start of the AI-related files. What it prints must say where the code goes in each case.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { Scanners } from 'frai-core';
+const require = createRequire(import.meta.url);
 const HOSTED = process.env.FRAI_API_URL || 'https://www.frai.cc';
 const MAX_FILES = 8;
 const MAX_LINES = 120;
@@ -85,21 +87,38 @@ async function draftHosted(root, files, libraries, projectName, yes) {
     }
     return body.section;
 }
+/** Comments and code blocks as blanks of the same length: a heading in one is an example, not a section. */
+const blankExamples = (md) => md.replace(/<!--[\s\S]*?-->|^(```|~~~)[\s\S]*?^\1/gm, (m) => m.replace(/[^\r\n]/g, ' '));
+/** Where the gate section's body starts and ends: at the next heading of its level or above, or a `---` line. */
+function gateSection(spec) {
+    const plain = blankExamples(spec);
+    const heading = /^## FRAI Gate\b.*$/m.exec(plain);
+    if (!heading)
+        return null;
+    const from = heading.index + heading[0].trimEnd().length;
+    const length = plain.slice(from).search(/\r?\n(?=---[ \t]*(?:\r?\n|$)|#{1,2}[ \t])/);
+    return { from, end: length === -1 ? spec.length : from + length };
+}
+/** The gate section without its comments and blank lines, to tell an untouched template from someone's text. */
+function gateText(spec) {
+    const at = gateSection(spec);
+    if (!at)
+        return '';
+    const lines = spec.slice(at.from, at.end).replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/);
+    return lines.map((l) => l.trim()).filter(Boolean).join('\n');
+}
 /**
- * Replaces the gate section of a spec and nothing else: it ends at the next `## ` heading or `---`
- * line. When someone has already answered a field in it, the spec as it was is kept beside it.
+ * Replaces the gate section of a spec and nothing else. Unless that section is still the untouched
+ * template, the spec as it was is kept beside it: whatever stood there was someone's.
  */
 export function mergeIntoSpec(specPath, section) {
     const spec = readFileSync(specPath, 'utf8');
-    const heading = /^## FRAI Gate.*$/m.exec(spec);
-    if (!heading)
+    const at = gateSection(spec);
+    if (!at)
         return { merged: false };
-    const from = heading.index + heading[0].length;
-    const length = spec.slice(from).search(/\r?\n(?=---[ \t]*\r?$|## )/m);
-    const end = length === -1 ? spec.length : from + length;
-    const answered = /^\s*- \*\*.*:[ \t]*\S/m.test(spec.slice(from, end).replace(/<!--[\s\S]*?-->/g, ''));
+    const template = readFileSync(path.join(path.dirname(require.resolve('frai-gate/package.json')), 'assets', 'rai-spec-template.md'), 'utf8');
     let backup;
-    if (answered) {
+    if (![gateText(template), ''].includes(gateText(spec))) {
         const { dir, name, ext } = path.parse(specPath);
         for (let n = 1; !backup; n++) {
             const file = path.join(dir, `${name}.before-draft${n === 1 ? '' : `-${n}`}${ext}`);
@@ -108,7 +127,9 @@ export function mergeIntoSpec(specPath, section) {
         }
         writeFileSync(backup, spec, { flag: 'wx' });
     }
-    writeFileSync(specPath, `${spec.slice(0, heading.index)}## FRAI Gate\n\n${section.trim()}\n${spec.slice(end)}`);
+    const nl = spec.includes('\r\n') ? '\r\n' : '\n';
+    const answers = `\n\n${section.trim()}\n`.replace(/\r?\n/g, nl);
+    writeFileSync(specPath, spec.slice(0, at.from) + answers + spec.slice(at.end));
     return { merged: true, backup };
 }
 export async function runDraft(options = {}) {
@@ -152,7 +173,7 @@ export async function runDraft(options = {}) {
     if (specPath && merged) {
         console.log(`\n  Wrote the answers into ${path.relative(root, specPath)}.`);
         if (backup)
-            console.log(`  It already had answers, so the file as it was is kept in ${path.relative(root, backup)}.`);
+            console.log(`  Its gate section was not empty, so the file as it was is kept in ${path.relative(root, backup)}.`);
         console.log(dim('  Read them, replace every "NEEDS HUMAN INPUT", then run: npx frai gate check FRAI-SPEC.md\n'));
         return 0;
     }

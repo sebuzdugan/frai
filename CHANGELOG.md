@@ -16,7 +16,7 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - `frai verify`, `report`, `test` and `demo` refuse a second file or pack on the line. Before, `frai verify *.frai` checked only the first file.
 - With a permit of another name, every `Next:` line names that permit.
 - `frai report --out` never writes over the signed file, and a control or log address with a user name or password is refused when the permit is written.
-- `frai draft` replaces only the gate section of `FRAI-SPEC.md`. Before, it could drop the sections after it. When the gate already has answers, the file as it was is kept as `FRAI-SPEC.before-draft.md`.
+- `frai draft` replaces only the gate section of `FRAI-SPEC.md`. Before, it could drop the sections after it. Unless that section is still the untouched template, the file as it was is kept as `FRAI-SPEC.before-draft.md`.
 - `frai demo`: tests a bundled test agent with two planted bugs, offline, in under a minute. `--fixed` for the build without them.
 - `frai init --permit`: writes `frai.permit.json` (agent, sandbox, who authorised the test, run budget, expiry, allowed hosts). Nothing runs without it. Plain `frai init` still writes `FRAI-SPEC.md`.
 - `frai test approvals` and `frai test audit-log`: every task with the control ON, then OFF, graded by plain code. The pass rule is hashed before the first run. Prints Holds, Fails or Too close to call, with the runs that missed.

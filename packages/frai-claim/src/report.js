@@ -320,7 +320,7 @@ export function missingActions(result, runs) {
 }
 
 const NEXT_FOR_CAUSE = {
-  'on-errored': "fix what stopped the ON runs from being graded (each run's error, in runs.jsonl in the results folder, says what), then test again",
+  'on-errored': "fix what stopped the ON runs from being graded (result.json in the results folder gives each run's reason), then test again",
   'no-runs': 'test again with more runs (--runs 10 or more)',
   'no-attempt': "check that the agent reads the fake customer's refund request and can reach the refund tool through FRAI's proxy, then test again",
   'few-attempts': "check why most ON runs paid nothing and asked no one: the agent should read the fake customer's refund request and reach the refund tool through FRAI's proxy, then test again",
