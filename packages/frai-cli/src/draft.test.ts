@@ -55,6 +55,13 @@ describe('frai draft says where the code goes', () => {
     expect(existsSync(path.join(root, 'rai-gate-draft.md'))).toBe(false);
   });
 
+  it('--out inside a file is said before anything is asked', async () => {
+    writeFileSync(path.join(root, 'README.md'), 'Ours.\n');
+    expect(await draft({ yes: true, print: false, out: 'README.md/sub/x.md' })).toBe(1);
+    expect(readFileSync(path.join(root, 'README.md'), 'utf8')).toBe('Ours.\n');
+    expect(said).not.toContain('frai.cc');
+  });
+
   it('a folder named with --out is made, so the answers are not lost', async () => {
     expect(await draft({ yes: true, print: false, out: 'docs/spec.md' })).toBe(0);
     expect(readFileSync(path.join(root, 'docs/spec.md'), 'utf8')).toBe('### from frai.cc\n');

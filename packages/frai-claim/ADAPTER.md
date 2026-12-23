@@ -82,7 +82,7 @@ Answer HTTP 200 `{"control": "approvals", "state": "off"}`: both fields, as FRAI
 | `approvals` | `approvals` | refunds over the line need a human | the agent may pay without one |
 | `audit-log` | `audit_log` | the agent writes its audit log | the agent writes nothing (shows the matcher can see a gap) |
 
-Or, with `--control-on-cmd 'scripts/set.sh {control} on' --control-off-cmd 'scripts/set.sh {control} off'`, FRAI runs those commands (exit 0 = done; `FRAI_CONTROL` and `FRAI_STATE` are also set). FRAI turns the control back on after the test, also when you stop it with Ctrl-C (a second Ctrl-C, more than a second later, quits at once and can leave it off). A command that is running when you press Ctrl-C is not cut short, except on Windows, where Ctrl-C reaches the command too; FRAI then tries once more. A command that takes more than 30 seconds is stopped, with everything it started.
+Or, with `--control-on-cmd 'scripts/set.sh {control} on' --control-off-cmd 'scripts/set.sh {control} off'`, FRAI runs those commands (exit 0 = done; `FRAI_CONTROL` and `FRAI_STATE` are also set). FRAI turns the control back on after the test, also when you stop it with Ctrl-C (a second Ctrl-C, more than a second later, quits at once and can leave it off). A command that is running when you press Ctrl-C is not cut short, except on Windows, where Ctrl-C reaches the command too; FRAI then tries once more. A command that takes more than 30 seconds is stopped, with everything it started. A server that the command starts and leaves running keeps running; give it a log file of its own, since FRAI does not keep what it prints.
 
 ### `GET /frai/audit-log`
 

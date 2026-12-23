@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PermitError, approvalsPack, checkPermit, createPermit, loadPermit, makeAdapter, parseLogExport, resolveTarget, runPack } from '../src/index.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-claim-permit-'));
@@ -142,6 +142,15 @@ describe('adapter', () => {
     await a.setControl('approvals', 'off');
     await new Promise((r) => setTimeout(r, 1000));
     expect(fs.existsSync(f)).toBe(false);
+  });
+  it.skipIf(process.platform === 'win32')('a server the control command leaves running can go on writing its output', async () => {
+    const f = path.join(tmp, 'ticks.txt');
+    const serve = `(for i in 1 2 3 4 5 6; do sleep 0.1; echo "request $i"; echo "warning $i" >&2; echo $i >> "${f}"; done) & sleep 0.2; exit `;
+    const a = makeAdapter(resolveTarget({ agent_url: 'http://127.0.0.1:1', sandbox: 's', control: { type: 'command', on: `${serve}0`, off: `${serve}4` } }));
+    await a.setControl('approvals', 'on');
+    await vi.waitFor(() => expect(fs.readFileSync(f, 'utf8')).toBe('1\n2\n3\n4\n5\n6\n'), 5000);
+    // What it said is still in the message when it fails.
+    await expect(a.setControl('approvals', 'off')).rejects.toThrow(/exited 4: warning 1/);
   });
 });
 

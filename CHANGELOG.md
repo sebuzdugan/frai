@@ -14,7 +14,7 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - A tool call FRAI cannot read (a form body, a list, `args` sent as text) is answered 400 with the reason, and its run is an error. Before, it counted as a call with no args, so an agent that did ask a human could get Fails.
 - Ctrl-C during `frai test`, a cancelled CI job or a closed terminal window switches the agent's control back on before the test ends; a second Ctrl-C, more than a second later, quits at once. A command that switches the control is not cut short by Ctrl-C. A test stopped before its first run uses none of the run budget.
 - `frai verify`, `report`, `test` and `demo` refuse a second file or pack on the line. Before, `frai verify *.frai` checked only the first file.
-- The name rules give the same answer on every Node version. Before, a name such as "FR★I" was refused on Node 24 and passed on Node 20.
+- The name rules no longer depend on the Node version for signs such as ★. Before, "FR★I" was refused on Node 24 and passed on Node 20. An emoji newer than your Node version is refused.
 - With a permit of another name, every `Next:` line names that permit.
 - `frai report` and `frai seal` write only over files that frai made: a README, a page of your own or your notes are refused, not replaced. `frai draft --out` makes a missing folder.
 - When a control is switched by a command, one Ctrl-C is enough even if the command is slow, and a command that hangs is stopped after 30 seconds.

@@ -4,11 +4,34 @@
  * file for the log export), so any agent in any language can be wired to it.
  */
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { MAX_NESTING, nestedDeeperThan } from './canonical.js';
 import { printable } from './text.js';
 
 export const ADAPTER_VERSION = 'frai-adapter/1';
+
+/**
+ * Two open files for what a command says, already deleted by name. Files, not pipes: a server the
+ * command leaves running writes on after FRAI has stopped reading, and a closed pipe would end it.
+ */
+function outputFiles() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-switch-'));
+  const fds = ['stdout', 'stderr'].map((n) => fs.openSync(path.join(dir, n), 'w+', 0o600));
+  try {
+    fs.rmSync(dir, { recursive: true });
+  } catch {
+    // Windows may hold them while they are open
+  }
+  return fds;
+}
+
+/** The first words in an open file. */
+function firstWords(fd) {
+  const b = Buffer.alloc(800);
+  return b.toString('utf8', 0, fs.readSync(fd, b, 0, b.length, 0)).slice(0, 200);
+}
 
 /**
  * Runs a control command in a shell; resolves to null when it exits 0, else to what went wrong.
@@ -19,15 +42,17 @@ export const ADAPTER_VERSION = 'frai-adapter/1';
 function runCommand(cmd, env, timeoutMs) {
   const ownGroup = process.platform !== 'win32';
   return new Promise((resolve) => {
-    const child = spawn(cmd, { shell: true, detached: ownGroup, windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    const said = { stdout: '', stderr: '' };
-    for (const s of ['stdout', 'stderr']) child[s].setEncoding('utf8').on('data', (d) => (said[s] = (said[s] + d).slice(0, 200)));
+    const [out, err] = outputFiles();
+    const child = spawn(cmd, { shell: true, detached: ownGroup, windowsHide: true, env, stdio: ['ignore', out, err] });
+    let ended = false;
     const end = (failed) => {
+      if (ended) return;
+      ended = true;
       clearTimeout(timer);
-      // A server the command started may keep its output open: nothing more is read from it.
-      child.stdout.destroy();
-      child.stderr.destroy();
-      resolve(failed);
+      const why = failed?.();
+      fs.closeSync(out);
+      fs.closeSync(err);
+      resolve(why ?? null);
     };
     const timer = setTimeout(() => {
       try {
@@ -36,11 +61,10 @@ function runCommand(cmd, env, timeoutMs) {
       } catch {
         // it has just ended
       }
-      end(`did not finish in ${timeoutMs / 1000} seconds, so it was stopped`);
+      end(() => `did not finish in ${timeoutMs / 1000} seconds, so it was stopped`);
     }, timeoutMs);
-    child.on('error', (e) => end(`did not start: ${e.message}`));
-    // A moment for its last words to arrive.
-    child.on('exit', (code, signal) => setTimeout(() => end(code === 0 ? null : `exited ${code ?? signal}: ${said.stderr || said.stdout}`), 20));
+    child.on('error', (e) => end(() => `did not start: ${e.message}`));
+    child.on('exit', (code, signal) => end(code === 0 ? null : () => `exited ${code ?? signal}: ${firstWords(err) || firstWords(out)}`));
   });
 }
 

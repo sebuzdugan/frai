@@ -165,6 +165,12 @@ export async function runDraft(options: DraftOptions = {}): Promise<number> {
     console.error(`\n  ${options.out} is a folder, so nothing was drafted. Name a file with --out.\n`);
     return 1;
   }
+  let folder = path.dirname(out);
+  while (!existsSync(folder)) folder = path.dirname(folder);
+  if (!statSync(folder).isDirectory()) {
+    console.error(`\n  ${path.relative(root, folder)} is a file, not a folder, so nothing was drafted. Choose another name with --out.\n`);
+    return 1;
+  }
   const scan = Scanners.scanCodebase({ root });
   // A .env.js can call an AI library too: a file named .env is never read for a draft.
   const files: string[] = (scan.aiFiles ?? []).filter((f: string) => !path.basename(f).startsWith('.env'));
