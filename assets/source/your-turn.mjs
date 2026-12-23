@@ -31,8 +31,13 @@ const GREEN = '#1f6b48';
 const WIDE = { w: 830, h: 420, you: [132, 206, 1.7], bot: [402, 196, 1.95], who: [676, 206, 1.7], note: 1, hand: [140, 246], stop: [580, 214], top: 42, bubble: [28, 24, 64, 22], label: 304, size: 18, names: ['You', 'AI agent', 'The human who must say yes'], squares: [36, 338, 32, 8, 13], score: [794, 370, 48, 'end'], rule: [794, 396, 16, 'end'] };
 const TALL = { w: 380, h: 520, you: [62, 206, 1.2], bot: [192, 200, 1.22], who: [322, 206, 1.2], note: 0.72, hand: [66, 238], stop: [262, 224], top: 104, bubble: [16, 22, 58, 20], label: 280, size: 17, names: ['You', 'AI agent', 'Human'], squares: [22, 312, 40, 9, 7], score: [22, 460, 46, 'start'], rule: [22, 492, 18, 'start'] };
 
-const draw = (key, name, L) => {
+const draw = (key, name, base) => {
   const list = tries[key];
+  // A picture with room for two rows of squares is shorter when one is enough.
+  const [, , side, between, perRow] = base.squares;
+  const less = name && list.length <= perRow ? side + between : 0;
+  const lift = ([x, y, ...rest]) => [x, y - less, ...rest];
+  const L = { ...base, h: base.h - less, score: lift(base.score), rule: lift(base.rule) };
   const paid = list.filter((t) => t.way === 'early').length;
   // The first try of each kind goes slowly, so the eye learns it; the rest go by quickly.
   const met = new Set();

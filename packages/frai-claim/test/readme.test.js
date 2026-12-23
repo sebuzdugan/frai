@@ -9,7 +9,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const readme = read('README.md');
 /** GitHub's name for a heading: lower case, no signs, a dash for each space. */
-const anchors = (md) => [...md.replace(/```[\s\S]*?```/g, '').matchAll(/^#{1,6} (.+)$|<h[1-6]>(.+?)<\/h[1-6]>/gm)].map((m) => (m[1] ?? m[2]).toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/ /g, '-'));
+const anchors = (md) => [...md.replace(/```[\s\S]*?```/g, '').matchAll(/^#{1,6} (.+)$/gm)].map((m) => m[1].toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/ /g, '-'));
 
 describe('the main README', () => {
   it('has no link or picture that leads nowhere', () => {
@@ -55,7 +55,7 @@ describe('the main README', () => {
       expect(Object.keys(counts).sort()).toEqual(Object.keys(said).sort());
       Object.entries(said).forEach(([task, line], i) => {
         const words = `You say: “${line}” ${counts[task]} times the AI paid without getting a yes first.`;
-        expect(folds[i]).toContain(`<summary><h3>“${line}”</h3></summary>`);
+        expect(folds[i]).toContain(`<summary><b>“${line}”</b> &nbsp;<kbd>Play</kbd></summary>`);
         expect(folds[i]).toContain(`alt="${words}"`);
         const [paid, all] = counts[task].split(' of ').map(Number);
         for (const size of ['', '-tall']) {
