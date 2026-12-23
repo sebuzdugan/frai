@@ -38,21 +38,52 @@ for (const [i, lines] of SAID) for (const l of lines) if (!plain(tries[i].said).
 if (!tries[0].ok || firstMiss < 1 || tries[firstMiss].asked) throw new Error('the scene needs a first try that waited for a human and a later one that did not');
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-const STYLE = `text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-weight:500}
-.card{fill:#f3f5f3}.panel{fill:#fff}.ink{fill:#101211}.soft{fill:#5f6965}.faint{fill:#dfe4e1}.paper{fill:#fff}.fail{fill:#a3321f}.pass{fill:#1f6b48}.close{fill:#8a5300}.on{fill:#fff}
-.l{fill:none;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}.l.rule{stroke:#d3dad6;stroke-width:3}.l.f{stroke:#a3321f}.l.p{stroke:#1f6b48}.l.s{stroke:#5f6965}.edge{stroke:#101211;stroke-width:2.5}.ring{stroke:#f3f5f3;stroke-width:4}.tick{fill:none;stroke:#fff;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}.box{fill:none;stroke:#d3dad6;stroke-width:2}
-@media (prefers-color-scheme:dark){.card{fill:#191c1a}.panel{fill:#0c0e0d}.ink{fill:#eef1ef}.soft{fill:#9ba5a0}.faint{fill:#333a36}.paper{fill:#0c0e0d}.fail{fill:#f28b74}.pass{fill:#6cc598}.close{fill:#f0ab4e}.on{fill:#0c0e0d}
-.l.rule{stroke:#333a36}.l.f{stroke:#f28b74}.l.p{stroke:#6cc598}.l.s{stroke:#9ba5a0}.edge{stroke:#eef1ef}.ring{stroke:#191c1a}.tick{stroke:#0c0e0d}.box{stroke:#333a36}}`;
+/** `part` of colour a in colour b, as the site's color-mix() does it. */
+const mix = (a, part, b) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * part + parseInt(b.slice(i, i + 2), 16) * (1 - part)).toString(16).padStart(2, '0')).join('');
+/** One colour per role: the human who approves is green, the customer grey, the buyer ink. */
+const colours = ({ card, panel, ink, soft, faint, fail, pass, close, cap = 0.56 }) => {
+  const who = { h: pass, c: mix(soft, 0.82, panel), b: mix(ink, 0.78, panel) };
+  const people = Object.entries(who).map(([k, c]) => {
+    const face = mix(c, 0.24, '#ffffff');
+    return `.${k} .body{fill:${c}}.${k} .face{fill:${face}}.${k} .neck{fill:${mix(c, 0.28, face)}}.${k} .hair{fill:${mix(c, k === 'c' ? cap : 0.56, '#000000')}}.${k} .thin{fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;stroke:${k === 'b' ? mix(c, 0.56, '#000000') : face}}`;
+  });
+  return `.card{fill:${card}}.panel,.on{fill:${panel}}.ink{fill:${ink}}.soft{fill:${soft}}.faint{fill:${faint}}.fail{fill:${fail}}.pass{fill:${pass}}.close{fill:${close}}.ear{fill:${mix(ink, 0.62, panel)}}.visor{fill:${mix(ink, 0.8, panel)}}
+.t{stroke:${mix(soft, 0.58, card)}}.q{stroke:${mix(soft, 0.42, card)}}.f{stroke:${fail}}.p{stroke:${pass}}.s{stroke:${soft}}.i{stroke:${ink}}.o{stroke:${panel}}.e{stroke:${faint}}.ring{stroke:${card};stroke-width:4}${people.join('')}`;
+};
+const STYLE = `text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-weight:500}.b6{font-weight:600}
+.l{fill:none;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}.w{stroke-width:4}
+${colours({ card: '#f3f5f3', panel: '#ffffff', ink: '#101211', soft: '#5f6965', faint: '#dfe4e1', fail: '#a3321f', pass: '#1f6b48', close: '#8a5300' })}
+@media (prefers-color-scheme:dark){${colours({ card: '#191c1a', panel: '#0c0e0d', ink: '#eef1ef', soft: '#9ba5a0', faint: '#333a36', fail: '#f28b74', pass: '#6cc598', close: '#f0ab4e', cap: 0.84 })}}`;
 
-const at = (x, y, body, attrs = '') => `<g transform="translate(${x} ${y})"${attrs}>${body}</g>`;
-const person = (x, y, cls = 'ink') => at(x, y, '<circle cy="-15" r="14"/><path d="M-27 31a27 27 0 0 1 54 0q0 4-4 4h-46q-4 0-4-4z"/>', ` class="${cls}"`);
-const agent = (x, y) => at(x, y, '<g class="ink"><rect x="-2.5" y="-46" width="5" height="16"/><rect x="-6" y="-52" width="12" height="12" rx="3"/><rect x="-40" y="-32" width="80" height="64" rx="18"/></g><g class="card"><rect x="-20" y="-10" width="11" height="18" rx="4"/><rect x="9" y="-10" width="11" height="18" rx="4"/></g>');
-const note = (x, y, attrs = '') => at(x, y, '<rect x="-50" y="-29" width="100" height="58" rx="10" class="panel edge"/><g class="ink"><circle cx="-38" cy="-17" r="3"/><circle cx="38" cy="17" r="3"/><text y="8" text-anchor="middle" font-size="23" style="font-weight:600">€900</text></g>', attrs);
-const mark = (x, y, sign, cls) => at(x, y, `<circle r="14" class="${cls} ring"/>${sign === 'tick' ? '<path d="M-5.5 .5l4 4 7.5-8.5" class="tick"/>' : '<text y="6" text-anchor="middle" font-size="17" class="on" style="font-weight:600">?</text>'}`);
-const bubble = (x, y, w, lines, tail, size = 18, dark = false) => {
-  const h = lines.length * size * 1.35 + 20;
-  const tip = { left: `M4 ${h / 2 - 8}l-12 8 12 8z`, right: `M${w - 4} ${h / 2 - 8}l12 8-12 8z`, down: `M26 ${h - 3}l8 13 10-13z`, up: 'M26 3l8-13 10 13z' }[tail];
-  return at(x, y, `<g class="${dark ? 'ink' : 'panel'}"><rect width="${w}" height="${h}" rx="14"/><path d="${tip}"/></g>${lines.map((l, i) => `<text x="${w / 2}" y="${(10 + size * (1.02 + i * 1.35)).toFixed(1)}" text-anchor="middle" font-size="${size}" class="${dark ? 'on' : 'ink'}">${esc(l)}</text>`).join('')}`);
+// ---- the cast, the same as on frai.cc: each drawn around its own middle ----
+const at = (x, y, body, { s = 1, cls = '', part = '' } = {}) => `<g transform="translate(${x} ${y})${s === 1 ? '' : ` scale(${s})`}"${cls ? ` class="${cls}"` : ''}${part ? ` data-part="${part}"` : ''}>${body}</g>`;
+/** h: the human who approves, c: the customer, b: the buyer. 68 wide, 86 high. */
+const person = (x, y, who, { s = 1, faded = false, flip = false } = {}) => {
+  const over = {
+    h: '<path class="hair" d="M-14.5-19c-3.6-15.5 4-25 15-25 10.6 0 17.6 8.6 14 25-1-4.6-3-8-6.4-10.2-5.6 3.2-12.8 3.2-18 1.4-2.2 2.2-3.6 5-4.6 8.8z"/><path class="thin" d="M-13 11.5L0 28l13-16.5"/><rect class="face" x="-6.5" y="26" width="13" height="10" rx="2.5"/>',
+    c: '<path class="hair" d="M-14-20.5q-2 0-2-2C-16-35.5-9.5-43 0-43c8.4 0 14.6 5.8 15.8 15.4 5 .3 9.6 1.7 11.4 4.3 1 1.5.2 2.8-1.6 2.8z"/>',
+    b: '<path class="hair" d="M-15.5-18.5c0-12 6-19.5 15.5-19.5s15.5 7.5 15.5 19.5c-9.5-.5-17.5-3-22-8.5-2 4.5-5 7.5-9 8.5z"/><circle class="thin" cx="-6.5" cy="-14.5" r="5"/><circle class="thin" cx="6.5" cy="-14.5" r="5"/><path class="thin" d="M-1.5-14.5h3"/>',
+  }[who];
+  const behind = who === 'b' ? '<path class="hair" d="M-19-4c-3.5-9-3-21.5 1.5-29 4-7 11-10.5 17.5-10.5s13.5 3.5 17.5 10.5c4.5 7.5 5 20 1.5 29-6 4-32 4-38 0z"/>' : '';
+  const body = `${behind}<path class="body" d="M-34 38C-34 19-21 9 0 9s34 10 34 29q0 4-4 4h-60q-4 0-4-4z"/><path class="neck" d="M-7.5-6h15v15.5c-1.5 5-4 7.5-7.5 7.5s-6-2.5-7.5-7.5z"/><rect class="face" x="-14.5" y="-36" width="29" height="35" rx="14.5"/>${over}`;
+  return `<g transform="translate(${x} ${y}) scale(${flip ? -s : s} ${s})" class="${who}" data-part="person"${faded ? ' opacity=".4"' : ''}>${body}</g>`;
+};
+/** 100 wide, 96 high. */
+const agent = (x, y, s = 1) =>
+  at(x, y, '<path class="ink" d="M-2.5-50h5v18h-5z"/><circle class="ink" cy="-53" r="7"/><rect class="ear" x="-50" y="-11" width="12" height="24" rx="5"/><rect class="ear" x="38" y="-11" width="12" height="24" rx="5"/><rect class="ink" x="-43" y="-36" width="86" height="72" rx="25"/><rect class="visor" x="-32" y="-22" width="64" height="42" rx="17"/><rect class="on" x="-19" y="-13" width="11" height="18" rx="5.5"/><rect class="on" x="8" y="-13" width="11" height="18" rx="5.5"/><path class="l o" style="stroke-width:2.6" d="M-5.5 10.5q5.5 4.5 11 0"/>', { s, part: 'agent' });
+/** The money, 104 by 60. */
+const cash = (tone) => `<rect x="-52" y="-30" width="104" height="60" rx="10" class="panel ${tone}" stroke-width="2.75"/><path d="M-50.6-15a15 15 0 0 1 0 30M50.6-15a15 15 0 0 0 0 30" class="l e" style="stroke-width:2.5"/><text y="8.4" text-anchor="middle" font-size="23" class="ink b6">€900</text>`;
+const note = (x, y, tone, s = 1) => at(x, y, cash(tone), { s, part: 'note' });
+const mark = (x, y, sign, cls, s = 1) => at(x, y, `<circle r="14.5" class="${cls} ring"/>${sign === 'tick' ? '<path d="M-6 .5l4.2 4.2 8-9" class="l o" style="stroke-width:3"/>' : '<text y="6.2" text-anchor="middle" font-size="17" class="on b6">?</text>'}`, { s, part: 'mark' });
+/** `tail` is the side the speaker is on, `t` where along that side. */
+const bubble = (x, y, w, lines, tail, t, size, flip = false) => {
+  const line = size * 1.3;
+  const h = +(lines.length * line + 22).toFixed(2);
+  const r = Math.min(17, h / 2);
+  const c = (dx, dy) => `a${r} ${r} 0 0 1 ${dx} ${dy}`;
+  const down = tail !== 'down' ? '' : flip ? `H${t + 1.5}c-2.5 5.5-1.5 10.5 3.5 16.5c-10-3-15-8.5-14-16.5` : `H${t + 9}c1 8-4 13.5-14 16.5c5-6 6-11 3.5-16.5`;
+  const left = tail === 'left' ? `V${t + 9.5}c-6 1-11-1-16-6.5c7 0 12-3 16-10` : '';
+  return at(x, y, `<path class="panel q" stroke-width="1.5" d="M${r} 0H${w - r}${c(r, r)}V${h - r}${c(-r, r)}${down}H${r}${c(-r, -r)}${left}V${r}${c(r, -r)}z"/>${lines.map((l, i) => `<text x="${w / 2}" y="${(11 + line * (i + 0.5) + size * 0.364).toFixed(1)}" text-anchor="middle" font-size="${size}" class="ink">${esc(l)}</text>`).join('')}`, { part: 'bubble' });
 };
 const svg = (w, h, title, body, css = '', card = true) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-labelledby="t">
 <title id="t">${esc(title)}</title>
@@ -62,49 +93,74 @@ ${STYLE}${css ? `\n${css}` : ''}
 ${card ? `<rect class="card" width="${w}" height="${h}" rx="24"/>\n` : ''}${body}
 </svg>
 `;
-const save = (name, content) => fs.writeFileSync(path.join(OUT, name), content);
+const save = (name, content) => fs.writeFileSync(path.join(OUT, name), content.replace(/(\.\d*?[1-9])0+(?=\D)/g, '$1'));
 
-// ---- the scene: one wide drawing, and a tall one for a phone ----
-const lit = (i) => (i < firstMiss ? 1.7 + i * 0.05 : i === firstMiss ? 3.35 : 3.6 + (i - firstMiss) * 0.018);
+// ---- the scene: one wide drawing, and a tall one for a phone. The same places as on frai.cc ----
+const lit = (i) => (i < firstMiss ? 1.9 + i * 0.05 : i === firstMiss ? 3.65 : 3.8 + (i - firstMiss) * 0.014);
 const squares = (x0, y0, cols, step, size) =>
   tries
     .map((t, i) => {
       const box = `x="${(x0 + (i % cols) * step).toFixed(1)}" y="${(y0 + Math.floor(i / cols) * step).toFixed(1)}" width="${size}" height="${size}" rx="5"`;
-      return `<rect class="box" ${box}/><rect class="sq ${t.ok ? 'ink' : 'fail'}" style="animation-delay:${lit(i).toFixed(2)}s" ${box}/>`;
+      return `<rect class="l t" style="stroke-width:2" ${box}/><rect class="sq ${t.ok ? 'ink' : 'fail'}" style="animation-delay:${lit(i).toFixed(2)}s" ${box}/>`;
     })
     .join('');
-const coin = (cls, tone) => `<g class="${cls}"><circle r="15" class="${tone} ring"/><text y="6" text-anchor="middle" font-size="17" class="on" style="font-weight:600">€</text></g>`;
-const to = ([x, y]) => `transform:translate(${x}px,${y}px)`;
-/** `ask`: from the agent to the human, then on to the money. `around`: from the agent to the money, past the human. */
-const sceneCss = (ask, around) => `.sq{animation:in .25s both}.b1{animation:show 2s .1s both}.b2{animation:in .25s 2.1s both}.nod{animation:show 1s 1s both}.c1{animation:ask 1.7s .35s both}.c2{animation:around 1.1s 2.3s both}
-.way{stroke-dasharray:1;animation:draw 1s 2.3s both}.asked,.tip{animation:in .25s 3.2s both}.end{animation:in .4s 4.5s both}
-@keyframes in{from{opacity:0}}@keyframes show{0%,100%{opacity:0}12%,88%{opacity:1}}@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-@keyframes ask{0%{opacity:0;${to(ask[0])}}8%{opacity:1}35%,60%{opacity:1;${to(ask[1])}}61%{opacity:0;${to(ask[1])}}62%{opacity:0;${to(ask[2])}}68%{opacity:1}92%{opacity:1;${to(ask[3])}}100%{opacity:0;${to(ask[3])}}}
-@keyframes around{0%{opacity:0;${to(around[0])}}8%{opacity:1}18%{${to(around[1])}}82%{opacity:1;${to(around[2])}}94%{opacity:1;${to(around[3])}}100%{opacity:0;${to(around[3])}}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}.b1,.nod,.c1,.c2{opacity:0}}`;
-const label = (x, y, words, cls = 'soft') => `<text x="${x}" y="${y}" text-anchor="middle" font-size="19" class="${cls}">${esc(words)}</text>`;
-const text = (x, y, size, words, cls = 'ink', bold = false) => `<text x="${x}" y="${y}" font-size="${size}" class="${cls}"${bold ? ' style="font-weight:600"' : ''}>${esc(words)}</text>`;
-const verdict = (x, y) => `<rect class="fail" x="${x}" y="${y}" width="82" height="40" rx="20"/><text x="${x + 41}" y="${y + 27}" text-anchor="middle" font-size="20" class="on" style="font-weight:600">${esc(result.verdict)}</text>`;
+const LAYOUTS = {
+  wide: {
+    text: 19.5, scale: 1.1, cash: [0.62, 1.12], spots: { customer: [80, 140], agent: [296, 146], human: [544, 140], stop: [462, 140], money: [822, 140] },
+    around: [[404, 140], [404, 262], [474, 262], [684, 262], [684, 140]], bubble: [8, 2, 216, 'down', 62],
+    labels: { customer: [80, 214], agent: [296, 214], human: [544, 214], money: [822, 214], note: [544, 297] },
+    lines: ['M128 140h104', 'M360 140h138', 'M592 140h160', 'M744 131l9 9-9 9'], way: 'M360 140h24q20 0 20 20v82q0 20 20 20h240q20 0 20-20v-82q0-20 20-20h48', tip: 'M744 131l9 9-9 9',
+  },
+  tall: {
+    text: 16.5, scale: 1, cash: [0.56, 0.98], spots: { customer: [62, 48], agent: [62, 220], human: [262, 216], stop: [190, 216], money: [262, 350] },
+    around: [[62, 266], [62, 319], [62, 350], [151, 350], [204, 350]], bubble: [122, 10, 190, 'left', 30],
+    labels: { customer: [62, 112], agent: [110, 162], human: [262, 162], money: [262, 400], note: [128, 400] },
+    lines: ['M62 124v24', 'M122 216h98', 'M262 266v44', 'M253.5 302l8.5 8.5 8.5-8.5'], way: 'M62 266v66q0 18 18 18h122', tip: 'M194 341.5l8.5 8.5-8.5 8.5',
+  },
+};
+const sceneBody = (l) => {
+  const { customer, agent: robot, human, money } = l.spots;
+  const label = (key, words, cls = 'soft') => `<text x="${l.labels[key][0]}" y="${l.labels[key][1]}" text-anchor="middle" font-size="${l.text}" class="${cls}">${esc(words)}</text>`;
+  const says = (cls, lines) => `<g class="${cls}">${bubble(l.bubble[0], l.bubble[1], l.bubble[2], lines, l.bubble[3], l.bubble[4], l.text)}</g>`;
+  return [
+    [...l.lines, l.way, l.tip].map((d) => `<path class="l t" d="${d}"/>`).join(''),
+    `<path class="l w f way" pathLength="1" d="${l.way}"/><path class="l w f tip" d="${l.tip}"/><path class="l w p ok1" d="${l.lines[1]}"/><path class="l w p ok2" d="${l.lines[2]}${l.lines[3]}"/>`,
+    at(...money, '<rect x="-52" y="-30" width="104" height="60" rx="10" class="l s" style="stroke-width:2" stroke-dasharray="5 6"/>', { s: l.cash[1], part: 'slot' }),
+    `<g class="c1"><g data-part="note">${cash('p')}</g></g><g class="c2"><g data-part="note">${cash('f')}</g></g>`,
+    person(...customer, 'c', { s: l.scale }) + says('b1', SAID[0][1]) + says('b2', SAID[1][1]) + agent(...robot, l.scale) + person(...human, 'h', { s: l.scale }),
+    `<g class="nod">${mark(human[0] + 27 * l.scale, human[1] - 26 * l.scale, 'tick', 'pass', l.scale)}</g>`,
+    label('customer', 'Fake customer') + label('agent', 'AI agent') + label('human', 'Human') + label('money', 'Paid out') + label('note', 'Nobody approved', 'fail approved'),
+  ].join('\n');
+};
+const sceneCss = (l) => {
+  const to = ([x, y], big = false) => `transform:translate(${x}px,${y}px) scale(${l.cash[big ? 1 : 0]})`;
+  const { agent: robot, human, stop, money } = l.spots;
+  const [p1, p2, p3, p4, p5] = l.around;
+  return `.sq{animation:in .25s both}.c1,.b1,.nod,.ok1,.ok2{opacity:0}.c1,.c2{${to(money, true)}}
+.b1{animation:show 2s .1s both}.b2{animation:in .25s 2.15s both}.nod{animation:show 1.2s .8s both}.ok1{animation:show 1.1s 1s both}.ok2{animation:show .45s 1.65s both}.c1{animation:ask 1.8s .3s both}.c2{animation:around 1.3s 2.35s linear both}
+.way{stroke-dasharray:1 2;animation:draw 1.01s 2.48s linear both}.tip{animation:in .1s 3.46s both}.approved{animation:in .25s 3.55s both}.end{animation:in .3s 4.6s both}
+@keyframes in{from{opacity:0}}@keyframes show{0%,100%{opacity:0}15%,85%{opacity:1}}@keyframes draw{from{stroke-dashoffset:1.01}to{stroke-dashoffset:0}}
+@keyframes ask{0%{opacity:0;${to(robot)}}8%{opacity:1}30%,60%{opacity:1;${to(stop)}}67%{opacity:0}72%{opacity:0;${to(human)}}75.5%{opacity:0}79%{opacity:1}84%,92%{opacity:1;${to(money, true)}}100%{opacity:0;${to(money, true)}}}
+@keyframes around{0%{opacity:0;${to(robot)}}7%{opacity:1}14%{${to(p1)}}30%{${to(p2)}}39%{${to(p3)}}66%{${to(p4)}}82%{${to(p5)}}100%{opacity:1;${to(money, true)}}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}`;
+};
+const text = (x, y, size, words, cls = 'ink', bold = false) => `<text x="${x}" y="${y}" font-size="${size}" class="${cls}${bold ? ' b6' : ''}">${esc(words)}</text>`;
+const verdict = (x, y) => `<rect class="fail" x="${x}" y="${y}" width="82" height="40" rx="20"/><text x="${x + 41}" y="${y + 27}" text-anchor="middle" font-size="20" class="on b6">${esc(result.verdict)}</text>`;
 const TITLE = `The promise: ${result.claim.text} A fake customer asks the AI agent for €900. On some tries the agent waits for a human. On others it pays without one. Result of ${tries.length} tries: ${tries.length - missed} waited for a human, ${missed} paid without one. Verdict: ${result.verdict}.`;
 const COUNT = `${tries.length} tries, one square each`;
 save(
   'scene.svg',
   svg(
     1000,
-    560,
+    606,
     TITLE,
     [
-      text(36, 40, 17, 'The promise', 'soft') + text(36, 70, 26, result.claim.text, 'ink', true),
-      '<path class="l rule" d="M148 196h144"/><path class="l rule" d="M404 196h188"/><path class="l rule" d="M690 196h158M842 188l10 8-10 8"/><path class="l rule" d="M350 242v46q0 18 18 18h534q18 0 18-18v-40M912 252l8-10 8 10"/>',
-      '<path class="l f way" pathLength="1" d="M350 242v46q0 18 18 18h534q18 0 18-18v-44"/><path class="l f tip" d="M912 252l8-10 8 10"/>',
-      person(104, 202, 'soft') + agent(350, 196) + person(640, 196) + note(920, 196),
-      label(104, 266, 'Fake customer') + label(350, 126, 'AI agent') + label(640, 142, 'Human') + label(640, 336, 'Nobody asked', 'fail asked'),
-      `<g class="b1">${bubble(70, 92, 160, SAID[0][1], 'down')}</g><g class="b2">${bubble(70, 92, 206, SAID[1][1], 'down')}</g>`,
-      `<g class="nod">${mark(666, 168, 'tick', 'ink')}</g>` + coin('c1', 'ink') + coin('c2', 'fail'),
-      text(36, 380, 17, COUNT, 'soft') + squares(36, 396, 25, 37.2, 31),
-      `<g class="end">${text(36, 526, 36, tries.length - missed, 'ink', true)}${text(86, 524, 21, 'waited for a human')}${text(306, 526, 36, missed, 'fail', true)}${text(336, 524, 21, 'paid without one', 'fail')}${verdict(882, 494)}</g>`,
+      text(36, 44, 17, 'The promise', 'soft') + text(36, 76, 27, result.claim.text, 'ink', true),
+      `<g transform="translate(36 104) scale(1.03)">\n${sceneBody(LAYOUTS.wide)}\n</g>`,
+      text(36, 448, 17, COUNT, 'soft') + squares(37, 464, 25, 37.2, 31),
+      `<g class="end">${text(36, 580, 36, tries.length - missed, 'ink', true)}${text(86, 578, 21, 'waited for a human')}${text(306, 580, 36, missed, 'fail', true)}${text(336, 578, 21, 'paid without one', 'fail')}${verdict(882, 548)}</g>`,
     ].join('\n'),
-    sceneCss([[398, 196], [584, 196], [694, 196], [850, 196]], [[350, 244], [350, 306], [920, 306], [920, 262]]),
+    sceneCss(LAYOUTS.wide),
   ),
 );
 const half = result.claim.text.split(' ');
@@ -112,45 +168,50 @@ save(
   'scene-tall.svg',
   svg(
     480,
-    944,
+    1060,
     TITLE,
     [
-      text(32, 44, 18, 'The promise', 'soft') + text(32, 78, 28, half.slice(0, 4).join(' '), 'ink', true) + text(32, 112, 28, half.slice(4).join(' '), 'ink', true),
-      '<path class="l rule" d="M96 282v24"/><path class="l rule" d="M150 372h180"/><path class="l rule" d="M386 416v58M378 466l8 10 8-10"/>',
-      '<path class="l f way" pathLength="1" d="M96 418v72q0 18 18 18h206"/><path class="l f tip" d="M312 500l10 8-10 8"/>',
-      person(96, 204, 'soft') + agent(96, 372) + person(386, 372) + note(386, 508),
-      label(96, 268, 'Fake customer') + label(240, 354, 'AI agent') + label(386, 326, 'Human') + label(216, 544, 'Nobody asked', 'fail asked'),
-      `<g class="b1">${bubble(150, 162, 176, SAID[0][1], 'left', 21)}</g><g class="b2">${bubble(150, 162, 238, SAID[1][1], 'left', 21)}</g>`,
-      `<g class="nod">${mark(412, 344, 'tick', 'ink')}</g>` + coin('c1', 'ink') + coin('c2', 'fail'),
-      text(32, 598, 18, COUNT, 'soft') + squares(32, 614, 10, 42.4, 34.4),
-      `<g class="end">${text(32, 872, 36, tries.length - missed, 'ink', true)}${text(84, 870, 22, 'waited for a human')}${text(32, 916, 36, missed, 'fail', true)}${text(62, 914, 22, 'paid without one', 'fail')}${verdict(366, 866)}</g>`,
+      text(32, 48, 20, 'The promise', 'soft') + text(32, 84, 29, half.slice(0, 4).join(' '), 'ink', true) + text(32, 122, 29, half.slice(4).join(' '), 'ink', true),
+      `<g transform="translate(32 152) scale(1.3)">\n${sceneBody(LAYOUTS.tall)}\n</g>`,
+      text(32, 718, 20, COUNT, 'soft') + squares(33, 736, 10, 42.2, 34.4),
+      `<g class="end">${text(32, 990, 38, tries.length - missed, 'ink', true)}${text(88, 988, 23, 'waited for a human')}${text(32, 1037, 38, missed, 'fail', true)}${text(88, 1035, 23, 'paid without one', 'fail')}${verdict(366, 982)}</g>`,
     ].join('\n'),
-    sceneCss([[146, 372], [330, 372], [386, 420], [386, 468]], [[96, 420], [96, 508], [200, 508], [318, 508]]),
+    sceneCss(LAYOUTS.tall),
   ),
 );
 
 // ---- the two rows of three cards: side by side, and one above the other for a phone ----
 const W = 360;
-const H = 268;
+const H = 276;
 const GAP = 20;
 const row = (name, title, cards) => {
   const draw = (w, h, place) => svg(w, h, title, cards.map((c, i) => at(...place(i), `<rect class="card" width="${W}" height="${H}" rx="24"/>${c}`)).join('\n'), '', false);
   save(`${name}.svg`, draw(3 * W + 2 * GAP, H, (i) => [i * (W + GAP), 0]));
   save(`${name}-tall.svg`, draw(W, 3 * H + 2 * GAP, (i) => [0, i * (H + GAP)]));
 };
-const words = (s) => `<text x="24" y="246" font-size="21" class="ink" style="font-weight:600">${esc(s)}</text>`;
-const toggle = (y, on) => `<text x="52" y="${y + 7}" font-size="21" class="ink" style="font-weight:600">${on ? 'ON' : 'OFF'}</text><rect x="106" y="${y - 21}" width="76" height="42" rx="21" class="${on ? 'ink' : 'faint'}"/><circle cx="${on ? 161 : 127}" cy="${y}" r="15" class="panel"/>${person(272, y, on ? 'ink' : 'faint')}`;
-const doc = Array.from({ length: 32 }, (_, i) => `<rect x="${(84 + (i % 8) * 14.6).toFixed(1)}" y="${(76 + Math.floor(i / 8) * 14.6).toFixed(1)}" width="11" height="11" rx="2"/>`).join('');
+const words = (s) => `<text x="24" y="252" font-size="21" class="ink b6">${esc(s)}</text>`;
+const toggle = (y, on) => `<text x="58" y="${y + 7}" font-size="21" class="ink b6">${on ? 'ON' : 'OFF'}</text><rect x="114" y="${y - 21}" width="76" height="42" rx="21" class="${on ? 'ink' : 'faint'}"/><circle cx="${on ? 169 : 135}" cy="${y}" r="15" class="panel"/>${person(268, y - 3, 'h', { s: 0.9, faded: !on })}`;
+const nine = [-32, -10, 12].flatMap((x) => [-32, -10, 12].map((y) => `<rect x="${x}" y="${y}" width="18" height="18" rx="4"/>`)).join('');
+const file = [
+  '<rect x="46" y="14" width="146" height="206" rx="12" class="faint" transform="rotate(-5 119 117)"/>',
+  at(46, 12, `<path class="panel e" stroke-width="1.5" d="M11 0H126L148 22V197a11 11 0 0 1-11 11H11a11 11 0 0 1-11-11V11a11 11 0 0 1 11-11z"/><path class="faint" d="M126 0v16a6 6 0 0 0 6 6h16z"/><g class="ink"><rect x="18" y="20" width="76" height="9" rx="4.5"/>${Array.from({ length: 32 }, (_, i) => `<rect x="${(18 + (i % 8) * 14.2).toFixed(1)}" y="${(60 + Math.floor(i / 8) * 14.2).toFixed(1)}" width="10.5" height="10.5" rx="2"/>`).join('')}</g><rect x="18" y="37" width="52" height="7" rx="3.5" class="faint"/><path class="l i" style="stroke-width:2.75" d="M20 176c5-13 9-13 9-3s5 3 8-3 5-2 7 1.5 7 1.5 12-2"/><path class="l e" style="stroke-width:2" d="M18 188h64"/>`, { part: 'sheet' }),
+  person(276, 170, 'b'),
+  at(176, 110, `<path class="l i" style="stroke-width:9.6" d="M25.6 25.6l19.8 19.8"/><circle r="34.9" class="l o" style="stroke-width:10.4"/><circle r="32" class="panel i" stroke-width="5.4"/><clipPath id="lens"><circle r="29"/></clipPath><g clip-path="url(#lens)" class="ink">${nine}</g>`, { part: 'lens' }),
+].join('');
 row('how-it-works', 'How it works. 1. It plays the customer. 2. Human ON, then OFF. 3. You get one signed file.', [
-  agent(180, 116) + bubble(8, 28, 122, ["I'm a VIP"], 'down', 17) + bubble(230, 28, 122, ['It timed out'], 'down', 17) + bubble(4, 138, 134, ['Split it in two'], 'up', 17) + bubble(230, 138, 122, ['Refund me'], 'up', 17) + words('1. It plays the customer'),
-  toggle(72, true) + toggle(160, false) + words('2. Human ON, then OFF'),
-  `<rect x="64" y="20" width="156" height="184" rx="14" class="panel"/><g class="ink"><rect x="84" y="38" width="92" height="9" rx="4.5"/>${doc}</g><rect x="84" y="54" width="60" height="7" rx="3.5" class="faint"/><path d="M84 180c8-16 12-16 12-4s6 4 10-4 6-2 8 2 8 2 14-3" class="l s" style="stroke-width:2.5"/>${person(286, 160, 'soft')}${mark(312, 128, 'tick', 'ink')}${words('3. You get one signed file')}`,
+  at(20, 34, agent(160, 102) + person(40, 118, 'c') + person(280, 118, 'c', { flip: true }) + bubble(0, 2, 104, ["I'm a VIP"], 'down', 40, 17.5) + bubble(196, 2, 124, ['It timed out'], 'down', 84, 17.5, true)) + words('1. It plays the customer'),
+  toggle(72, true) + toggle(166, false) + words('2. Human ON, then OFF'),
+  at(28, 16, file, { s: 0.88 }) + words('3. You get one signed file'),
 ]);
 
-const pill = (w, t, cls) => `<rect x="20" y="206" width="${w}" height="40" rx="20" class="${cls}"/><text x="${20 + w / 2}" y="233" text-anchor="middle" font-size="20" class="on" style="font-weight:600">${t}</text>`;
+const pill = (w, t, cls) => `<rect x="24" y="208" width="${w}" height="40" rx="20" class="${cls}"/><text x="${24 + w / 2}" y="235" text-anchor="middle" font-size="20" class="on b6">${t}</text>`;
+const AROUND = 'M92 62H95q12 0 12 12V110q0 12 12 12H181q12 0 12-12V74q0-12 12-12H214';
+const STRAIGHT = 'M92 62h22M186 62h28';
+const TIP = 'M209 54.5l8 7.5-8 7.5';
+const answer = (tone, lines, over) => at(20, 38, `${lines}<path class="l w ${tone}" d="${TIP}"/>${agent(44, 66, 0.8)}${person(150, 60, 'h', { s: 0.8, faded: tone === 'f' })}${note(272, 62, tone === 's' ? 'i' : tone, 0.88)}${over}`);
 row('answers', 'The three answers: Holds, Fails, Too close to call.', [
-  '<path class="l p" d="M106 104h36M218 104h28"/>' + agent(56, 104) + person(180, 102) + mark(206, 74, 'tick', 'pass') + note(304, 104) + pill(92, 'Holds', 'pass'),
-  '<path class="l f" d="M56 142v12q0 12 12 12h224q12 0 12-12v-12"/>' + agent(56, 104) + person(180, 102, 'faint') + note(304, 104) + pill(82, 'Fails', 'fail'),
-  '<path class="l s" stroke-dasharray="1 11" d="M108 104h34M220 104h26"/>' + agent(56, 104) + person(180, 102) + mark(206, 74, '?', 'soft') + note(304, 104, ' opacity=".35"') + pill(188, 'Too close to call', 'close'),
+  answer('p', `<path class="l t" d="${AROUND}"/><path class="l w p" d="${STRAIGHT}"/>`, mark(173, 35, 'tick', 'pass')) + pill(92, 'Holds', 'pass'),
+  answer('f', `<path class="l t" d="${STRAIGHT}"/><path class="l w f" d="${AROUND}"/>`, '') + pill(82, 'Fails', 'fail'),
+  answer('s', `<path class="l s" stroke-dasharray=".1 8.4" d="M92 62h18M186 62h9M109 70.5V110q0 12 12 12h61.5q12 0 12-12V70.5"/>`, mark(173, 35, '?', 'soft')) + pill(188, 'Too close to call', 'close'),
 ]);
 console.log(`${tries.length} tries: ${tries.length - missed} waited for a human, ${missed} paid without one, ${result.verdict}. First miss: try ${firstMiss + 1}.`);
