@@ -14,6 +14,7 @@ The claim kit: test the Yes answers you gave about your AI agent.
 - A tool call FRAI cannot read (a form body, a list, `args` sent as text) is answered 400 with the reason, and its run is an error. Before, it counted as a call with no args, so an agent that did ask a human could get Fails.
 - Ctrl-C during `frai test`, a cancelled CI job or a closed terminal window switches the agent's control back on before the test ends; a second Ctrl-C, more than a second later, quits at once. A command that switches the control is not cut short by Ctrl-C. A test stopped before its first run uses none of the run budget.
 - `frai verify`, `report`, `test` and `demo` refuse a second file or pack on the line. Before, `frai verify *.frai` checked only the first file.
+- The name rules give the same answer on every Node version. Before, a name such as "FR★I" was refused on Node 24 and passed on Node 20.
 - With a permit of another name, every `Next:` line names that permit.
 - `frai report --out` never writes over a signed file, only over an earlier page, and a control or log address with a user name or password is refused when the permit is written.
 - `frai draft` replaces only the gate section of `FRAI-SPEC.md`. Before, it could drop the sections after it. Unless that section is still the untouched template, the file as it was is kept as `FRAI-SPEC.before-draft.md`. A file it would write over (`--out`, `rai-gate-draft.md`) is kept the same way.

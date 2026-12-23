@@ -188,7 +188,7 @@ describe('names that read as FRAI', () => {
     // look-alikes the validator found missed in round 3 (KX-3): Latin Extended-B, IPA, Latin Extended-D, math
     'ƑRAI', 'ƒrai', 'FRAƗ', 'FɌAI', 'FʀɑI', 'FRA\ua7ae', 'FRɅI', 'FR∀I', 'FRAɨ', 'ƑɌɅƗ',
     // a look-alike the table does not know is a wildcard in a Latin word: Latin small capital Q, Cyrillic iota, a symbol
-    'FRA\ua7af', 'FRA\ua646', 'FR★I',
+    'FRA\ua7af', 'FRA\ua646', 'FR★I', 'FR♡I', 'FR♔I',
     // letters, digits and marks of other scripts drawn like F, R or I (round 3 review)
     'FRA\u16c1', 'F\u16b1AI', '\u16a0RAI', 'FRA\u05d5', 'FRA\u0627', 'FRA\u0661', 'FRA\u2d4f', 'FRA\u3163', 'FRA\u4e28', 'FRA\u0964', 'FRA\u2f01',
     // all-caps and all-lowercase joins (KX-3)

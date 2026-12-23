@@ -50,7 +50,10 @@ function flagTagsAt(chars, j) {
   return FLAG_TAG_CODES.has(letters.map(tagOf).join('')) ? 7 : 0;
 }
 const EMOJI = /^\p{Emoji}$/u;
-const EMOJI_PART = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}]$/u;
+// A picture character: an emoji that is not a digit, a flag letter or a skin tone. Not \p{Extended_Pictographic}:
+// Unicode 17 took ★ and 688 others out of it, so a name would read differently on Node 20 and Node 24.
+const PICTOGRAPH = /^(?![\p{Regional_Indicator}\p{Emoji_Modifier}#*0-9])\p{Emoji}$/u;
+const EMOJI_PART = /^(?![\p{Regional_Indicator}#*0-9])\p{Emoji}$/u;
 const LETTER_OR_MARK = /^[\p{L}\p{M}]$/u;
 
 /**
@@ -73,7 +76,7 @@ function hiddenPlaces(chars) {
     const prev = chars[j - 1];
     const next = chars[j + 1];
     if (c === VS16 && prev !== undefined && EMOJI.test(prev)) continue;
-    if (c === ZWJ && prev !== undefined && next !== undefined && /^\p{Extended_Pictographic}$/u.test(next) && (EMOJI_PART.test(prev) || (prev === VS16 && chars[j - 2] !== undefined && EMOJI.test(chars[j - 2])))) continue;
+    if (c === ZWJ && prev !== undefined && next !== undefined && PICTOGRAPH.test(next) && (EMOJI_PART.test(prev) || (prev === VS16 && chars[j - 2] !== undefined && EMOJI.test(chars[j - 2])))) continue;
     if ((c === ZWJ || c === ZWNJ) && joinedBy(prev).some((s) => joinedBy(next).includes(s))) continue;
     out.push(j);
   }
@@ -219,7 +222,6 @@ const OTHER_LATIN = /^\p{Script=Latin}$/u;
 const SYMBOL = /^\p{S}$/u;
 const LETTER = /^\p{L}$/u;
 const CASED = /^[\p{Lu}\p{Ll}\p{Lt}]$/u;
-const PICTOGRAPH = /^\p{Extended_Pictographic}$/u;
 
 // One unsafe character (UNSAFE is global, so it keeps its place between calls).
 const UNSAFE_ONE = new RegExp(UNSAFE.source, 'u');
