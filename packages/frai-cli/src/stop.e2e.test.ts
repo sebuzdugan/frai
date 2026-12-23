@@ -47,7 +47,7 @@ async function slowAgent({ stuckOff = false, onAfterMs = 0, firstOnMs = 0, taskM
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as { port: number };
-  return { url: `http://127.0.0.1:${port}`, switches, inOffRun, askedToSwitch, close: () => { server.closeAllConnections(); server.close(); } };
+  return { url: `http://127.0.0.1:${port}`, switches, inOffRun, askedToSwitch, close: () => { server.closeAllConnections?.(); server.close(); } };
 }
 
 const frai = (cwd: string, args: string[]) => {

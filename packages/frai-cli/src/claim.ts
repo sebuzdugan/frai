@@ -683,7 +683,12 @@ function notASignedFile(file: string): string | null {
   const st = fs.statSync(file);
   if (st.isDirectory()) return `${file} is a folder; name the signed file in it (.frai)`;
   // A pipe, as in `frai verify <(cat a.frai)`, can be read only once: its reader says what is wrong.
-  if (st.isFile() && /^\s*</.test(fs.readFileSync(file, 'utf8').slice(0, 200))) return `${file} is a web page, such as the report for people; name the signed file it was written from (.frai)`;
+  if (!st.isFile()) return null;
+  try {
+    if (/^\s*</.test(fs.readFileSync(file, 'utf8').slice(0, 200))) return `${file} is a web page, such as the report for people; name the signed file it was written from (.frai)`;
+  } catch (e) {
+    return `Could not read ${file}: ${(e as Error).message}`;
+  }
   return null;
 }
 

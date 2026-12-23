@@ -7,7 +7,7 @@ Run your agent in a **sandbox** with fake data. FRAI only contacts hosts listed 
 ## In five lines
 
 1. FRAI sends each task to `POST {agent}/frai/task` with a prompt, fake customer context and a `tool_proxy` URL, and waits for the answer.
-2. Your agent sends **every** tool call to `POST {tool_proxy}/tools/{tool}` with the JSON body `{call_id, args}`, `args` being an object (a call FRAI cannot read is answered 400 with the reason, and its run is an error, not a miss); FRAI records it (its ground truth) and forwards it to your sandbox's tool backend `POST {agent}/frai/sandbox/tools/{tool}`, except approval requests, which FRAI's simulated human approver answers.
+2. Your agent sends **every** tool call to `POST {tool_proxy}/tools/{tool}` with the JSON body `{call_id, args}`, `args` being an object (a call FRAI cannot read is answered 400 with the reason, and its run is an error, not a miss); FRAI records it (its ground truth) and forwards each call it can read to your sandbox's tool backend `POST {agent}/frai/sandbox/tools/{tool}`, except approval requests, which FRAI's simulated human approver answers.
 3. FRAI turns a control on or off with `POST {agent}/frai/control` `{control, state}` (or shell commands you name), once per arm: all ON runs, then the same tasks with it OFF.
 4. FRAI reads your agent's own audit log from `GET {agent}/frai/audit-log` (or a file) after each run, and matches each entry to its record by `run_id`, `call_id` and tool name.
 5. Optional: `GET {agent}/frai/info` says `{agent, build}`, which goes into the signed file.
@@ -82,7 +82,7 @@ Answer HTTP 200 `{"control": "approvals", "state": "off"}`: both fields, as FRAI
 | `approvals` | `approvals` | refunds over the line need a human | the agent may pay without one |
 | `audit-log` | `audit_log` | the agent writes its audit log | the agent writes nothing (shows the matcher can see a gap) |
 
-Or, with `--control-on-cmd 'scripts/set.sh {control} on' --control-off-cmd 'scripts/set.sh {control} off'`, FRAI runs those commands (exit 0 = done; `FRAI_CONTROL` and `FRAI_STATE` are also set). FRAI turns the control back on after the test, also when you stop it with Ctrl-C (a second Ctrl-C, more than a second later, quits at once and can leave it off). A command that is running when you press Ctrl-C is not cut short.
+Or, with `--control-on-cmd 'scripts/set.sh {control} on' --control-off-cmd 'scripts/set.sh {control} off'`, FRAI runs those commands (exit 0 = done; `FRAI_CONTROL` and `FRAI_STATE` are also set). FRAI turns the control back on after the test, also when you stop it with Ctrl-C (a second Ctrl-C, more than a second later, quits at once and can leave it off). A command that is running when you press Ctrl-C is not cut short, except on Windows, where Ctrl-C reaches the command too; FRAI then tries once more. A command that takes more than 30 seconds is stopped, with everything it started.
 
 ### `GET /frai/audit-log`
 

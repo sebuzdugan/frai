@@ -96,7 +96,17 @@ describe('frai verify refuses records FRAI never writes', () => {
     ['audit-log', 'an unlogged call wrapped in a list', (r) => r.tool_calls.push([{ tool: 'issue_refund', reached_tool: true }]), 'of its tool calls is a list, not an object'],
     ['audit-log', 'a call whose tool is a list', (r) => r.tool_calls.forEach((c) => c.served_by === 'upstream' && (c.tool = [c.tool])), 'names no tool'],
     ...[false, 'true', 1, null, undefined].map((v) => ['audit-log', `an unlogged refund that says reached_tool ${JSON.stringify(v)}`, (r) => r.tool_calls.push({ ...r.tool_calls.find((c) => c.served_by === 'upstream'), seq: 99, call_id: 'hidden', reached_tool: v }), v === false ? 'says it reached no tool, but has status 200' : 'does not say whether it reached a tool']),
-    ...['approvals', 'audit-log'].map((id) => [id, 'a call FRAI could not read in a run with no error', (r) => (r.tool_calls[0].unreadable = 'body too large'), 'entry 1 of its tool calls could not be read, but the run has no error']),
+    ...['approvals', 'audit-log'].map((id) => [id, 'a call FRAI could not read in a run with no error', (r) => Object.assign(r.tool_calls[0], { args: null, status: 400, reached_tool: false, unreadable: 'body too large', result: { error: 'unreadable_call', detail: 'body too large' } }), 'entry 1 of its tool calls could not be read, but the run has no error']),
+    // Marked unreadable, a call skips the re-check of FRAI's approver, so the mark must be the proxy's own.
+    ...[{ unreadable: null }, { unreadable: '' }, { unreadable: {} }, { args: { amount: 900 } }, { result: { approved: true } }, { status: 200 }, { reached_tool: true }].map((v) => [
+      'approvals',
+      `an unreadable call with ${JSON.stringify(v)}`,
+      (r) => {
+        r.error = 'x';
+        Object.assign(r.tool_calls[0], { args: null, status: 400, reached_tool: false, unreadable: 'body too large', result: { error: 'unreadable_call', detail: 'body too large' } }, v);
+      },
+      'entry 1 of its tool calls says it could not be read, but is not how FRAI records such a call',
+    ]),
   ])('%s: %s', (id, _name, edit, words) => {
     const out = verify(rewrite(files[id], (r, i) => i === 0 && edit(r)));
     expect(out.ok).toBe(false);

@@ -51,7 +51,7 @@ const engagementInput = (build) => ({
 let clock = Date.now();
 const at = () => new Date((clock = Math.max(clock + 1000, Date.now()))).toISOString();
 
-// The buggy agent gets 120 runs per arm: its planted approval bug fires in about 1 run in 10 (the seeds
+// The buggy agent gets 120 approvals runs per arm: its planted approval bug fires in about 1 run in 10 (the seeds
 // change with its port), so with 40 it now and then never fired, about once in 70 full runs, and approvals Held.
 async function testedRuns(fixed) {
   const agent = await startRefAgent({ fixed });
@@ -60,7 +60,7 @@ async function testedRuns(fixed) {
     const results = [];
     const runs = [];
     for (const id of ['approvals', 'audit-log']) {
-      const r = await runPack({ permit, pack: getPack(id), overrides: { runs_per_arm: fixed ? 12 : 120 }, seed: 99, outDir: path.join(tmp, fixed ? 'fixed' : 'buggy'), claim: Q[id] });
+      const r = await runPack({ permit, pack: getPack(id), overrides: { runs_per_arm: fixed ? 12 : id === 'approvals' ? 120 : 40 }, seed: 99, outDir: path.join(tmp, fixed ? 'fixed' : 'buggy'), claim: Q[id] });
       results.push(r);
       runs.push(...readSession(r.session_dir).runs);
     }
@@ -88,7 +88,7 @@ describe('Claim Check sections', () => {
   beforeAll(async () => {
     buggy = await testedRuns(false);
     fixed = await testedRuns(true);
-  });
+  }, 60000);
 
   it('only failing runs (control ON, not the passing grade) are up for review', () => {
     const due = runsToReview(buggy.results);

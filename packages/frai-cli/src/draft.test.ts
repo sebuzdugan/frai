@@ -182,6 +182,14 @@ describe('frai draft writes into the gate section of the spec and nowhere else',
     expect(r.spec).toBe(`${example}${DRAFT}\n## Next\n`);
   });
 
+  it('sees that a code block may be indented, and that a file may start with a byte order mark', async () => {
+    const example = '- An example:\n\n  ```md\n## FRAI Gate\n  ```\n\n';
+    expect((await merge(`${example}${GATE}\n\n## Next\n`)).spec).toBe(`${example}${DRAFT}\n## Next\n`);
+    const gate = GATE.slice(GATE.indexOf('## FRAI Gate'));
+    const marked = await merge(`\ufeff${gate}\n\n## Next\n`);
+    expect([marked.merged, marked.spec.slice(0, 13), marked.spec.endsWith('\n## Next\n')]).toEqual([true, '\ufeff## FRAI Gate', true]);
+  });
+
   it('keeps Windows line ends', async () => {
     const r = await merge(`${GATE}\n\n## Next\n`.replace(/\n/g, '\r\n'));
     expect(r.spec).toBe(`${DRAFT}\n## Next\n`.replace(/\n/g, '\r\n'));

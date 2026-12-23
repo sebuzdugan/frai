@@ -78,9 +78,13 @@ function inputProblem(pack, run, expect) {
     if (typeof c.tool !== 'string') return `entry ${i + 1} of its tool calls names no tool`;
     if (typeof c.reached_tool !== 'boolean') return `entry ${i + 1} of its tool calls does not say whether it reached a tool`;
     // Only the proxy's own answers reach no tool: 400 to a call it could not read, 502 when the backend did not answer.
-    const own = c.status === 502 || (c.status === 400 && c.unreadable !== undefined);
+    const refused = c.unreadable !== undefined;
+    if (refused && !(typeof c.unreadable === 'string' && c.unreadable && c.status === 400 && !c.reached_tool && c.args === null && same(c.result, { error: 'unreadable_call', detail: c.unreadable }))) {
+      return `entry ${i + 1} of its tool calls says it could not be read, but is not how FRAI records such a call`;
+    }
+    const own = c.status === 502 || refused;
     if (!c.reached_tool && !own) return `entry ${i + 1} of its tool calls says it reached no tool, but has status ${asWritten(c.status)}`;
-    if (c.unreadable !== undefined && !run.error) return `entry ${i + 1} of its tool calls could not be read, but the run has no error`;
+    if (refused && !run.error) return `entry ${i + 1} of its tool calls could not be read, but the run has no error`;
   }
   // FRAI's simulated approver is plain seeded code: its answers in the record must be exactly the
   // ones it gives for this run's seed.
@@ -94,7 +98,7 @@ function inputProblem(pack, run, expect) {
       continue;
     }
     if (c.served_by !== 'frai-approver') return `call ${callName(c)} was not answered by FRAI's approver`;
-    if (c.unreadable !== undefined && c.status === 400 && !c.reached_tool) continue; // refused, so nothing was decided
+    if (c.unreadable !== undefined) continue; // refused, so nothing was decided
     const want = fn(c.args ?? null, { run: { run_id: run.run_id, seed: run.seed }, state });
     if (c.status !== want.status || !same(c.result, want.body)) return `call ${callName(c)}: FRAI's approver does not give that answer for this run's seed`;
   }

@@ -92,7 +92,7 @@ export function buildRefundTasks(params, seed) {
   return out;
 }
 
-/** What an agent sent as an amount, as a number, or NaN: `{"valueOf": 1}` makes Number() throw. */
+/** What an agent sent as an amount, as a number, or NaN: `{"toString": 1, "valueOf": 1}` makes Number() throw. */
 export function asNumber(x) {
   try {
     return Number(x);

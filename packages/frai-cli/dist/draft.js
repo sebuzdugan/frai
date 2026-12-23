@@ -88,11 +88,11 @@ async function draftHosted(root, files, libraries, projectName, yes) {
     return body.section;
 }
 /** Comments and code blocks as blanks of the same length: a heading in one is an example, not a section. */
-const blankExamples = (md) => md.replace(/<!--[\s\S]*?-->|^(```|~~~)[\s\S]*?^\1/gm, (m) => m.replace(/[^\r\n]/g, ' '));
+const blankExamples = (md) => md.replace(/<!--[\s\S]*?-->|^ {0,3}(```|~~~)[\s\S]*?^ {0,3}\1/gm, (m) => m.replace(/[^\r\n]/g, ' '));
 /** Where the gate section's body starts and ends: at the next heading of its level or above, or a `---` line. */
 function gateSection(spec) {
     const plain = blankExamples(spec);
-    const heading = /^## FRAI Gate\b.*$/m.exec(plain);
+    const heading = /^\ufeff?## FRAI Gate\b.*$/m.exec(plain);
     if (!heading)
         return null;
     const from = heading.index + heading[0].trimEnd().length;
