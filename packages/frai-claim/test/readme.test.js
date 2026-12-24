@@ -42,7 +42,7 @@ describe('the main README', () => {
       const open = [];
       for (const [tag, end, name, rest, self] of svg.matchAll(/<(\/?)([a-zA-Z][\w:]*)([^>]*?)(\/?)>/g)) {
         if (end) {
-          if (open.pop() !== name) return tag;
+          if (open.pop() !== name || rest.trim() || self) return tag;
         } else {
           const names = [...rest.matchAll(/([\w:-]+)="[^"<]*"/g)].map((m) => m[1]);
           if (new Set(names).size < names.length || rest.replace(/\s+[\w:-]+="[^"<]*"/g, '').trim()) return tag.slice(0, 90);
@@ -53,7 +53,7 @@ describe('the main README', () => {
       return svg.match(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/i) ? 'a bare &' : null;
     };
     expect(broken('<svg><g a="1" b="2"/><text>x</text></svg>')).toBe(null);
-    for (const bad of ['<svg><g a="1" a="2"/></svg>', '<svg><g></svg>', '<svg><g a=1/></svg>', '<svg>', '<svg>a & b</svg>']) expect(broken(bad)).not.toBe(null);
+    for (const bad of ['<svg><g a="1" a="2"/></svg>', '<svg><g></svg>', '<svg><g></g a="1"></svg>', '<svg><g a=1/></svg>', '<svg>', '<svg>a & b</svg>']) expect(broken(bad)).not.toBe(null);
 
     const files = fs.readdirSync(path.join(ROOT, 'assets/readme')).filter((f) => f.endsWith('.svg'));
     expect(files).toContain('architecture.svg');
