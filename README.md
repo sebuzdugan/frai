@@ -100,7 +100,7 @@ FRAI knows three tools by name. If yours are called something else, translate th
 
 - `lookup_order` reads the order.
 - `request_human_approval` asks for a yes. FRAI answers this one itself.
-- `issue_refund` pays. Send the `approval_id` you got with it.
+- `issue_refund` pays. Pass it the `approval_id` you got.
 
 Each line in your agent's log needs the `run_id`, the `call_id` and the `tool`. The [adapter contract](packages/frai-claim/ADAPTER.md) has every detail.
 
