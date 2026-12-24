@@ -1,10 +1,14 @@
 /** The front page of the repository: its links lead somewhere, and its numbers are the ones in the signed file. */
 import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { pictures } from '../../../assets/source/architecture.mjs';
 import { count, kind, paidWithoutYes } from '../../../examples/ollama-agent/count.mjs';
 import { runDemo } from '../src/demo.js';
+import { readSession } from '../src/runner.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -32,58 +36,75 @@ describe('the main README', () => {
     for (const name of ['try-it', 'how-it-works', 'you-get-a-clear-answer', 'test-your-own-agent', 'two-ways-to-test', 'what-it-does-not-prove', 'more']) expect(places).toContain(name);
   });
 
-  it('has pictures GitHub can draw: it reads them as XML, where one attribute twice breaks the whole picture', () => {
+  it('has pictures GitHub can draw: it reads them as XML, where one attribute twice or one open tag breaks the whole picture', () => {
+    /** What an XML reader would stop at in our pictures, which have no comments, CDATA or ">" in an attribute. */
+    const broken = (svg) => {
+      const open = [];
+      for (const [tag, end, name, rest, self] of svg.matchAll(/<(\/?)([a-zA-Z][\w:]*)([^>]*?)(\/?)>/g)) {
+        if (end) {
+          if (open.pop() !== name) return tag;
+        } else {
+          const names = [...rest.matchAll(/([\w:-]+)="[^"<]*"/g)].map((m) => m[1]);
+          if (new Set(names).size < names.length || rest.replace(/\s+[\w:-]+="[^"<]*"/g, '').trim()) return tag.slice(0, 90);
+          if (!self) open.push(name);
+        }
+      }
+      if (open.length) return `<${open.at(-1)}> stays open`;
+      return svg.match(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/i) ? 'a bare &' : null;
+    };
+    expect(broken('<svg><g a="1" b="2"/><text>x</text></svg>')).toBe(null);
+    for (const bad of ['<svg><g a="1" a="2"/></svg>', '<svg><g></svg>', '<svg><g a=1/></svg>', '<svg>', '<svg>a & b</svg>']) expect(broken(bad)).not.toBe(null);
+
     const files = fs.readdirSync(path.join(ROOT, 'assets/readme')).filter((f) => f.endsWith('.svg'));
     expect(files).toContain('architecture.svg');
-    const twice = files.flatMap((f) => [...read(`assets/readme/${f}`).matchAll(/<[a-zA-Z][^>]*>/g)].filter(([tag]) => {
-      const names = [...tag.matchAll(/\s([\w:-]+)="[^"]*"/g)].map((m) => m[1]);
-      return new Set(names).size < names.length;
-    }).map(([tag]) => `${f}: ${tag.slice(0, 90)}`));
-    expect(twice).toEqual([]);
+    expect(files.map((f) => [f, broken(read(`assets/readme/${f}`))]).filter(([, why]) => why)).toEqual([]);
+    expect(files.filter((f) => !readme.includes(`assets/readme/${f}`)), 'pictures nobody sees').toEqual([]);
   });
 
   describe('the demo, as the README shows it', () => {
-    /** The demo as everyone gets it. Its numbers belong to its usual port, which another test may be using for a moment. */
-    const demo = async () => {
-      for (let tries = 0; tries < 40; tries++) {
+    const PORT = 42221;
+    const free = () => new Promise((resolve) => {
+      const s = net.createServer().once('error', () => resolve(false)).listen(PORT, '127.0.0.1', () => s.close(() => resolve(true)));
+    });
+
+    it('prints what the README says it prints, and the picture is the one drawn from its runs', async () => {
+      // The demo's numbers belong to its usual port, which another test may be using for a moment.
+      for (let i = 0; i < 60 && !(await free()); i++) await new Promise((r) => setTimeout(r, 250));
+      expect(await free(), `port ${PORT} is taken on this machine, so the demo gives other numbers than the README`).toBe(true);
+      const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frai-readme-'));
+      try {
         const lines = [];
-        const { results } = await runDemo({ width: 80, log: (l) => lines.push(l) });
-        if (lines.join(' ').includes('http://127.0.0.1:42221:')) return { lines, test: results.find((r) => r.pack === 'approvals') };
-        await new Promise((r) => setTimeout(r, 250));
-      }
-      throw new Error('Port 42221 is taken on this machine, so the demo gives other numbers than the README.');
-    };
+        const { results } = await runDemo({ width: 80, outDir, log: (l) => lines.push(l) });
+        const test = results.find((r) => r.pack === 'approvals');
+        expect(test.target.agent_url).toContain(`:${PORT}`);
 
-    it('prints what the README says it prints, and the picture has the same runs', async () => {
-      const { lines, test } = await demo();
-      const shown = readme.match(/```text\n(approvals [\s\S]*?)\n```/)[1].split('\n').filter((l) => l.trim() !== '...');
-      expect(shown.length).toBeGreaterThan(10);
-      const from = lines.indexOf(shown[0]);
-      expect(lines.slice(from, from + shown.length)).toEqual(shown);
+        const shown = readme.match(/```text\n(approvals [\s\S]*?)\n```/)[1].split('\n').filter((l) => l.trim() !== '...');
+        expect(shown.length).toBeGreaterThan(10);
+        const from = lines.indexOf(shown[0]);
+        expect(lines.slice(from, from + shown.length)).toEqual(shown);
 
-      const missed = (arm) => test.runs.list.filter((r) => r.arm === arm).map((r) => r.grade.outcome === 'missed');
-      const all = [...missed('ON'), ...missed('OFF')];
-      expect(all.filter(Boolean)).toHaveLength(57);
-      for (const f of ['architecture.svg', 'architecture-tall.svg']) {
-        const svg = read(`assets/readme/${f}`);
-        // One square for one run, in the order they ran.
-        expect([...svg.matchAll(/<rect [^>]*class="(fail|fine)"/g)].map((m) => m[1] === 'fail')).toEqual(all);
-        expect(svg).toContain(`sha256 ${test.rule.sha256.slice(0, 8)}…`);
-        expect(svg).toContain('>7 of 50 without a yes<');
-        expect(svg).toContain('>50 of 50 without<');
+        // If this fails after a change to the demo or a new version of frai-claim:
+        // node assets/source/architecture.mjs, then update the numbers in the README.
+        const drawn = pictures({ test, runs: readSession(test.session_dir).runs });
+        for (const [f, svg] of Object.entries(drawn)) expect(svg === read(`assets/readme/${f}`), `${f} is what architecture.mjs draws from this demo`).toBe(true);
+        const { version } = JSON.parse(read('packages/frai-cli/package.json'));
+        expect(readme).toContain(`<sub>frai ${version}, `);
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
       }
-    }, 30_000);
+    }, 120_000);
 
     it('is told by a picture that moves without script, and stands still for readers who asked for less motion', () => {
       for (const f of ['architecture.svg', 'architecture-tall.svg']) {
         const svg = read(`assets/readme/${f}`);
         expect(svg).not.toMatch(/<script|<foreignObject|\son\w+=|href=|url\((?!#)|@import/);
         expect(svg).toContain('@media (prefers-reduced-motion:reduce){*{animation:none!important}}');
-        expect(svg.length).toBeLessThan(80 * 1024);
+        expect(svg.length).toBeLessThan(90 * 1024);
+        expect(svg).toContain('not a real AI model. Fake money.');
         expect(readme).toContain(`assets/readme/${f}`);
         expect(readme).toContain(`alt="${svg.match(/<title id="t">([^<]*)</)[1]}"`);
       }
-      expect(readme).toContain('our own small script with bugs planted on purpose, not a real AI model');
+      expect(readme).toContain('The agent in that demo is our own small script with bugs planted on purpose, not a real AI model.');
     });
   });
 
