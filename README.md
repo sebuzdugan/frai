@@ -3,7 +3,7 @@
 <img src="assets/readme/title-light.svg" width="600" alt="FRAI. Does your AI agent keep its promises?">
 </picture></a></p>
 
-<p align="center">FRAI runs your agent 100 times with fake customers, and counts how often it breaks a rule, like paying a refund that no human approved.</p>
+<p align="center">FRAI runs your agent 100 times with fake customers and counts how often it breaks a rule.</p>
 
 <p align="center">
 <a href="https://www.npmjs.com/package/frai"><img src="https://img.shields.io/npm/v/frai?label=npm&labelColor=0f1210&color=1e6b45" alt="Version on npm"></a>
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-<a href="https://frai.cc">Website</a> · <a href="docs/guide.md">Guide</a> · <a href="examples/claim-kit-agent">Example agent</a> · <a href="examples/ollama-agent">Real AI test</a> · <a href="https://x.com/frai_cc">X</a>
+<a href="https://frai.cc">Website</a> · <a href="docs/guide.md">Guide</a> · <a href="examples/claim-kit-agent">Example&nbsp;agent</a> · <a href="examples/ollama-agent">Real&nbsp;AI&nbsp;test</a> · <a href="https://x.com/frai_cc">X</a>
 </p>
 
 <p align="center"><a name="how-it-works"></a><picture>
@@ -27,7 +27,7 @@
 npx frai demo
 ```
 
-<a name="try-it"></a>Needs only Node 18 or newer. No API key, no signup. The demo agent has bugs planted on purpose, so it fails. Part of what you see:
+<a name="try-it"></a>No API key, no signup. The demo agent has bugs planted on purpose, so it fails. In short:
 
 <p align="center"><picture>
 <source media="(max-width: 767px)" srcset="assets/readme/demo-tall.svg">
