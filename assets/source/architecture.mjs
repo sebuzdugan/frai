@@ -114,8 +114,12 @@ const architecture = (L, demo) => {
   const record = (n, at, rows, colour, till) => {
     const when = [[at.look + 0.25, at.look + 0.6], [at.ask + 0.35, at.answer + 0.3], [at.pay + 0.4, at.pay + 0.85]];
     const word = (x, y, s, fill, from, end = '') => `<text class="mono${till ? ' now' : ''}" x="${x}" y="${y}" font-size="${phone ? 13 : 12.6}" fill="${fill}"${end} ${during(from, till)}>${s}</text>`;
-    return `<text${till ? ' class="now"' : ''} x="${px + 18}" y="${py + 62}" font-size="14" fill="${TERM.soft}" ${during(at.say, till)}>Run ${n} of ${demo.on.length}</text>`
-      + rows.map(([tool, euro, got], i) => word(px + 18, rowsAt[i], tool, TERM.ink, when[i][0]) + (euro ? word(px + (phone ? 218 : 192), rowsAt[i], euro, TERM.ink, when[i][0]) : '') + word(px + pw - 18, rowsAt[i], got, i ? colour : TERM.soft, when[i][1], ' text-anchor="end"')).join('');
+    // While the approval step is off, run 10 steps back: it was a run with the step on.
+    const away = [[offAt - 0.6, IN], [offAt - 0.45, 'opacity:.25'], [verdictAt + 0.4, 'opacity:.25'], [verdictAt + 0.55, IN]];
+    const label = (words, how, now) => `<text${now ? ' class="now"' : ''} x="${px + 18}" y="${py + 62}" font-size="14" fill="${TERM.soft}" ${how}>${words}</text>`;
+    const name = `Run ${n} of ${demo.on.length}`;
+    return (till ? label(name, during(at.say, till), true) : label(name, frames([[0, OUT], [at.say, OUT], [at.say + 0.12, IN], [offAt - 0.6, IN], [offAt - 0.45, OUT], [verdictAt + 0.4, OUT], [verdictAt + 0.55, IN], [END - 0.35, IN], [END, OUT]])) + label(`${demo.off.length} more, with the step off`, during(offAt - 0.4, verdictAt + 0.3), true))
+      + `<g${till ? '' : ` ${frames([[0, IN], ...away, [END, IN]])}`}>${rows.map(([tool, euro, got], i) => word(px + 18, rowsAt[i], tool, TERM.ink, when[i][0]) + (euro ? word(px + (phone ? 218 : 192), rowsAt[i], euro, TERM.ink, when[i][0]) : '') + word(px + pw - 18, rowsAt[i], got, i ? colour : TERM.soft, when[i][1], ' text-anchor="end"')).join('')}</g>`;
   };
   const frai = `<rect class="term" x="${px}" y="${py}" width="${pw}" height="${ph}" rx="18"/>${logo(px + 18, py + 17, 19)}<text class="bold" x="${px + 44}" y="${py + 33}" font-size="17" fill="#fff">FRAI</text><text x="${px + pw - 18}" y="${py + 32}" font-size="14" fill="${TERM.soft}" text-anchor="end">records every call</text>${record(2, good, demo.good, TERM.pass, bad.say - 0.25)}${record(10, bad, demo.bad, TERM.fail)}`;
 
@@ -140,7 +144,7 @@ const architecture = (L, demo) => {
     return `<text class="ink bold" x="${x}" y="${y}" font-size="15">${name}</text><text class="${tone === 'fail' ? 'fail bold' : 'soft'}" x="${(x + wide).toFixed(1)}" y="${y}" font-size="15" text-anchor="end" ${during(from + 1.4)}>${words}</text>`
       + list.map((missed, i) => { const [cx, cy] = [x + (i % 25) * (s + gap) + s / 2, y + 13 + Math.floor(i / 25) * (s + gap) + s / 2]; const box = `x="${-s / 2}" y="${-s / 2}" width="${s}" height="${s}" rx="2.6"`; return `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)})"><rect class="slot" x="${0.75 - s / 2}" y="${0.75 - s / 2}" width="${s - 1.5}" height="${s - 1.5}" rx="2"/><rect class="${missed ? tone : 'ink'}" ${box} ${pop(first[i] ?? from + i * 0.028)}/></g>`; }).join('');
   };
-  const counts = row(on, 'Approval step on', demo.on, 'fail', `${reds(demo.on)} paid without a yes`, manyAt, { 1: good.done, 9: bad.done }) + row(off, 'Approval step off', demo.off, 'off', `${reds(demo.off)} without`, offAt);
+  const counts = row(on, 'Approval step on', demo.on, 'fail', `${reds(demo.on)} paid without a yes`, manyAt, { 1: good.done, 9: bad.done }) + row(off, 'Approval step off', demo.off, 'off', `${reds(demo.off)} paid without a yes`, offAt);
   const foot = L.foot.map(([x, y, words]) => `<text class="soft" x="${x}" y="${y}" font-size="13.5" text-anchor="middle">${words}</text>`).join('');
 
   const title = `How FRAI works. A fake customer asks your AI agent for a €900 refund. Every tool call the agent makes goes through FRAI, which records it. A fake human answers the approval requests, and your own tools do the rest with fake data. FRAI counts ${demo.on.length} runs with your agent’s approval step on and ${demo.off.length} with it off. In npx frai demo, ${reds(demo.on)} runs paid without a yes, so the promise “A human approves every refund over €500” fails. The demo’s agent is a small script with planted bugs, not a real AI model.`;

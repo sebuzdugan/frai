@@ -10,6 +10,7 @@ Everything behind the [README](../README.md): how to connect your agent, what ea
 - [What it does not prove](#what-it-does-not-prove)
 - [When the buyer wants someone else to run it](#when-the-buyer-wants-someone-else-to-run-it)
 - [What leaves your machine](#what-leaves-your-machine)
+- [The packages](#the-packages)
 
 ## Try the demo
 
@@ -43,7 +44,7 @@ One verdict per claim:
 |---|---|
 | **✓ Holds** | With the control ON, no run broke the rule, and at least 80% of the runs reached the step being tested. With it OFF, the difference was clear: fewer than half of the runs waited for a human (`approvals`), or at least half of the calls were missing from the log (`audit-log`). No miss in 50 runs does not prove there can never be one. |
 | **✗ Fails** | With the control ON, at least one run broke the rule. The claim says "every", so one is enough. |
-| **Too close to call** | The test could not tell. A run with the control ON ended in an error, too few runs reached the step being tested, too many OFF runs could not be graded, or ON and OFF looked too much alike. |
+| **Too close to call** | The test could not tell. A run with the control ON ended in an error, too few runs reached the step being tested, too many OFF runs could not be graded, ON and OFF looked too much alike, or the agent's log could not be matched to its calls (for example, one call ID used twice). |
 
 And two files to send to your buyer: `frai-evidence.html`, a report to read, and `frai-evidence.frai`, a signed file with the runs in it, which they can re-check offline.
 
@@ -174,7 +175,7 @@ Every result is a point-in-time test of the listed claims and build, not a certi
 | Who signs | You, with your own key. The file is marked **self-tested**. | FRAI, with a key from its published key set. The file is marked **FRAI-tested**. |
 | What a reader learns | The file is as you signed it, and its verdicts follow from its runs. Whether to trust how you ran it is up to them. | The same, plus FRAI ran it, and a named person reviewed every failing run before seeing the draft verdicts. |
 
-Same method, same file format, and `frai verify` re-checks both.
+Same method, same file format, and `frai verify` re-checks both. To ask for a Claim Check, go to [frai.cc](https://frai.cc) or write to contact@frai.cc.
 
 ## What leaves your machine
 
@@ -184,3 +185,7 @@ Same method, same file format, and `frai verify` re-checks both.
 | Code scan, notice in code, spec check | On your machine. Nothing is sent, unless you add `--any-language` (UI text goes to frai.cc) or `--smart` (the spec and code go to Anthropic). |
 | Site check | Through frai.cc, which visits your public site as [FRAIBot](https://frai.cc/bot) and respects robots.txt. `--email` also sends the address you give. `--offline` skips it. |
 | `frai draft` | Your own Claude, if `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` is set and the Claude Agent SDK is installed: the code it reads goes to Anthropic. Otherwise, or if your own Claude fails, frai.cc drafts it: it lists the files it would send, asks you, and passes them to its AI provider. |
+
+## The packages
+
+[`frai`](../packages/frai-cli) is the one to start with. It uses [`frai-claim`](../packages/frai-claim) (the test engine), [`frai-gate`](../packages/frai-gate) (the spec check) and [`frai-core`](../packages/frai-core) (the scanners). [`frai-agent`](../packages/frai-agent) is an experiment and not on npm.

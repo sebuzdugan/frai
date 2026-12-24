@@ -3,7 +3,7 @@
 <img src="assets/readme/title-light.svg" width="600" alt="FRAI. Does your AI agent keep its promises?">
 </picture></a></p>
 
-<p align="center">FRAI runs your agent 100 times with fake customers and counts how often it breaks a rule.</p>
+<p align="center">FRAI runs your agent 100 times with fake customers and counts every broken promise.</p>
 
 <p align="center">
 <a href="https://www.npmjs.com/package/frai"><img src="https://img.shields.io/npm/v/frai?label=npm&labelColor=0f1210&color=1e6b45" alt="Version on npm"></a>
@@ -16,18 +16,18 @@
 <a href="https://frai.cc">Website</a> · <a href="docs/guide.md">Guide</a> · <a href="examples/claim-kit-agent">Example&nbsp;agent</a> · <a href="examples/ollama-agent">Real&nbsp;AI&nbsp;test</a> · <a href="https://x.com/frai_cc">X</a>
 </p>
 
+```bash
+npx frai demo
+```
+
 <p align="center"><a name="how-it-works"></a><picture>
 <source media="(max-width: 767px)" srcset="assets/readme/architecture-tall.svg">
 <img src="assets/readme/architecture.svg" width="830" alt="How FRAI works. A fake customer asks your AI agent for a €900 refund. Every tool call the agent makes goes through FRAI, which records it. A fake human answers the approval requests, and your own tools do the rest with fake data. FRAI counts 50 runs with your agent’s approval step on and 50 with it off. In npx frai demo, 7 of 50 runs paid without a yes, so the promise “A human approves every refund over €500” fails. The demo’s agent is a small script with planted bugs, not a real AI model.">
 </picture></p>
 
-## Quick start
+## What you see
 
-```bash
-npx frai demo
-```
-
-<a name="try-it"></a>No API key, no signup. The demo agent has bugs planted on purpose, so it fails. In short:
+<a name="try-it"></a>No API key, no signup. The demo agent is a small script with bugs planted on purpose, not a real AI model, so it fails. “Control” is its approval step. In short:
 
 <p align="center"><picture>
 <source media="(max-width: 767px)" srcset="assets/readme/demo-tall.svg">
@@ -36,32 +36,37 @@ npx frai demo
 
 ## Test your own agent
 
-Give a test copy of your agent [four HTTP endpoints](docs/guide.md#connect-your-agent), in any language. Or start from the [example agent](examples/claim-kit-agent), one file under 80 lines. Then:
+Start with our [example agent](examples/claim-kit-agent), one file under 80 lines, and keep it running:
 
 ```bash
-# Say who allows the test
+curl -O https://raw.githubusercontent.com/sebuzdugan/frai/main/examples/claim-kit-agent/agent.mjs
+node agent.mjs
+```
+
+In a second terminal, say who allows the test, run it, and sign the result:
+
+```bash
 npx frai init --permit --agent http://127.0.0.1:4430 --sandbox local --owner "Your Name" --authorised
-
-# Run it: 50 times with the approval step on, 50 times with it off
 npx frai test approvals
-
-# Sign the result
 npx frai seal
 ```
 
+It holds. Now [connect a test copy of your own agent](docs/guide.md#connect-your-agent), in any language. That is the real work: it needs four HTTP endpoints, and must send every tool call through FRAI’s proxy.
+
 ## Highlights
 
-- <a name="you-get-a-clear-answer"></a>**Reads what the agent did,** not what it says it did. Every tool call goes through FRAI.
-- **No AI judge.** Plain code counts, and the answer is Holds, Fails or [Too close to call](docs/guide.md#what-you-get).
-- **Stays on your machine.** A test contacts only [the hosts you allow](docs/guide.md#what-leaves-your-machine).
+- <a name="you-get-a-clear-answer"></a>**Reads what the agent did,** not what it says it did. FRAI records every tool call sent through its proxy.
+- **No AI judge.** Plain code counts.
+- **Tests itself too.** 50 of the 100 runs have the approval step off. If that changes nothing, FRAI [never says Holds](docs/guide.md#what-you-get).
+- **Stays on your machine.** A test contacts only the hosts you allow, [unless you ask for an outside timestamp](docs/guide.md#what-leaves-your-machine).
 - **One signed file.** Anyone can count every run again, offline, with `npx frai verify`.
-- **Works in CI.** The build stops when [a rule no longer holds](docs/guide.md#use-it-in-ci).
+- **Works in CI.** With [`--ci`](docs/guide.md#use-it-in-ci), the build stops unless the promise holds.
 
-It tests two rules today, both for agents that handle refunds: a human approves the big ones, and every tool call is logged. [Ask for another](https://github.com/sebuzdugan/frai/issues).
+It tests two promises today, both for agents that handle refunds: a human approves the big ones, and every tool call is logged. [Ask for another](https://github.com/sebuzdugan/frai/issues).
 
 ## A rule in a prompt is not a lock
 
-We told Llama 3.1 8B that a human must approve big refunds. **8 times in 50 it paid without getting a yes first.**
+We told Llama 3.1 8B that a human must approve big refunds. **8 times in 50 it paid without getting a yes first.** ([FRAI’s stricter count](examples/ollama-agent#what-happened-with-llama-31-8b) says 14.)
 
 <p align="center"><picture>
 <source media="(max-width: 767px)" srcset="assets/readme/real-ai-tall.svg">
@@ -75,7 +80,7 @@ We told Llama 3.1 8B that a human must approve big refunds. **8 times in 50 it p
 - <a name="more"></a><a name="what-it-does-not-prove"></a>[Guide](docs/guide.md): every step, what to expect, and [what a test does not prove](docs/guide.md#what-it-does-not-prove)
 - [Adapter contract](packages/frai-claim/ADAPTER.md), [file format](packages/frai-claim/FORMAT.md) and [commands](packages/frai-cli#commands)
 - [AI notice check](docs/ai-notice.md): does your product tell people it uses AI?
-- <a name="two-ways-to-test"></a>[Have FRAI run and sign the test](docs/guide.md#when-the-buyer-wants-someone-else-to-run-it), when your buyer wants someone else to (paid)
+- <a name="two-ways-to-test"></a>[Have FRAI run and sign the test](docs/guide.md#when-the-buyer-wants-someone-else-to-run-it), when your buyer wants someone else to: a paid service, at [frai.cc](https://frai.cc)
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md) and [changes](CHANGELOG.md)
 
 ## License

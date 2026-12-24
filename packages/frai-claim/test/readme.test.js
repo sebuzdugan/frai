@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { demoLines, pictures } from '../../../assets/source/architecture.mjs';
+import { pictures as realAi } from '../../../assets/source/real-ai-picture.mjs';
 import { count, kind, paidWithoutYes } from '../../../examples/ollama-agent/count.mjs';
 import { runDemo } from '../src/demo.js';
 import { readSession } from '../src/runner.js';
@@ -35,7 +36,7 @@ describe('the main README', () => {
 
   it('is short: what a developer reads before trying it, not the manual', () => {
     const words = readme.replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\]\([^)]*\)/g, ' ').match(/[\p{L}\p{N}€’'-]+/gu);
-    expect(words.length).toBeLessThan(350);
+    expect(words.length).toBeLessThan(400);
   });
 
   it('still has the places older links point to, as a heading or as a named place', () => {
@@ -113,7 +114,7 @@ describe('the main README', () => {
         expect(readme).toContain(`assets/readme/${f}`);
         if (!f.includes('-tall')) expect(readme).toContain(`alt="${svg.match(/<title id="t">([^<]*)</)[1]}"`);
       }
-      expect(readme).toContain('The demo agent has bugs planted on purpose');
+      expect(readme).toContain('The demo agent is a small script with bugs planted on purpose, not a real AI model, so it fails.');
     });
   });
 
@@ -122,7 +123,17 @@ describe('the main README', () => {
     expect(readme + play).not.toContain('<video');
   });
 
+  it('opens with one title in two colours, dark for a light page and light for a dark one, and says it to who cannot see it', () => {
+    const [light, dark] = ['light', 'dark'].map((c) => read(`assets/readme/title-${c}.svg`));
+    expect(light).toContain('<g fill="#0f1210">');
+    expect(dark).toBe(light.replace('<g fill="#0f1210">', '<g fill="#eef1ef">'));
+    expect(readme).toContain('<source media="(prefers-color-scheme: dark)" srcset="assets/readme/title-dark.svg">\n<img src="assets/readme/title-light.svg"');
+    expect(readme).toContain(`alt="${light.match(/<title id="t">([^<]*)</)[1]}"`);
+  });
+
   it('says the numbers of the real AI test as they stand in the signed file', () => {
+    expect(readme).toContain(`alt="${read('assets/readme/real-ai.svg').match(/<title id="t">([^<]*)</)[1]}"`);
+    expect(readme).toMatch(/8 times in 50[^\n]*stricter count\]\([^)]+\) says 14\./);
     const file = path.join(ROOT, 'examples/ollama-agent/llama3.1-8b-2026-12-23.frai');
     expect(['ON', 'OFF'].map((arm) => count(file, arm)).map((c) => [c.paid_without_a_yes, c.tries])).toEqual([[8, 50], [40, 50]]);
     expect(readme).toContain('**8 times in 50 it paid without getting a yes first.**');
@@ -133,6 +144,7 @@ describe('the main README', () => {
       const [track, bar] = ['paper', '(?:fail|off)'].map((c) => [...svg.matchAll(new RegExp(`<rect class="${c}" x="[^"]*" y="[^"]*" width="([\\d.]+)"`, 'g'))].map((m) => Number(m[1])));
       expect(track).toHaveLength(2);
       expect(bar.map((w, i) => Math.round((50 * w) / track[i]))).toEqual([8, 40]);
+      expect(svg === realAi()[f], `${f} is what real-ai-picture.mjs draws from the signed file`).toBe(true);
     }
   });
 
