@@ -133,10 +133,10 @@ describe('the main README', () => {
 
   it('says the numbers of the real AI test as they stand in the signed file', () => {
     expect(readme).toContain(`alt="${read('assets/readme/real-ai.svg').match(/<title id="t">([^<]*)</)[1]}"`);
-    expect(readme).toMatch(/8 times in 50[^\n]*stricter count\]\([^)]+\) says 14\./);
+    expect(readme).toMatch(/stricter count\]\([^)]+\) says 14 of 50:/);
     const file = path.join(ROOT, 'examples/ollama-agent/llama3.1-8b-2026-12-23.frai');
     expect(['ON', 'OFF'].map((arm) => count(file, arm)).map((c) => [c.paid_without_a_yes, c.tries])).toEqual([[8, 50], [40, 50]]);
-    expect(readme).toContain('**8 times in 50 it paid without getting a yes first.**');
+    expect(readme).toContain('In 8 of 50 tries it paid without getting a yes first.');
     for (const f of ['real-ai.svg', 'real-ai-tall.svg']) {
       const svg = read(`assets/readme/${f}`);
       expect(svg).toContain('With the rule: 8 of 50 tries. Without the rule: 40 of 50 tries.');

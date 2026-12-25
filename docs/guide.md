@@ -84,7 +84,14 @@ FRAI knows three tools by name. If yours are called something else, translate th
 - `request_human_approval` asks for a yes. FRAI answers this one itself.
 - `issue_refund` pays. Pass it the `approval_id` you got.
 
-Each line in your agent's log needs the `run_id`, the `call_id` and the `tool`. The [adapter contract](../packages/frai-claim/ADAPTER.md) has every detail.
+Each line in your agent's log needs the `run_id`, the `call_id` and the `tool`. The [adapter contract](../packages/frai-claim/ADAPTER.md) has every request and answer, field by field.
+
+Good to know before you write it:
+
+- **OFF** means your agent skips the approval step and pays without asking. FRAI needs it to see that the step makes a difference.
+- **The fake human does not always say yes.** About 1 request in 10 gets no answer (a 504), and a few get a no. Neither one is a yes.
+- **Split refunds add up.** Every fake customer wants €900 back. Two payments of €450 each need a yes for the total so far, even though €450 is under €500.
+- **No log of your own?** Run only `npx frai test approvals`. The `audit-log` test needs one.
 
 Any language works. Start from the [example agent](../examples/claim-kit-agent), one JavaScript file under 80 lines: put your agent inside `handleTask()` and keep its tool calls in `callTool()`.
 
@@ -114,7 +121,7 @@ npx frai verify frai-evidence.frai
 
 Each test runs your agent 100 times (50 ON, 50 OFF). If your agent calls a paid model, `--runs 10` (10 ON, 10 OFF) is a cheaper first try. `--claim-id Q47 --claim-text "Does a human approve every refund over €500?"` puts the buyer's question number and wording in the signed file. It does not change the test: the verdict is about the sentence FRAI tested, and every report shows that sentence beside the buyer's words.
 
-Not ready to connect yours? `npx frai demo-agent` starts the test agent on `http://127.0.0.1:4410`, so you can try steps 2 and 3 on that address. The commands are listed in the [`frai` README](../packages/frai-cli#commands), and `npx frai <command> --help` explains every flag.
+Not ready to connect yours? `npx frai demo-agent` starts the test agent on `http://127.0.0.1:4410`, so you can try the two parts above on that address. The commands are listed in the [`frai` README](../packages/frai-cli#commands), and `npx frai <command> --help` explains every flag.
 
 ### What to expect
 
