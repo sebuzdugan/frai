@@ -14,7 +14,7 @@ npx frai init                 # add the check to every pull request
 
 - **Code.** Finds AI libraries and model calls, then the sentence in your UI that tells people, with the file and line.
 - **Site.** Reads your homepage and policy pages like a visitor, and opens the chat widget to read what it says first.
-- **Spec.** `FRAI-SPEC.md` asks seven questions. `frai draft` answers what your code shows and writes `NEEDS HUMAN INPUT: <question>` for the rest. The check blocks until a person answers.
+- **Spec.** `FRAI-SPEC.md` asks seven questions. `frai draft` answers what your code shows and writes `NEEDS HUMAN INPUT: <question>` for the rest. The check blocks until a person answers. `npx skills add sebuzdugan/frai-skills` teaches a coding agent to write one.
 
 Why it matters: since 2 August 2026, the [EU AI Act's transparency rules](https://digital-strategy.ec.europa.eu/en/factpages/quick-facts-transparency-rules-ai-systems) say people must be told when they are dealing with an AI system.
 

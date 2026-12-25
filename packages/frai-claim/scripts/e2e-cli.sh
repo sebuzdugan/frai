@@ -294,10 +294,11 @@ for DOC in README.md docs/guide.md packages/frai-cli/README.md; do
     cd "$APP" && rm -rf "$WORK/readme"
   done
   if [ "$DOC" = README.md ]; then
-    # It quotes the demo at 80 columns, and a pipe gets 100: test/readme.test.js compares it line by line.
+    # It shows the demo in a picture, at 80 columns, and a pipe gets 100: test/readme.test.js compares it line by line.
     grep -q "127.0.0.1:42221" "$WORK/readme-demo.txt" || { echo "SKIP  $DOC: port 42221 is taken, so frai demo prints other counts than the ones it quotes"; continue; }
     WAITED="$(grep -E '^  Control ON +[0-9]+ of [0-9]+ runs waited for a human, [0-9]+ paid without one$' "$WORK/readme-demo.txt")"
-    [ -n "$WAITED" ] && grep -qFx "$WAITED" "$REPO/$DOC" && ok "$DOC: the count it quotes is what frai demo prints" || bad "$DOC: does not quote the count frai demo prints ($WAITED)"
+    WAITED="${WAITED##*ON   }"
+    [ -n "$WAITED" ] && grep -qF "$WAITED" "$REPO/$DOC" && grep -qF ">$WAITED<" "$REPO/assets/readme/demo.svg" && ok "$DOC: the count it shows is what frai demo prints" || bad "$DOC: does not show the count frai demo prints ($WAITED)"
   elif grep -q "127.0.0.1:42221" "$WORK/readme-demo.txt"; then
     QUOTED="$(in_blocks text "$REPO/$DOC" | grep -vE '^ *\.\.\.$')"
     MISSING="$(printf '%s\n' "${QUOTED:-(no demo output quoted)}" | grep -vFx -f "$WORK/readme-demo.txt")"
