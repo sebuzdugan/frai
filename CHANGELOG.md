@@ -4,9 +4,9 @@ Changes by package and release, with release dates.
 
 ## frai 1.4.1 and frai-claim 0.2.1 (28 December 2026)
 
-- **frai-claim:** a self-tested file now says "FRAI did not run it and does not vouch for it", and so do its report and `frai verify`. It said "did not run or review it", which is not true for a developer who asked FRAI for help. Files made before still check out. frai 1.4.0 and older refuse the new sentence, so check a new file with `npx frai@latest verify`.
+- **frai-claim:** a self-tested file now says "FRAI did not run it and does not vouch for it", and so do its report and `frai verify`. It said "did not run or review it", which is not true for a developer who asked FRAI for help. Files made before still check out. An install that still has frai-claim 0.2.0 refuses the new sentence, so check a new file with `npx frai@latest verify`.
 - **frai-claim:** `buildManifest` refuses an engagement, review or previous section in a self-tested file. They are reserved for `frai-tested` files (FORMAT.md, section 7).
-- **Demo:** `npx frai demo` counts other runs than 1.4.0 did: 42 of 50 waited for a human and 8 paid without one, where it was 43 and 7. The version of frai-claim is part of the rule, and the runs are drawn from the rule. The test agent, its two planted bugs and the grading are the same.
+- **Demo:** with frai-claim 0.2.1, `npx frai demo` counts other runs than with 0.2.0: 42 of 50 waited for a human and 8 paid without one, where it was 43 and 7. The version of frai-claim is part of the rule, and the runs are drawn from the rule. The test agent, its two planted bugs and the grading are the same.
 - **Docs:** FRAI does not sign files for clients. With or without paid help, you run the test and you sign the file. The `frai-tested` label stays in the format, reserved.
 
 ## frai 1.4.0 (23 December 2026)

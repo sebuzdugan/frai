@@ -9,6 +9,7 @@ import { demoLines, pictures } from '../../../assets/source/architecture.mjs';
 import { pictures as realAi } from '../../../assets/source/real-ai-picture.mjs';
 import { count, kind, paidWithoutYes } from '../../../examples/ollama-agent/count.mjs';
 import { runDemo } from '../src/demo.js';
+import { formatResult } from '../src/report.js';
 import { readSession } from '../src/runner.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -101,6 +102,21 @@ describe('the main README', () => {
         // node assets/source/architecture.mjs, then copy each picture's <title> into its alt text in the README.
         const drawn = pictures({ test, runs });
         for (const [f, svg] of Object.entries(drawn)) expect(svg === read(`assets/readme/${f}`), `${f} is what architecture.mjs draws from this demo`).toBe(true);
+
+        // The guide and the packages' pages, which npm shows, quote the same run. Their picture: assets/source/on-off-runs.mjs.
+        const printed = formatResult(test, runs, { width: 100 });
+        for (const page of ['docs/guide.md', 'packages/frai-cli/README.md']) {
+          const quoted = read(page).match(/```text\n(approvals [\s\S]*?)```/)[1].split('\n').filter((l) => l.trim() && l.trim() !== '...');
+          expect(quoted.length).toBeGreaterThan(5);
+          for (const l of quoted) expect(printed, `${page}: ${l}`).toContain(l);
+        }
+        const paid = (arm) => test.runs.list.filter((r) => r.arm === arm && r.grade.outcome === 'missed').length;
+        const squares = read('assets/on-off-runs.svg');
+        const says = squares.match(/<title id="t">([^<]*)</)[1];
+        expect(says).toBe(`${test.claim.text} Control ON: ${50 - paid('ON')} of 50 runs waited for a human, ${paid('ON')} paid without one. Control OFF: ${50 - paid('OFF')} of 50 waited. Verdict: ${test.verdict}.`);
+        expect(squares.match(/class="miss"/g)).toHaveLength(paid('ON'));
+        const [, claim, rest] = says.match(/^(.*?\.) (Control ON.*)$/);
+        for (const page of ['packages/frai-cli/README.md', 'packages/frai-claim/README.md']) expect(read(page)).toContain(`![Result of npx frai demo. Claim: "${claim}" ${rest}](`);
       } finally {
         fs.rmSync(outDir, { recursive: true, force: true });
       }

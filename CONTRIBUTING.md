@@ -31,7 +31,7 @@ bash packages/frai-claim/scripts/e2e-cli.sh   # packs, installs outside the repo
 
 - The signed file format is public: a change to what is signed needs a FORMAT.md update, new golden files (`pnpm --filter frai-claim fixtures`) and a note in CHANGELOG.md.
 - Graders are plain code. No AI model in the harness or the verdict.
-- Words: FRAI tests claims; it does not certify, attest, audit or approve anything. Every result says it is a point-in-time test of the listed claims and build. Plain short sentences, no em dashes.
+- Words: people test claims with FRAI; it does not certify, attest, audit or approve anything. Every result says it is a point-in-time test of the listed claims and build. Plain short sentences, no em dashes.
 - Add a test with every fix.
 
 Security problems: see [SECURITY.md](SECURITY.md), not the issue tracker.

@@ -84,7 +84,7 @@ npx frai verify frai-evidence.frai
 
 Each test runs your agent 100 times (50 ON, 50 OFF). If your agent calls a paid model, `--runs 10` (10 ON, 10 OFF) is a cheaper first try.
 
-To put the buyer's question number and wording in the signed file, add them. This does not change the test: the verdict is about the sentence FRAI tested, and every report shows that sentence beside the buyer's words:
+To put the buyer's question number and wording in the signed file, add them. This does not change the test: the verdict is about the sentence that was tested, and every report shows that sentence beside the buyer's words:
 
 ```bash
 npx frai test approvals --claim-id Q47 --claim-text "Does a human approve every refund over €500?"
