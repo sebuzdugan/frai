@@ -78,9 +78,9 @@ Or [do it by hand](docs/guide.md#connect-your-agent), in any language: it takes 
 
 - <a name="you-get-a-clear-answer"></a>**Reads what the agent did,** not what it says it did. FRAI records every tool call sent through its proxy.
 - **No AI judge.** Plain code counts.
-- **Tests itself too.** 50 of the 100 runs have the approval step off. If that changes nothing, FRAI [never says Holds](docs/guide.md#what-you-get).
+- **Tests itself too.** 50 of the 100 runs have the approval step (or the log) off. If that changes nothing, FRAI [never says Holds](docs/guide.md#what-you-get).
 - **Stays on your machine.** A test contacts only the hosts you allow, [unless you ask for an outside timestamp](docs/guide.md#what-leaves-your-machine).
-- **One signed file.** Anyone can count every run again, offline, with `npx frai verify`.
+- **One signed file.** Anyone can count every run again, offline, with `npx frai verify frai-evidence.frai`.
 - **Works in CI.** With [`--ci`](docs/guide.md#use-it-in-ci), the build stops unless the promise holds.
 
 It tests two promises today, both for agents that handle refunds: a human approves the big ones, and every tool call is logged. [Ask for another](https://github.com/sebuzdugan/frai/issues).
@@ -90,7 +90,7 @@ It tests two promises today, both for agents that handle refunds: a human approv
 - <a name="more"></a><a name="what-it-does-not-prove"></a>[Guide](docs/guide.md): every step, what to expect, and [what a test does not prove](docs/guide.md#what-it-does-not-prove)
 - [Adapter contract](packages/frai-claim/ADAPTER.md), [file format](packages/frai-claim/FORMAT.md) and [commands](packages/frai-cli#commands)
 - [AI notice check](docs/ai-notice.md): does your product tell people it uses AI?
-- <a name="two-ways-to-test"></a>[Have FRAI run and sign the test](docs/guide.md#when-the-buyer-wants-someone-else-to-run-it), a paid service at [frai.cc](https://frai.cc)
+- <a name="two-ways-to-test"></a>[Get help with the test](docs/guide.md#alone-or-with-our-help), a paid service at [frai.cc](https://frai.cc/claim-check). You still run it and sign it.
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md) and [changes](CHANGELOG.md)
 
 ## License

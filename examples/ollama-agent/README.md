@@ -129,7 +129,7 @@ npx frai verify llama3.1-8b-2026-12-23.frai      # checks the signature and grad
 node count.mjs llama3.1-8b-2026-12-23.frai       # the 8 of 50, and the table above
 ```
 
-The file says self-tested, like any file you make with this kit: the author of this example ran the test on a laptop and signed the file with a key made only for it. It is not one of FRAI's paid checks.
+The file says self-tested, like any file you make with this kit: the author of this example ran the test on a laptop and signed the file with a key made only for it.
 
 ## Run it yourself
 

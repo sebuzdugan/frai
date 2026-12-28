@@ -2,6 +2,11 @@
 
 Changes by package and release, with release dates.
 
+## Not released yet
+
+- **frai-claim:** a self-tested file now says "FRAI did not run it and does not vouch for it", and so do its report and `frai verify`. It said "did not run or review it", which is not true for a developer who asked FRAI for help. Files made before still check out. frai 1.4.0 and older refuse the new sentence, so check a new file with `npx frai@latest verify`.
+- **Docs:** FRAI does not sign files for clients. With or without paid help, you run the test and you sign the file. The `frai-tested` label stays in the format, reserved.
+
 ## frai 1.4.0 (23 December 2026)
 
 The claim kit: test the Yes answers you gave about your AI agent.

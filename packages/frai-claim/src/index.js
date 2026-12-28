@@ -1,6 +1,6 @@
 /**
  * frai-claim: the engine behind `frai demo | test | seal | verify`. One engine and one signed-file
- * format for both the free self-tested kit and FRAI's paid check (which signs with FRAI's key).
+ * format: whoever runs the test signs it with their own key. The frai-tested label is reserved (FORMAT.md section 8).
  * Plain code only: no AI model in the harness or the verdict.
  */
 export { canonicalJson, sha256Hex, hashObject, newSalt, saltedRunHash } from './canonical.js';
@@ -25,7 +25,7 @@ export {
   fetchFraiKeySet,
 } from './keys.js';
 export { signDigest, verifyDigest, signManifest, runsNotFound, sealEvidence } from './sign.js';
-export { EVIDENCE_FORMAT, EVIDENCE_SCHEMA, LABELS, VERDICTS, VERDICT_DEFINITIONS, DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE, SIMULATED_NOTE, FORMAT_DOC, buildManifest, packEntry, readmeLines, evidenceText, shellArg } from './format.js';
+export { EVIDENCE_FORMAT, EVIDENCE_SCHEMA, LABELS, VERDICTS, VERDICT_DEFINITIONS, DISCLAIMER, FRAI_TESTED_DISCLAIMER, SELF_TESTED_NOTE, SELF_TESTED_NOTE_0_2, SIMULATED_NOTE, FORMAT_DOC, buildManifest, packEntry, readmeLines, evidenceText, shellArg } from './format.js';
 export { ENGAGEMENT_FORMAT, REVIEW_FORMAT, REVIEW_DECISIONS, REVIEW_METHOD, isFailingRun, runsToReview, buildReview, buildEngagement, previousFrom } from './engagement.js';
 export { verifyEvidence, describeCounts, ENVELOPE_FIELDS } from './verify.js';
 export { KNOWN_CURRENCIES, amountsIn, claimAmountMismatch, amountRefusal, amountSealRefusal, amountWarning } from './claim-amount.js';

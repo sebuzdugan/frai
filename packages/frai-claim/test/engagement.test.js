@@ -121,6 +121,13 @@ describe('Claim Check sections', () => {
     expect(() => buildEngagement({ ...engagementInput('x'), prepared_for: '' })).toThrow(/prepared_for/);
   });
 
+  it('a file the developer signs cannot carry them: a self-tested file names no reviewer', async () => {
+    const pem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const self = (more) => sealEvidence({ ...buggy, privatePem: pem, label: LABELS.self, issuer: { name: 'Acme (test)' }, tool: { name: 't' }, build: '1.0 (test)', issuedAt: at(), ...more });
+    for (const more of [{ engagement: { ref: 'x' } }, { review: { reviewer: { name: 'R' } } }, { previous: { file_sha256: 'x' } }]) await expect(async () => self(more)).rejects.toThrow(/reserved for frai-tested files/);
+    expect((await self({})).manifest).not.toHaveProperty('review');
+  });
+
   it('a signed file with engagement and review checks out, with the FRAI disclaimer', async () => {
     const startedAt = at();
     const review = buildReview({ packs: buggy.results, reviewer: { name: 'Rae Reviewer (test)' }, decisions: decideAll(buggy.results), startedAt, draftShownAt: at() });

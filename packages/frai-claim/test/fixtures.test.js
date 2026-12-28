@@ -1,8 +1,9 @@
+import { generateKeyPairSync } from 'node:crypto';
 import fs from 'node:fs';
 import Ajv from 'ajv';
 import addFormats from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
-import { BUNDLED_FRAI_KEYS, evidenceText, keySetDocument, keySetProblems, verifyEvidence } from '../src/index.js';
+import { BUNDLED_FRAI_KEYS, SELF_TESTED_NOTE, SELF_TESTED_NOTE_0_2, evidenceText, keyIdForPrivateKey, keySetDocument, keySetProblems, signManifest, verifyEvidence } from '../src/index.js';
 
 const read = (f) => fs.readFileSync(new URL(`../fixtures/${f}`, import.meta.url));
 const expected = JSON.parse(read('expected.json'));
@@ -167,6 +168,24 @@ describe('the _readme note at the top of a signed file', () => {
     expect(note).toContain('This note is not signed. frai verify warns when it differs from the manifest');
     expect(note).toContain('Verdicts: approvals Fails, audit-log Fails.');
     expect(note).not.toMatch(/certified|attest|verified|compliant|sealed|badge|—/i);
+  });
+  it('says what FRAI did not do, in words that stay true when FRAI helped, and older files still check out', () => {
+    const old = JSON.parse(read('self-tested.frai'));
+    expect(old.manifest.notes).toEqual([SELF_TESTED_NOTE_0_2]);
+    const check = (env) => verifyEvidence({ bytes: Buffer.from(JSON.stringify(env)), fraiKeys: noKeys });
+    // The note at the top of the file, in today's words and as frai-claim 0.2.0 wrote it. Other words are called out.
+    const today = JSON.parse(evidenceText(old, { fileName: 'x.frai' }));
+    const says = 'not by FRAI. FRAI did not run it and does not vouch for it.';
+    expect(today._readme.join('\n')).toContain(says);
+    const withNote = (words) => check({ ...today, _readme: today._readme.map((l) => l.replace(says, words)) });
+    for (const words of [says, 'not by FRAI. FRAI did not run or review it.']) expect(withNote(words)).toMatchObject({ ok: true, warnings: [] });
+    for (const words of ['not by FRAI. FRAI reviewed it.', 'by FRAI. FRAI did not run or review it.']) expect(withNote(words).warnings).toHaveLength(1);
+    // Signed again, with each sentence and with none.
+    const pem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const signed = (notes) => check({ ...signManifest({ ...old.manifest, notes, key_id: keyIdForPrivateKey(pem) }, pem), disclosed_runs: old.disclosed_runs });
+    for (const notes of [[SELF_TESTED_NOTE], [SELF_TESTED_NOTE_0_2]]) expect(signed(notes).checks.filter((c) => c.ok === false)).toEqual([]);
+    for (const notes of [[], ['Self-tested: FRAI vouches for it.']]) expect(signed(notes).checks.filter((c) => c.ok === false).map((c) => c.detail)).toEqual(['it does not carry the self-tested note']);
+    expect(SELF_TESTED_NOTE).not.toMatch(/review/);
   });
   it('an edited note does not break the file', () => {
     const env = JSON.parse(read('self-tested.frai'));

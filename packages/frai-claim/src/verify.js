@@ -11,7 +11,7 @@
 import { canonicalJson, hashObject, saltedRunHash, sha256Hex } from './canonical.js';
 import { findKey, keyId, publicKeyFromRaw } from './keys.js';
 import { verifyDigest } from './sign.js';
-import { DISCLAIMER, EVIDENCE_FORMAT, LABELS, SELF_TESTED_NOTE, readmeMatches } from './format.js';
+import { DISCLAIMER, EVIDENCE_FORMAT, LABELS, hasSelfTestedNote, readmeMatches } from './format.js';
 import { PACKS } from './packs/index.js';
 import { verifyTimestamp } from './timestamp/verify.js';
 import { checkEngagement, checkPrevious, checkReview } from './engagement.js';
@@ -423,7 +423,7 @@ function checkSigner(env, m, manifestHash, ctx) {
     // Only a signature that checks out shows what key signed the file (KN7-3).
     const keyIs = signed ? 'the file is signed with' : 'the file names';
     if (no) problems.push(`the issuer name "${shownName(name)}" ${no.says}, but ${keyIs} a developer's own key (${id}), not a FRAI key`);
-    if (!Array.isArray(m.notes) || !m.notes.includes(SELF_TESTED_NOTE)) problems.push('it does not carry the self-tested note');
+    if (!hasSelfTestedNote(m)) problems.push('it does not carry the self-tested note');
     if (m.disclaimer !== DISCLAIMER) problems.push('its disclaimer is not the self-tested one');
     add(problems.length === 0, 'Self-tested: the file says so and does not name FRAI as its issuer', problems.length ? problems.join('; ') : signed ? `issuer ${quotedIssuer(name)}, developer key ${id}` : `the file names the issuer ${quotedIssuer(name)} and the developer key ${id}`);
     // Only FRAI's published key set makes a key a FRAI key (KN-1).
