@@ -185,8 +185,14 @@ export const demoLines = ({ test, runs }, width) => {
   }
   return kept;
 };
-/** Those lines for who cannot see the picture: without the marks, which a screen reader would name one by one. The counts say the same. */
-export const inWords = (lines) => lines.filter((l) => !/■|^ {15}✗/.test(l));
+/** Those lines for who cannot see the picture: without the marks, which a screen reader would name one by one, and without how to read them. The counts say the same. */
+export const inWords = (lines) => {
+  let key = false;
+  return lines.filter((l) => {
+    key = /^ {2}How to read/.test(l) || (key && /^ {15}/.test(l));
+    return !key && !/^ {15}[■✗]/.test(l);
+  });
+};
 const plain = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const terminal = ({ w, size, pad, top }, lines) => {
   const { css, frames, during, OUT, IN, END } = film(14);

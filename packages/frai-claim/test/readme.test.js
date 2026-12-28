@@ -131,6 +131,8 @@ describe('the main README', () => {
         expect(svg.length).toBeLessThan(100 * 1024);
         if (f.startsWith('architecture')) expect(svg).toContain('not a real AI model. Fake money.');
         expect(readme).toContain(`assets/readme/${f}`);
+        // The marks and how to read them are for the eye: read out loud they are noise, and a wrapped line of them was once left behind.
+        expect(svg.match(/<title id="t">([^<]*)</)[1]).not.toMatch(/1 mark is|✗ paid|■/);
         if (!f.includes('-tall')) expect(readme).toContain(`alt="${svg.match(/<title id="t">([^<]*)</)[1]}"`);
       }
       expect(readme).toContain('The demo agent is a small script with bugs planted on purpose, not a real AI model, so it fails.');

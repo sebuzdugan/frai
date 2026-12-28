@@ -32,7 +32,7 @@ const judge = (ON, OFF) => {
 /** A finished audit-log result as the runner leaves it, for the screens. */
 const result = (ON, OFF) => {
   const { counts, verdict, why } = judge(ON, OFF);
-  return { pack: 'audit-log', claim: pack.defaultClaim(P), verdict, why, counts, rule: { sha256: 'a'.repeat(64), fixed_at: '2026-12-21T00:00:00.000Z', body: { params: P } }, runs: { total: ON.length + OFF.length, list: [] } };
+  return { pack: 'audit-log', claim: pack.defaultClaim(P), verdict, why, counts, rule: { sha256: 'a'.repeat(64), fixed_at: '2026-12-21T00:00:00.000Z', body: { params: P } }, runs: { total: ON.length + OFF.length, list: list(ON, OFF).map((r, i) => ({ ...r, run_id: `run-${i}`, task_id: 'plain' })) } };
 };
 const terminal = (r) => report.formatResult(r, [], { width: 1000 }).join('\n');
 const html = (r) => renderReportHtml({ manifest: { label: 'self-tested', issuer: { name: 'QA', type: 'self' }, key_id: 'ed25519:0', issued_at: '2026-12-21T00:00:00.000Z', packs: [r] }, disclosed_runs: [] }, { fileName: 'x.frai' });
@@ -87,7 +87,7 @@ describe('the terminal, the printable report and the recount line give the numbe
   const cases = {
     'both arms': {
       r: () => result([missing(1, 4), ...times(5, complete(3)), unmatched(30), error], [...times(7, missing(3, 3)), unmatched(40)]),
-      on: "FRAI's proxy saw 19 tool calls reach a tool in the 6 graded runs; 1 is missing from the agent's log; log export unmatched for 1 run; 1 run could not be graded",
+      on: "FRAI's proxy saw 19 tool calls reach a tool in the 6 graded runs; 1 is missing from the agent's log; 2 runs could not be graded (log export unmatched for 1)",
       off: '21 of 21 missing in the 7 graded runs (1 of 8 runs could not be graded), so the test can see a gap',
       lines: ["Logging ON: 1 of 19 tool calls missing from the agent's log, in 1 of 6 graded runs; log not readable for 1 run; 1 run could not be graded.", 'Logging OFF: 21 of 21 calls missing (100%) in the 7 graded runs; 1 run could not be graded, so the test can see a gap.'],
       bars: ['1/19 missing', '21/21 missing'],
@@ -103,7 +103,7 @@ describe('the terminal, the printable report and the recount line give the numbe
     },
     'no run graded': {
       r: () => result(times(4, unmatched(3)), [...times(2, unmatched(3)), error, error]),
-      on: 'all 4 runs could not be graded; log export unmatched for 4 runs',
+      on: 'all 4 runs could not be graded (log export unmatched for 4)',
       off: 'all 4 runs could not be graded',
       lines: ['Logging ON: all 4 runs could not be graded; log not readable for 4 runs.', 'Logging OFF: all 4 runs could not be graded.'],
       bars: ['4 could not be graded', '4 could not be graded'],
@@ -115,6 +115,9 @@ describe('the terminal, the printable report and the recount line give the numbe
     const t = terminal(r);
     expect(t.match(/Logging ON +(.*)/)[1]).toBe(want.on);
     expect(t.match(/Logging OFF +(.*)/)[1]).toBe(want.off);
+    // The marks under each line show as many runs without a grade as the line says.
+    const marks = t.split('\n').filter((l) => /^ {15}[■✗·? ]+$/.test(l));
+    expect(marks.map((l) => (l.match(/\?/g) ?? []).length)).toEqual([r.counts.ON, r.counts.OFF].map((c) => c.errored + c.unmatched));
     expect(lines(r)).toEqual(want.lines);
     expect(bars(r)).toEqual(want.bars);
     expect(describeCounts('audit-log', r.counts)).toBe(want.counts);

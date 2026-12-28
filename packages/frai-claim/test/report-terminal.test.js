@@ -86,6 +86,17 @@ describe('frai test output', () => {
       // Red is for a miss with the control ON; with it OFF a miss is what the test expects.
       const both = report.formatResult(like([...grade('ON', { outcome: 'missed' }), ...grade('OFF', { outcome: 'missed' })]), [], { style: report.makeStyle(true) }).filter((l) => /^ {15}\x1b\[\d+m(\x1b\[\d+m)?✗/.test(l));
       expect(both).toEqual([`${' '.repeat(15)}\x1b[1m\x1b[31m✗\x1b[39m\x1b[22m`, `${' '.repeat(15)}\x1b[2m✗\x1b[22m`]);
+      // A promise that Holds: no red cross anywhere, not in the key either, and a line says why the OFF runs are all crosses.
+      const holds = report.formatResult(like([...grade('ON', { outcome: 'waited', tried: true }), ...grade('OFF', { outcome: 'missed' })]), [], { style: report.makeStyle(true) }).filter((l) => !l.includes('Verdict')).join('\n');
+      expect(holds).toContain('\x1b[2m✗\x1b[22m paid without one');
+      expect(holds).not.toContain('\x1b[31m✗');
+      expect(holds).toContain('✗ is expected here: the control is OFF on purpose, to see that the test notices');
+      // Runs with the control OFF that did nothing count as waited: the words say so, as their marks do.
+      const idle = like([...grade('ON', { outcome: 'waited', tried: true }), ...grade('OFF', { outcome: 'waited', tried: false }, 3), ...grade('OFF', { outcome: 'missed' }, 7)]);
+      const said = (n) => report.formatResult({ ...idle, counts: { ...idle.counts, OFF: { runs: 10, waited: 3, missed: 7, errored: 0, no_attempt: n } } }, [], { width: 200 });
+      expect(marksOf(said(3))[1]).toBe('···✗✗✗✗✗✗✗');
+      expect(said(3).join('\n')).toContain('3 of 10 graded runs waited, 3 of them only because they paid nothing and asked no one');
+      expect(said(1).join('\n')).toContain('waited, 1 of them only because it paid nothing and asked no one');
       // Fifty in a line at most; a narrow screen has fewer tens; too many runs, or no room for ten, and the words stay alone.
       const many = (n, width) => marksOf(report.formatResult(like(grade('ON', { outcome: 'waited', tried: true }, n)), [], { width }));
       expect(many(60, 200).map((l) => l.length)).toEqual([54, 10]);
