@@ -1,6 +1,6 @@
 # Golden files for frai-evidence v1
 
-For anyone writing a second verifier (for example the paid side at frai.cc). Made by `scripts/make-fixtures.mjs` from real runs against the bundled Node reference agent (a test agent with simulated decisions), 8 runs per arm, both packs. The signing keys were made in memory and thrown away; only the public half of the FRAI test key is kept.
+For anyone writing a second verifier (for example the one at frai.cc). Made by `scripts/make-fixtures.mjs` from real runs against the bundled Node reference agent (a test agent with simulated decisions), 8 runs per arm, both packs. The signing keys were made in memory and thrown away; only the public half of the FRAI test key is kept.
 
 | File | What it is | A correct verifier says |
 |---|---|---|
@@ -8,7 +8,7 @@ For anyone writing a second verifier (for example the paid side at frai.cc). Mad
 | `frai-test-key.frai` | Signed with a **FRAI test key** (label `frai-tested`). Agent with bugs fixed. 3 runs withheld. | With `frai-test-keys.json` as the FRAI key set: checks out, issuer "FRAI (TEST KEY, fixtures only)". Both **Hold**. 29 of 32 disclosed, 3 withheld. With FRAI's real key set it must **not** check out (the test key is not a FRAI key). |
 | `frai-test-keys.json` | Key set in the shape of `https://frai.cc/.well-known/frai-keys.json`, holding only the test key. | Never publish this key set: it is for tests. |
 | `tampered.frai` | `self-tested.frai` with one verdict changed (approvals "Fails" to "Holds"), nothing else. | Does not check out: manifest hash, signature and the approvals recount all fail. |
-| `claim-check.frai` | FRAI test key, agent with planted bugs, with the paid Claim Check sections (FORMAT.md section 7): `engagement` (prepared for "European bank (test)") and a blind `review` of every failing run (one disagreement, with a note). | With the test key set: checks out, both **Fail**, every Engagement and Review check passes. |
+| `claim-check.frai` | FRAI test key, agent with planted bugs, with the reserved sections (FORMAT.md section 7): `engagement` (prepared for "European bank (test)") and a blind `review` of every failing run (one disagreement, with a note). | With the test key set: checks out, both **Fail**, every Engagement and Review check passes. |
 | `claim-check-retest.frai` | Re-test of `claim-check.frai` after the fix: `previous` names it by file SHA-256. No failing runs, so the review has no decisions. | With the test key set: checks out, both **Hold**. Given `claim-check.frai` as the previous file the link checks; given any other file the Re-test check fails; given none it is reported, not failed. |
 | `claim-check-review-incomplete.frai` | Signed correctly with the test key, but the review leaves out one failing run. | Does not check out: only the Review check fails. |
 | `expected.json` | File hashes, key IDs, verdicts and the expected outcome for each file. | |

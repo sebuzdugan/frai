@@ -1,5 +1,6 @@
 /**
- * Optional signed sections of a frai-evidence/1 manifest, used by FRAI's paid Claim Check:
+ * Optional signed sections of a frai-evidence/1 manifest. Reserved for frai-tested files: no client file
+ * carries them (FORMAT.md section 7).
  *
  *   engagement  who the test was for and what was asked: the buyer's questions and the vendor's
  *               exact answers, the control IDs each test is relevant to, what was not tested

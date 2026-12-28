@@ -62,7 +62,7 @@ describe('design note: a file that does not check out never closes by saying the
     expect(v.ok).toBe(false);
     const out = report.formatVerify(v, 'bad.frai', { width: 400 }).join('\n');
     expect(out).not.toMatch(/signed this file|with their own key/);
-    expect(out).toContain('The file says it is self-tested: FRAI did not run or review it. It does not check out, so it does not show who ran the test or made the file.');
+    expect(out).toContain('The file says it is self-tested: FRAI did not run it and does not vouch for it. It does not check out, so it does not show who ran the test or made the file.');
     const good = report.formatVerify(verifyEvidence({ bytes: JSON.stringify(self), fraiKeys: noKeys }), 'good.frai', { width: 400 }).join('\n');
     expect(good).toContain(SELF_TESTED_NOTE);
   });

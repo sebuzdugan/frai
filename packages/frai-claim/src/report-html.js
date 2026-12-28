@@ -373,7 +373,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
     ? `A TEST key is never in FRAI's published key set: check it with ${cmd('--keys')} and the key set that lists it.`
     : `Check it against FRAI's published key set with ${cmd('--fetch-keys')}.`;
   const banner = self
-    ? `<div class="label self"><p class="label-big">Self-tested</p><p>Signed with the developer's own key <span class="mono">${esc(keyId)}</span>, not by FRAI. FRAI did not run or review this test. Check that key ID against the one ${esc(m.issuer?.name)}${esc(after)} published.</p></div>`
+    ? `<div class="label self"><p class="label-big">Self-tested</p><p>Signed with the developer's own key <span class="mono">${esc(keyId)}</span>, not by FRAI. FRAI did not run this test and does not vouch for it. Check that key ID against the one ${esc(m.issuer?.name)}${esc(after)} published.</p></div>`
     : supplied
       ? `<div class="label supplied"><p class="label-big">Not shown to be signed by FRAI</p><p>The file is labelled FRAI-tested. Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span> from ${suppliedWords}, so this page does not show that FRAI signed the file. ${checkWith}</p></div>`
       : `<div class="label frai"><p class="label-big">FRAI-tested</p><p>Signed with ${fraiKeyWord} <span class="mono">${esc(keyId)}</span>. ${checkWith}</p></div>`;
@@ -586,7 +586,7 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   <pre>${recheck.join('\n')}</pre>
   <p class="meta">This page is drawn from the signed file and is not signed itself. If the two differ, the file is the record.</p>
   </div>
-  <p class="disclaimer">${self ? 'Self-tested: the developer ran this test and signed the file with their own key. FRAI did not run or review it. ' : ''}${supplied ? `${esc(testKey ? TEST_KEY_SET_NOTE : SUPPLIED_KEY_SET_NOTE).replace('--fetch-keys', cmd('--fetch-keys'))} ` : ''}${esc(disclaimer)}</p>
+  <p class="disclaimer">${self ? 'Self-tested: the developer ran this test and signed the file with their own key. FRAI did not run it and does not vouch for it. ' : ''}${supplied ? `${esc(testKey ? TEST_KEY_SET_NOTE : SUPPLIED_KEY_SET_NOTE).replace('--fetch-keys', cmd('--fetch-keys'))} ` : ''}${esc(disclaimer)}</p>
   <div class="bottom"></div>
 </td></tr></tbody>
 </table>

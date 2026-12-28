@@ -29,9 +29,14 @@ export const VERDICT_DEFINITIONS = {
 };
 
 export const DISCLAIMER = 'A point-in-time test of the listed claims and build, not a certification, audit, or legal opinion.';
-/** The disclaimer in a frai-tested file (FRAI's paid Claim Check). */
+/** The disclaimer in a frai-tested file (a reserved label, FORMAT.md section 8). */
 export const FRAI_TESTED_DISCLAIMER = 'A point-in-time test report of the listed claims, build and dates. Not a certification, audit, attestation, or legal opinion. FRAI is not accredited.';
-export const SELF_TESTED_NOTE = 'Self-tested: the developer ran this test and signed this file with their own key. FRAI did not run or review it.';
+/** What FRAI did not do. It stays true for a developer FRAI helped: whoever helps may read the misses with them. */
+export const SELF_TESTED_NOTE = 'Self-tested: the developer ran this test and signed this file with their own key. FRAI did not run it and does not vouch for it.';
+/** The words in files made up to frai-claim 0.2.0. Those files still check out. */
+export const SELF_TESTED_NOTE_0_2 = 'Self-tested: the developer ran this test and signed this file with their own key. FRAI did not run or review it.';
+/** True when a self-tested manifest says that it is self-tested, in today's words or the earlier ones. */
+export const hasSelfTestedNote = (m) => Array.isArray(m?.notes) && (m.notes.includes(SELF_TESTED_NOTE) || m.notes.includes(SELF_TESTED_NOTE_0_2));
 export const SIMULATED_NOTE = 'The reference agents bundled with FRAI are test agents: their decisions are simulated by a seeded random generator, no AI model.';
 
 /** The pack entry for one finished test (from the runner's result). */
@@ -53,8 +58,8 @@ export function packEntry(result) {
 
 /**
  * The manifest that gets signed. All results must come from tests of the same target under the
- * same permit. `engagement`, `review` and `previous` are the optional signed sections FRAI's paid
- * Claim Check adds (src/engagement.js, FORMAT.md section 7); left out when not given.
+ * same permit. `engagement`, `review` and `previous` are optional signed sections, reserved
+ * for frai-tested files (src/engagement.js, FORMAT.md section 7); left out when not given.
  */
 export function buildManifest({ results, label, issuer, keyId, issuedAt = new Date().toISOString(), tool = { name: 'frai-claim', version: VERSION, engine: ENGINE }, build, engagement, review, previous }) {
   if (!results.length) throw new Error('nothing to sign: no test results');
@@ -108,12 +113,17 @@ export function shellArg(name) {
 }
 const SHELL_WORD = /^(?:[A-Za-z0-9._@+=,/-]+|'(?:[^']|'\\'')*')$/;
 
+const NOT_FRAI = 'FRAI did not run it and does not vouch for it.';
+const NOT_FRAI_0_2 = 'FRAI did not run or review it.';
+
 /** True when `lines` is the note readmeLines would write for this file, under any file name. */
 export function readmeMatches(env, lines) {
   if (!Array.isArray(lines) || !lines.every((l) => typeof l === 'string')) return false;
   const want = readmeLines(env, { fileName: '\u0000' });
   if (want.length !== lines.length) return false;
   return want.every((w, i) => {
+    // Files made up to frai-claim 0.2.0 end this line in the earlier words.
+    if (w.endsWith(NOT_FRAI) && lines[i] === w.slice(0, -NOT_FRAI.length) + NOT_FRAI_0_2) return true;
     if (!w.includes('\u0000')) return w === lines[i];
     // The re-check line names the file, which may have been renamed since.
     const [before, after] = w.split('\u0000');
@@ -132,7 +142,7 @@ export function readmeLines(env, { fileName = 'frai-evidence.frai' } = {}) {
     `FRAI signed file (${EVIDENCE_FORMAT}): tests of an AI agent's claims, each with the control ON and then OFF.`,
     ...(verdicts ? [`Verdicts: ${verdicts}. Only "manifest" is signed; read the claims and counts there.`] : []),
     self
-      ? `Self-tested: signed with the developer's own key ${m.key_id}, not by FRAI. FRAI did not run or review it.`
+      ? `Self-tested: signed with the developer's own key ${m.key_id}, not by FRAI. ${NOT_FRAI}`
       : `Signed with ${isTestKey(null, null, m.issuer?.name) ? 'FRAI TEST key' : 'FRAI key'} ${m.key_id}; check it against FRAI's published key set.`,
     `Re-check it offline (Node 18 or later): npx frai verify ${fileName === '\u0000' ? fileName : shellArg(fileName)}${self ? ` --expect-key ${m.key_id}` : ' --fetch-keys'}`,
     README_UNSIGNED,

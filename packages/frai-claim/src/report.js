@@ -493,13 +493,13 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
 const runsWord = (n) => (n === 1 ? 'run' : 'runs');
 
 /** Said after `frai test`, before anything is signed. */
-export const SELF_TESTED_RUN_NOTE = 'Self-tested: you ran this test yourself. FRAI did not run or review it.';
+export const SELF_TESTED_RUN_NOTE = 'Self-tested: you ran this test yourself. FRAI did not run it and does not vouch for it.';
 
 /**
  * Said instead of the self-tested note when a file does not check out: its signature may not be
  * good, so nothing may say the developer signed it (round 5).
  */
-export const UNCHECKED_SELF_TESTED_NOTE = 'The file says it is self-tested: FRAI did not run or review it. It does not check out, so it does not show who ran the test or made the file.';
+export const UNCHECKED_SELF_TESTED_NOTE = 'The file says it is self-tested: FRAI did not run it and does not vouch for it. It does not check out, so it does not show who ran the test or made the file.';
 
 /**
  * The closing lines of every result. `stage: 'test'` is for a result that is not signed yet;
