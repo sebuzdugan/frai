@@ -63,6 +63,7 @@ export function packEntry(result) {
  */
 export function buildManifest({ results, label, issuer, keyId, issuedAt = new Date().toISOString(), tool = { name: 'frai-claim', version: VERSION, engine: ENGINE }, build, engagement, review, previous }) {
   if (!results.length) throw new Error('nothing to sign: no test results');
+  if (label === LABELS.self && (engagement || review || previous)) throw new Error('a self-tested file has no engagement, review or previous section: they are reserved for frai-tested files (FORMAT.md section 7)');
   if (!Object.values(LABELS).includes(label)) throw new Error(`label must be one of ${Object.values(LABELS).join(', ')}`);
   const first = results[0];
   const same = (a, b) => canonicalJson(a ?? null) === canonicalJson(b ?? null);

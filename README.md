@@ -79,7 +79,7 @@ Or [do it by hand](docs/guide.md#connect-your-agent), in any language: it takes 
 - <a name="you-get-a-clear-answer"></a>**Reads what the agent did,** not what it says it did. FRAI records every tool call sent through its proxy.
 - **No AI judge.** Plain code counts.
 - **Tests itself too.** 50 of the 100 runs have the approval step (or the log) off. If that changes nothing, FRAI [never says Holds](docs/guide.md#what-you-get).
-- **Stays on your machine.** FRAI contacts only the hosts you allow, [unless you ask for an outside timestamp](docs/guide.md#what-leaves-your-machine).
+- **Stays on your machine.** A test contacts only the hosts you allow, [unless you ask for an outside timestamp](docs/guide.md#what-leaves-your-machine).
 - **One signed file.** Anyone can count every run again, offline, with `npx frai verify frai-evidence.frai`.
 - **Works in CI.** With [`--ci`](docs/guide.md#use-it-in-ci), the build stops unless the promise holds.
 
