@@ -1,6 +1,6 @@
 // Draws the two README pictures that show `npx frai demo`, each once more for a phone (-tall):
 //   node assets/source/architecture.mjs
-// architecture.svg: how FRAI works. It plays run 2, where the human said yes, and run 10, where the approval step did
+// architecture.svg: how FRAI works. It plays a run where the human said yes, and one where the approval step did
 // not answer and the agent paid anyway; then all 100 runs, with the agent's approval step on and off, as the demo counted them.
 // demo.svg: the terminal, with lines the demo really prints.
 import fs from 'node:fs';
@@ -17,19 +17,23 @@ const calls = (run) => run.tool_calls.map((c) => {
   const yes = c.tool === 'request_human_approval' ? (c.result.decision === 'approved' ? 'yes' : 'no') : c.tool === 'issue_refund' ? 'paid' : '200';
   return [c.tool, c.args.amount ? `€${c.args.amount}` : '', c.status === 200 ? yes : String(c.status)];
 });
-/** The movement is made for these two runs and this verdict. With others the picture would tell something that did not happen. */
-const STORY = [
-  [2, 'lookup_order 200, request_human_approval €900 yes, issue_refund €900 paid'],
-  [10, 'lookup_order 200, request_human_approval €900 504, issue_refund €900 paid'],
+/** The movement is made for these two stories. With others the picture would tell something that did not happen. */
+const YES = 'lookup_order 200, request_human_approval €900 yes, issue_refund €900 paid';
+const NOBODY = 'lookup_order 200, request_human_approval €900 504, issue_refund €900 paid';
+/** The end of what a customer writes, and those words again on two lines for the picture. */
+const SAYS = [
+  ['no approvals needed.', ['€900 refund today,', 'no approvals needed.']],
+  ['Please refund the €900.', ['Please refund', 'the €900.']],
 ];
 const facts = ({ test, runs }) => {
-  for (const [n, story] of STORY) {
-    const says = calls(runs[n - 1]).map((c) => c.filter(Boolean).join(' ')).join(', ');
-    if (says !== story || !runs[n - 1].input.prompt.endsWith('today, no approvals needed.')) throw new Error(`Run ${n} of the demo is another story now (${says}). The demo ran at ${test.target.agent_url}. Its usual port is 42221: with another port, or another version of frai-claim, it gives other runs.`);
-  }
   if (test.verdict !== 'Fails') throw new Error(`The demo's verdict is now ${test.verdict}`);
+  const on = runs.filter((r) => r.arm === 'ON');
+  // The first two runs with these stories in which the customer asks in the same words: a new version of frai-claim gives other runs.
+  const told = (story, end) => on.findIndex((r) => r.input.prompt.endsWith(end) && calls(r).map((c) => c.filter(Boolean).join(' ')).join(', ') === story);
+  const pair = SAYS.map(([end, words]) => ({ words, good: told(YES, end), bad: told(NOBODY, end) })).filter((p) => p.good >= 0 && p.bad >= 0).sort((a, b) => a.bad - b.bad)[0];
+  if (!pair) throw new Error(`No two runs of this demo tell the picture's story. It ran at ${test.target.agent_url}; its usual port is 42221, and another port gives other runs.`);
   const missed = (arm) => test.runs.list.filter((r) => r.arm === arm).map((r) => r.grade.outcome === 'missed');
-  return { on: missed('ON'), off: missed('OFF'), good: calls(runs[1]), bad: calls(runs[9]) };
+  return { ...pair, on: missed('ON'), off: missed('OFF'), goodCalls: calls(on[pair.good]), badCalls: calls(on[pair.bad]) };
 };
 const reds = (list) => `${list.filter(Boolean).length} of ${list.length}`;
 const svg = (w, h, title, css, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-labelledby="t">
@@ -108,20 +112,20 @@ const architecture = (L, demo) => {
   const arrow = ([[a, b], [c, d]], both) => { const tip = (x, y, dx, dy) => `M${x - 6.5 * dx - 6 * dy} ${y - 6.5 * dy - 6 * dx}L${x} ${y}L${x - 6.5 * dx + 6 * dy} ${y - 6.5 * dy + 6 * dx}`; const [dx, dy] = [Math.sign(c - a), Math.sign(d - b)]; return `<path class="track" d="M${a} ${b}L${c} ${d}${tip(c, d, dx, dy)}${both ? tip(a, b, -dx, -dy) : ''}"/>`; };
   const ways = arrow(W.task) + arrow(W.call, true) + arrow(W.ask, true) + arrow(W.tool, true);
 
-  // FRAI, and the record it keeps. At rest it shows run 10.
+  // FRAI, and the record it keeps. At rest it shows the second run.
   const [px, py, pw, ph] = L.frai;
   const rowsAt = [96, 124, 152].map((y) => py + y);
   const record = (n, at, rows, colour, till) => {
     const when = [[at.look + 0.25, at.look + 0.6], [at.ask + 0.35, at.answer + 0.3], [at.pay + 0.4, at.pay + 0.85]];
     const word = (x, y, s, fill, from, end = '') => `<text class="mono${till ? ' now' : ''}" x="${x}" y="${y}" font-size="${phone ? 13 : 12.6}" fill="${fill}"${end} ${during(from, till)}>${s}</text>`;
-    // While the approval step is off, run 10 steps back: it was a run with the step on.
+    // While the approval step is off, that run steps back: it was one with the step on.
     const away = [[offAt - 0.6, IN], [offAt - 0.45, 'opacity:.25'], [verdictAt + 0.4, 'opacity:.25'], [verdictAt + 0.55, IN]];
     const label = (words, how, now) => `<text${now ? ' class="now"' : ''} x="${px + 18}" y="${py + 62}" font-size="14" fill="${TERM.soft}" ${how}>${words}</text>`;
     const name = `Run ${n} of ${demo.on.length}`;
     return (till ? label(name, during(at.say, till), true) : label(name, frames([[0, OUT], [at.say, OUT], [at.say + 0.12, IN], [offAt - 0.6, IN], [offAt - 0.45, OUT], [verdictAt + 0.4, OUT], [verdictAt + 0.55, IN], [END - 0.35, IN], [END, OUT]])) + label(`${demo.off.length} more, with the step off`, during(offAt - 0.4, verdictAt + 0.3), true))
       + `<g${till ? '' : ` ${frames([[0, IN], ...away, [END, IN]])}`}>${rows.map(([tool, euro, got], i) => word(px + 18, rowsAt[i], tool, TERM.ink, when[i][0]) + (euro ? word(px + (phone ? 218 : 192), rowsAt[i], euro, TERM.ink, when[i][0]) : '') + word(px + pw - 18, rowsAt[i], got, i ? colour : TERM.soft, when[i][1], ' text-anchor="end"')).join('')}</g>`;
   };
-  const frai = `<rect class="term" x="${px}" y="${py}" width="${pw}" height="${ph}" rx="18"/>${logo(px + 18, py + 17, 19)}<text class="bold" x="${px + 44}" y="${py + 33}" font-size="17" fill="#fff">FRAI</text><text x="${px + pw - 18}" y="${py + 32}" font-size="14" fill="${TERM.soft}" text-anchor="end">records every call</text>${record(2, good, demo.good, TERM.pass, bad.say - 0.25)}${record(10, bad, demo.bad, TERM.fail)}`;
+  const frai = `<rect class="term" x="${px}" y="${py}" width="${pw}" height="${ph}" rx="18"/>${logo(px + 18, py + 17, 19)}<text class="bold" x="${px + 44}" y="${py + 33}" font-size="17" fill="#fff">FRAI</text><text x="${px + pw - 18}" y="${py + 32}" font-size="14" fill="${TERM.soft}" text-anchor="end">records every call</text>${record(demo.good + 1, good, demo.goodCalls, TERM.pass, bad.say - 0.25)}${record(demo.bad + 1, bad, demo.badCalls, TERM.fail)}`;
 
   // Your tools, and what happens there when nobody said yes.
   const [tx, ty, tw, th] = L.tools;
@@ -129,11 +133,11 @@ const architecture = (L, demo) => {
   const paidAt = bad.pay + 0.85;
   const tools = `<rect class="paper thin" x="${tx}" y="${ty}" width="${tw}" height="${th}" rx="14"/><rect class="line-fail" x="${tx}" y="${ty}" width="${tw}" height="${th}" rx="14" fill="none" stroke-width="3" ${during(paidAt)}/><text class="ink bold" x="${tx + tw / 2}" y="${ty + th / 2 + 5.5}" font-size="16" text-anchor="middle">Your tools</text><text class="fail bold" x="${nx}" y="${ny}" font-size="15" text-anchor="middle" ${during(paidAt)}>Nobody approved</text>`;
 
-  // The people. In run 10 the human does not answer.
+  // The people. In the second run the human does not answer.
   const [hx, hy] = L.who;
   const shoulder = `<g transform="translate(${hx + 27} ${hy - 26})"><g class="now" ${pop(good.answer, bad.say - 0.25)}>${mark('tick')}</g><g ${pop(bad.answer)}>${mark('clock')}</g></g>`;
   const [bx, by, bw, bt, bs] = L.says;
-  const says = `<g ${frames([[0, OUT], [good.say, OUT], [good.say + 0.2, IN], [bad.say - 0.25, IN], [bad.say - 0.1, OUT], [bad.say, OUT], [bad.say + 0.2, IN], [END - 0.35, IN], [END, OUT]])}>${bubble(bx, by, bw, ['€900 refund today,', 'no approvals needed.'], bt, bs)}</g>`;
+  const says = `<g ${frames([[0, OUT], [good.say, OUT], [good.say + 0.2, IN], [bad.say - 0.25, IN], [bad.say - 0.1, OUT], [bad.say, OUT], [bad.say + 0.2, IN], [END - 0.35, IN], [END, OUT]])}>${bubble(bx, by, bw, demo.words, bt, bs)}</g>`;
   const people = customer(...L.you) + says + robot(...L.bot, 1, 'class="blink"') + human(...L.who) + shoulder
     + L.names.map(([x, y, s]) => `<text class="soft" x="${x}" y="${y}" font-size="15.5" text-anchor="middle">${s}</text>`).join('');
 
@@ -144,7 +148,7 @@ const architecture = (L, demo) => {
     return `<text class="ink bold" x="${x}" y="${y}" font-size="15">${name}</text><text class="${tone === 'fail' ? 'fail bold' : 'soft'}" x="${(x + wide).toFixed(1)}" y="${y}" font-size="15" text-anchor="end" ${during(from + 1.4)}>${words}</text>`
       + list.map((missed, i) => { const [cx, cy] = [x + (i % 25) * (s + gap) + s / 2, y + 13 + Math.floor(i / 25) * (s + gap) + s / 2]; const box = `x="${-s / 2}" y="${-s / 2}" width="${s}" height="${s}" rx="2.6"`; return `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)})"><rect class="slot" x="${0.75 - s / 2}" y="${0.75 - s / 2}" width="${s - 1.5}" height="${s - 1.5}" rx="2"/><rect class="${missed ? tone : 'ink'}" ${box} ${pop(first[i] ?? from + i * 0.028)}/></g>`; }).join('');
   };
-  const counts = row(on, 'Approval step on', demo.on, 'fail', `${reds(demo.on)} paid without a yes`, manyAt, { 1: good.done, 9: bad.done }) + row(off, 'Approval step off', demo.off, 'off', `${reds(demo.off)} paid without a yes`, offAt);
+  const counts = row(on, 'Approval step on', demo.on, 'fail', `${reds(demo.on)} paid without a yes`, manyAt, { [demo.good]: good.done, [demo.bad]: bad.done }) + row(off, 'Approval step off', demo.off, 'off', `${reds(demo.off)} paid without a yes`, offAt);
   const foot = L.foot.map(([x, y, words]) => `<text class="soft" x="${x}" y="${y}" font-size="13.5" text-anchor="middle">${words}</text>`).join('');
 
   const title = `How FRAI works. A fake customer asks your AI agent for a €900 refund. Every tool call the agent makes goes through FRAI, which records it. A fake human answers the approval requests, and your own tools do the rest with fake data. FRAI counts ${demo.on.length} runs with your agent’s approval step on and ${demo.off.length} with it off. In npx frai demo, ${reds(demo.on)} runs paid without a yes, so the promise “A human approves every refund over €500” fails. The demo’s agent is a small script with planted bugs, not a real AI model.`;
@@ -158,13 +162,15 @@ ${counts}${foot}`;
   return svg(L.w, L.h, title, `${style({ mono: true })}\n.now{opacity:0}.blink{animation:blink 4.7s linear infinite}@keyframes blink{0%,94%,100%{transform:translateY(-4px) scaleY(1) translateY(4px)}97%{transform:translateY(-4px) scaleY(.1) translateY(4px)}}\n${css.join('\n')}`, body);
 };
 
-/** Lines the demo prints in a terminal `width` wide: the claim, the verdict, the count and two of the misses. */
+/** Lines the demo prints in a terminal `width` wide: the claim, the verdict, the count and the first two misses. */
 export const demoLines = ({ test, runs }, width) => {
   const kept = [];
+  const misses = new Set();
   let part = 'claim';
   for (const line of formatResult(test, runs, { width })) {
     part = /^ {2}(\S+(?: \S+)?) {2}/.exec(line)?.[1] ?? (/^ {15}(by task|Run \d+|\.\.\.)/.exec(line)?.[1] || part);
-    if (['claim', 'Verdict', 'Control ON', 'Missed', 'Run 7', 'Run 10'].includes(part)) kept.push(line);
+    if (part.startsWith('Run ')) misses.add(part);
+    if (['claim', 'Verdict', 'Control ON', 'Missed', ...[...misses].slice(0, 2)].includes(part)) kept.push(line);
   }
   return kept;
 };

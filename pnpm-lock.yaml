@@ -79,7 +79,7 @@ importers:
         specifier: ^11.1.0
         version: 11.1.0
       frai-claim:
-        specifier: ^0.2.0
+        specifier: ^0.2.1
         version: link:../frai-claim
       frai-core:
         specifier: ^0.0.5

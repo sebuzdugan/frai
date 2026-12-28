@@ -89,7 +89,9 @@ describe('the main README', () => {
         // The terminal shows only lines the demo prints, in their order, and says each of them to who cannot see it.
         const runs = readSession(test.session_dir).runs;
         const shown = demoLines({ test, runs }, 80);
-        expect(shown.length).toBeGreaterThan(6);
+        // The claim, the verdict, the count, how many it missed and the first two of those; a long one takes two lines.
+        expect(shown.length).toBeGreaterThanOrEqual(6);
+        expect(shown.filter((l) => /^ {15}Run \d+ /.test(l))).toHaveLength(2);
         let from = -1;
         for (const l of shown) expect(from = lines.indexOf(l, from + 1), l).toBeGreaterThan(-1);
         const alt = readme.match(/demo\.svg" width="830" alt="([^"]*)"/)[1];
