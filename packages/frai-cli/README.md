@@ -122,11 +122,11 @@ Not ready to connect yours? `npx frai demo-agent` starts the test agent on `http
 
 Every result is a point-in-time test of the listed claims and build, not a certification, audit, or legal opinion.
 
-## When the buyer wants someone else to run it
+## Who signs
 
-With this kit you run the test and sign with your own key, so the file is marked **self-tested**: FRAI did not run or review it. `frai seal` prints your key ID. Put it on your website, and a reader can check that the file came from you with `npx frai verify <file> --expect-key <key ID>`.
+You run the test and sign with your own key, so the file is marked **self-tested**: FRAI did not run it and does not vouch for it. `frai seal` prints your key ID. Put it on your website, and a reader can check that the file came from you with `npx frai verify <file> --expect-key <key ID>`.
 
-[Claim Check](https://frai.cc/claim-check) is the paid service where FRAI runs the same test against your sandbox, a named person reviews every failing run, and FRAI signs the file. Same method, same file format, same `frai verify`.
+Want help? With [Claim Check](https://frai.cc/claim-check), the paid service, we connect the kit to your agent or build a test for your own promise. You still run it and sign it.
 
 ## Commands
 

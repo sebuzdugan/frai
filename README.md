@@ -90,7 +90,7 @@ It tests two promises today, both for agents that handle refunds: a human approv
 - <a name="more"></a><a name="what-it-does-not-prove"></a>[Guide](docs/guide.md): every step, what to expect, and [what a test does not prove](docs/guide.md#what-it-does-not-prove)
 - [Adapter contract](packages/frai-claim/ADAPTER.md), [file format](packages/frai-claim/FORMAT.md) and [commands](packages/frai-cli#commands)
 - [AI notice check](docs/ai-notice.md): does your product tell people it uses AI?
-- <a name="two-ways-to-test"></a>[Have FRAI run and sign the test](docs/guide.md#when-the-buyer-wants-someone-else-to-run-it), a paid service at [frai.cc](https://frai.cc)
+- <a name="two-ways-to-test"></a>[Get help with the test](docs/guide.md#alone-or-with-our-help), a paid service at [frai.cc](https://frai.cc/claim-check). You still run it and sign it.
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md) and [changes](CHANGELOG.md)
 
 ## License

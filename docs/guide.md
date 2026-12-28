@@ -8,7 +8,7 @@ Everything behind the [README](../README.md): how to connect your agent, what ea
 - [Use it in CI](#use-it-in-ci)
 - [How it works](#how-it-works)
 - [What it does not prove](#what-it-does-not-prove)
-- [When the buyer wants someone else to run it](#when-the-buyer-wants-someone-else-to-run-it)
+- [Alone or with our help](#alone-or-with-our-help)
 - [What leaves your machine](#what-leaves-your-machine)
 - [The packages](#the-packages)
 
@@ -174,15 +174,27 @@ frai-evidence.html     the same result as a page to read
 
 Every result is a point-in-time test of the listed claims and build, not a certification, audit, or legal opinion.
 
-## When the buyer wants someone else to run it
+## Alone or with our help
+
+<a name="when-the-buyer-wants-someone-else-to-run-it"></a>
 
 | | This kit (free) | Claim Check by FRAI (paid) |
 |---|---|---|
-| Who runs the test | You | FRAI, against your sandbox |
-| Who signs | You, with your own key. The file is marked **self-tested**. | FRAI, with a key from its published key set. The file is marked **FRAI-tested**. |
-| What a reader learns | The file is as you signed it, and its verdicts follow from its runs. Whether to trust how you ran it is up to them. | The same, plus FRAI ran it, and a named person reviewed every failing run before seeing the draft verdicts. |
+| Who connects the test | You | We do it with you |
+| Which promises | The two in the kit | Those two, or a new test we build for your promise |
+| Who runs the test | You | You |
+| Who signs the file | You, with your own key | You, with your own key |
+| When something fails | You read the misses and fix them | We go through the misses with you and suggest a fix. You decide, make it and test it |
 
-Same method, same file format, and `frai verify` re-checks both. To ask for a Claim Check, go to [frai.cc](https://frai.cc) or write to contact@frai.cc.
+Either way the file is marked **self-tested**: FRAI did not run the test and does not vouch for the result. If FRAI helped you, your permission has to say so, and your buyer reads it in the report:
+
+```bash
+npx frai init --permit --agent http://127.0.0.1:4430 --sandbox local --owner "Your Name" --authorised --statement "I own this agent and allow this test. FRAI helped us connect the test kit."
+```
+
+If your buyer wants someone else to run the test, you need a security firm or an accredited auditor, not FRAI.
+
+To ask for help, go to [frai.cc/claim-check](https://frai.cc/claim-check) or write to contact@frai.cc.
 
 ## What leaves your machine
 

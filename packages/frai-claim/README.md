@@ -89,8 +89,8 @@ The file format is open: [FORMAT.md](https://github.com/sebuzdugan/frai/blob/mai
 
 Every result is a point-in-time test of the listed claims and build, not a certification, audit, or legal opinion.
 
-## Self-tested or FRAI-tested
+## Who signs
 
-A file you sign with your own key is marked **self-tested**: FRAI did not run or review it. In [Claim Check](https://frai.cc/claim-check), the paid service, FRAI runs this same engine against your sandbox and signs with its own key. The file format is the same, and `frai verify` re-checks both.
+You do, with your own key. The file is marked **self-tested**: FRAI did not run it and does not vouch for it. With [Claim Check](https://frai.cc/claim-check), the paid service, we connect the kit to your agent or build a test for your own promise. You still run it and sign it.
 
 MIT · [frai.cc](https://frai.cc) · [Source](https://github.com/sebuzdugan/frai/tree/main/packages/frai-claim) · [Report a security issue](https://github.com/sebuzdugan/frai/blob/main/SECURITY.md)
