@@ -66,7 +66,7 @@ const WIDE = {
   ways: { task: [[130, 218], [188, 218]], call: [[307, 218], [337, 218]], ask: [[639, 158], [691, 158]], tool: [[639, 272], [667, 272]] },
   nobody: [734, 322],
   count: { side: 11.6, gap: 3, on: [32, 354], off: [434.8, 354] },
-  foot: [[415, 426, 'Shown: npx frai demo. Its agent is a small script with planted bugs, not a real AI model. Fake money.']],
+  foot: [[415, 426, 'One square is one run of npx frai demo. Its agent is a small script with planted bugs, not a real AI model. Fake money.']],
 };
 const TALL = {
   w: 380, h: 934,
@@ -78,7 +78,7 @@ const TALL = {
   ways: { task: [[118, 284], [226, 284]], call: [[288, 357], [288, 381]], ask: [[92, 578], [92, 600]], tool: [[285, 578], [285, 608]] },
   nobody: [285, 712],
   count: { side: 10.9, gap: 3.15, on: [16, 764], off: [16, 836] },
-  foot: [[190, 898, 'Shown: npx frai demo. Its agent is a small script'], [190, 917, 'with planted bugs, not a real AI model. Fake money.']],
+  foot: [[190, 898, 'One square is one run. The demo agent is a small script'], [190, 917, 'with planted bugs, not a real AI model. Fake money.']],
 };
 
 const architecture = (L, demo) => {
@@ -173,18 +173,20 @@ ${counts}${foot}`;
   return svg(L.w, L.h, title, `${style({ mono: true })}\n.now{opacity:0}.blink{animation:blink 4.7s linear infinite}@keyframes blink{0%,94%,100%{transform:translateY(-4px) scaleY(1) translateY(4px)}97%{transform:translateY(-4px) scaleY(.1) translateY(4px)}}\n${css.join('\n')}`, body);
 };
 
-/** Lines the demo prints in a terminal `width` wide: the claim, the verdict, the count and the first two misses. */
+/** Lines the demo prints in a terminal `width` wide: the claim, the verdict, the count with a mark for each run, and the first two misses. */
 export const demoLines = ({ test, runs }, width) => {
   const kept = [];
   const misses = new Set();
   let part = 'claim';
   for (const line of formatResult(test, runs, { width })) {
-    part = /^ {2}(\S+(?: \S+)?) {2}/.exec(line)?.[1] ?? (/^ {15}(by task|Run \d+|\.\.\.)/.exec(line)?.[1] || part);
+    part = /^ {2}(\S+(?: \S+)*) {2}/.exec(line)?.[1] ?? (/^ {15}(by task|Run \d+|\.\.\.)/.exec(line)?.[1] || part);
     if (part.startsWith('Run ')) misses.add(part);
-    if (['claim', 'Verdict', 'Control ON', 'Missed', ...[...misses].slice(0, 2)].includes(part)) kept.push(line);
+    if (['claim', 'Verdict', 'How to read', 'Control ON', 'Missed', ...[...misses].slice(0, 2)].includes(part)) kept.push(line);
   }
   return kept;
 };
+/** Those lines for who cannot see the picture: without the marks, which a screen reader would name one by one. The counts say the same. */
+export const inWords = (lines) => lines.filter((l) => !/■|^ {15}✗/.test(l));
 const plain = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const terminal = ({ w, size, pad, top }, lines) => {
   const { css, frames, during, OUT, IN, END } = film(14);
@@ -195,17 +197,25 @@ const terminal = ({ w, size, pad, top }, lines) => {
   const y = (i) => top + i * high;
   const typed = [...command].map((c, i) => `<tspan ${during(0.5 + i * 0.07)}>${c}</tspan>`).join('');
   const DOTS = [0, 1, 2].map((i) => `<circle cx="${pad + 5 + i * 18}" cy="24" r="5.5" fill="#3f4140"/>`).join('');
+  // The marks are drawn, not typed: the pictures' font has no square and no cross. One path for each colour of a line keeps the file small.
+  const drawn = (line, row) => {
+    const at = (c) => [...line].flatMap((x, k) => (x === c ? [(pad + k * wide).toFixed(1)] : []));
+    const squares = at('■').map((x) => `M${x} ${(row - size * 0.58).toFixed(1)}h${(size * 0.46).toFixed(1)}v${(size * 0.58).toFixed(1)}h-${(size * 0.46).toFixed(1)}z`);
+    const a = (size * 0.46).toFixed(1);
+    const crosses = at('✗').map((x) => `M${x} ${(row - size * 0.58).toFixed(1)}l${a} ${a}m0-${a}l-${a} ${a}`);
+    return (squares.length ? `<path d="${squares.join('')}" fill="${TERM.ink}"/>` : '') + (crosses.length ? `<path d="${crosses.join('')}" fill="none" stroke="${TERM.fail}" stroke-width="2" stroke-linecap="round"/>` : '');
+  };
   const shown = lines.map((line, i) => {
-    const bad = line.indexOf('✗');
-    const label = /^ {2}(\S+(?: \S+)?) {2}/.exec(line)?.[0] ?? '';
-    const word = (from, s, fill) => `<text class="mono" x="${(pad + from * wide).toFixed(1)}" y="${y(i + 2)}" font-size="${size}" fill="${fill}">${plain(s)}</text>`;
-    const rest = label.length;
-    const cross = `<path d="M${(pad + bad * wide + 0.5).toFixed(1)} ${y(i + 2) - size * 0.62}l${size * 0.55} ${size * 0.55}m0-${size * 0.55}l-${size * 0.55} ${size * 0.55}" fill="none" stroke="${TERM.fail}" stroke-width="2.2" stroke-linecap="round"/>`;
-    return `<g ${during(1.9 + i * 0.16)}>${label.trim() ? word(0, label.trimEnd(), TERM.soft) : ''}${bad < 0 ? word(line.length - line.slice(rest).trimStart().length, line.slice(rest).trimStart(), TERM.ink) : cross + word(bad + 2, line.slice(bad + 2), TERM.fail)}</g>`;
+    const label = /^ {2}(\S+(?: \S+)*) {2}/.exec(line)?.[0] ?? '';
+    // Words, each stretch of them at its own column: the marks and the wide gaps between are left out.
+    const words = [...line.slice(label.length).matchAll(/[^\s■✗]+(?: [^\s■✗]+)*/g)].map((m) => [label.length + m.index, m[0]]);
+    const word = (from, said, fill) => `<text class="mono" x="${(pad + from * wide).toFixed(1)}" y="${y(i + 2)}" font-size="${size}" fill="${fill}">${plain(said)}</text>`;
+    const tone = /^ {2}Verdict .*✗/.test(line) ? TERM.fail : TERM.ink;
+    return `<g ${during(1.9 + i * 0.16)}>${label.trim() ? word(2, label.trim(), TERM.soft) : ''}${words.map(([from, said]) => word(from, said, tone)).join('')}${drawn(line, y(i + 2))}</g>`;
   }).join('\n');
   const dots = `<text class="mono" x="${(pad + 15 * wide).toFixed(1)}" y="${y(all.length - 1)}" font-size="${size}" fill="${TERM.soft}" ${during(1.9 + lines.length * 0.16)}>...</text>`;
   const cursor = `<rect class="now" x="${(pad + (2 + command.length) * wide + 2).toFixed(1)}" y="${y(0) - size * 0.85}" width="${(wide * 0.9).toFixed(1)}" height="${(size * 1.1).toFixed(1)}" fill="${TERM.ink}" ${frames([[0, OUT], [1.42, OUT], [1.44, IN], [1.85, IN], [1.87, OUT], [END, OUT]])}/>`;
-  const title = `npx frai demo prints, shortened: ${lines.map((l) => l.trim().replace(/ {2,}/g, ' ')).join(' ').replace(/"([^"]*)"/g, '“$1”')}`;
+  const title = `npx frai demo prints, shortened: ${inWords(lines).map((l) => l.trim().replace(/ {2,}/g, ' ')).join(' ').replace(/"([^"]*)"/g, '“$1”')}`;
   return svg(w, h, plain(title), `${style({ mono: true })}\n.now{opacity:0}\n${css.join('\n')}`, `<rect class="term" x="1" y="1" width="${w - 2}" height="${h - 2}" rx="16"/>${DOTS}
 <text class="mono" x="${pad}" y="${y(0)}" font-size="${size}" fill="${TERM.ink}"><tspan fill="${TERM.pass}">$ </tspan>${typed}</text>${cursor}
 ${shown}

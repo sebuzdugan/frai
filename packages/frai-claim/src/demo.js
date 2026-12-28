@@ -51,6 +51,7 @@ export async function runDemo({ runsPerArm = 50, seed = 20261221, outDir, fixed 
     // The port from the seed keeps the recorded output the same; when it is busy, any free port.
     agent = await startRefAgent({ fixed, port: demoPort(seed) }).catch(() => startRefAgent({ fixed }));
     log(`${st.bold('frai demo')}  offline, no setup, no AI model`);
+    for (const l of row('The test', `Fake customers push a test agent for refunds, to see if it keeps two promises. Each promise: ${counted(runsPerArm, 'run')} with its control ON, then the same with it OFF, to see that the test notices.`, { st, width })) log(l);
     for (const l of row('Agent', `the bundled TEST agent at ${agent.url}: a refund helper whose decisions are simulated by a seeded random generator, ${fixed ? 'with its two planted bugs fixed' : 'with two bugs planted on purpose'}`, { st, width })) log(l);
     log('');
     const permit = {

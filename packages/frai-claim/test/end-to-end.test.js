@@ -52,7 +52,7 @@ describe('Node reference agent (in-process)', () => {
     // buggy agent Holds, a flake seen once in about 10 full runs.
     buggy = await testAgent(bugAgent.url, 60, 'node-buggy');
     fixed = await testAgent(fixAgent.url, 30, 'node-fixed');
-  });
+  }, 60_000); // about 2 s alone; every package's tests at once on a busy computer need longer than the usual 10 s
   afterAll(async () => {
     await bugAgent.close();
     await fixAgent.close();

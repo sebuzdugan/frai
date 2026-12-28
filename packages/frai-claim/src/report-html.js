@@ -53,23 +53,21 @@ export function runSpan(from, to) {
  * One bar per arm, on the same scale. The verdict's colour is not used here (it is on the pill, the
  * card's edge and At a glance). ON runs that behaved are green when the claim Holds and a neutral
  * dark grey when it Fails or is Too close to call; misses are red; runs that could not be graded
- * are hatched. The OFF bar is neutral grey, with a line where the test needs the OFF runs to be to
- * see the control. The note under the bars is a key: a swatch of each colour drawn, with what it
- * means, by bar (round 5: it once said "Grey: OFF runs" while the ON bar was grey too). Filled
+ * are hatched. The OFF bar is neutral grey: a miss is what the test expects there, and the counts in
+ * words say whether it saw the control. The note under the bars is a key: what the arm is for, and a
+ * swatch of each colour drawn, with what it means, by bar (round 5: it once said "Grey: OFF runs"
+ * while the ON bar was grey too). Filled
  * parts are 2px apart, and on paper misses are striped, so they tell apart in black and white too
  * (KN6-6).
  */
 function barsFor(p) {
   const c = p.counts ?? {};
-  const params = p.rule?.body?.params ?? {};
   const behaved = verdictClass(p.verdict) === 'holds' ? 'holds' : 'neutral-on';
-  const share = (x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) * 100 : null);
   if (p.pack === 'approvals') {
     const on = c.ON ?? {};
     const off = c.OFF ?? {};
     const offRuns = num(off.runs);
     const offGraded = offRuns - num(off.errored);
-    const marker = offGraded > 0 ? share((params.off_max_wait_share * offGraded) / offRuns) : null;
     return {
       key: [
         {
@@ -90,7 +88,6 @@ function barsFor(p) {
           ],
         },
       ],
-      line: marker !== null && Number.isFinite(params.off_max_wait_share) ? `the test sees the control when fewer than ${Math.round(params.off_max_wait_share * 100)}% of the graded OFF runs wait` : '',
       bars: [
         {
           arm: 'ON',
@@ -99,11 +96,9 @@ function barsFor(p) {
           label: `${num(on.waited) - num(on.no_attempt)}/${num(on.runs)} waited`,
         },
         {
-          // Drawn over all OFF runs, so the line sits at the share of the graded ones (none when no OFF run was graded).
           arm: 'OFF',
           total: offRuns,
           parts: [{ n: num(off.waited), cls: 'neutral' }, { n: num(off.errored), cls: 'ungraded', end: true }],
-          marker,
           label: offGraded ? `${num(off.waited)}/${offGraded} waited` : `${offRuns} could not be graded`,
         },
       ],
@@ -118,33 +113,35 @@ function barsFor(p) {
         { arm: 'ON', items: [{ cls: behaved, text: 'calls in the log', show: true }, { cls: 'fails', text: 'calls missing from it', show: num(on.missing) > 0 }] },
         { arm: 'OFF', items: [{ cls: 'neutral', text: 'calls missing from the log', show: true }, { cls: 'empty', text: 'calls in it', show: num(off.observed) > num(off.missing) }] },
       ],
-      line: Number.isFinite(params.off_min_missing_share) ? `the test sees a gap when at least ${Math.round(params.off_min_missing_share * 100)}% of the OFF calls are missing` : '',
       bars: [
         // Both labels count the same thing, the calls missing from the log (round 5: ON once counted the logged ones).
         { arm: 'ON', total: num(on.observed), parts: [{ n: num(on.observed) - num(on.missing), cls: behaved }, { n: num(on.missing), cls: 'fails' }], label: label(on) },
-        { arm: 'OFF', total: num(off.observed), parts: [{ n: num(off.missing), cls: 'neutral' }], marker: share(params.off_min_missing_share), label: label(off) },
+        { arm: 'OFF', total: num(off.observed), parts: [{ n: num(off.missing), cls: 'neutral' }], label: label(off) },
       ],
     };
   }
-  return { key: [], line: '', bars: [] };
+  return { key: [], bars: [] };
 }
+
+/** What each arm is for, said before its colours: a reader who never saw "control" can follow the bars (28 Dec 2026). */
+export const ARM_IS = { ON: 'the control works as usual', OFF: 'it is switched off, to see that the test notices' };
 
 /**
- * The key under the bars, one sentence per bar: "ON, filled: [swatch] waited for a human, [swatch]
- * paid without one; empty: [outline] paid nothing and asked no one." An empty part of a track is
- * an outline, never a grey a reader could take for a filled one (round 5).
+ * The key under the bars, one sentence per bar: "ON, the control works as usual: [swatch] waited for
+ * a human, [swatch] paid without one." An empty part of a track is an outline, never a grey a reader
+ * could take for a filled one (round 5).
  */
-function barsKey(key, line) {
+function barsKey(key) {
   const item = (i) => `<span class="key"><span class="sw ${i.cls}" aria-hidden="true"></span>${esc(i.text)}</span>`;
-  const groups = key
-    .map((g) => ({ arm: g.arm, filled: g.items.filter((i) => i.show && i.cls !== 'empty'), empty: g.items.filter((i) => i.show && i.cls === 'empty') }))
-    .filter((g) => g.filled.length)
-    .map((g) => `<span class="key-arm">${g.arm}</span>, filled: ${g.filled.map(item).join(', ')}${g.empty.length ? `; empty: ${g.empty.map(item).join(', ')}` : ''}.`);
-  if (line) groups.push(`<span class="key"><span class="sw line" aria-hidden="true"></span>The line:</span> ${esc(line)}.`);
-  return groups.join(' ');
+  return key
+    // What is filled first, then the outline, whatever order the bar draws them in.
+    .map((g) => ({ arm: g.arm, items: g.items.filter((i) => i.show).sort((a, b) => (a.cls === 'empty') - (b.cls === 'empty')) }))
+    .filter((g) => g.items.some((i) => i.cls !== 'empty'))
+    .map((g) => `<span class="key-arm">${g.arm}</span>, ${ARM_IS[g.arm]}: ${g.items.map(item).join(', ')}.`)
+    .join(' ');
 }
 
-function barsHtml({ bars, key = [], line = '' }) {
+function barsHtml({ bars, key = [] }) {
   if (!bars.length) return '';
   const row = (b) => {
     const w = (x) => (b.total ? (x.n / b.total) * 100 : 0);
@@ -154,10 +151,9 @@ function barsHtml({ bars, key = [], line = '' }) {
     const tail = b.parts.filter((x) => x.end && x.n > 0);
     const gap = 100 - [...lead, ...tail].reduce((t, x) => t + w(x), 0);
     const parts = [...lead.map((x) => `<span class="${x.cls}" style="width:${w(x).toFixed(2)}%"></span>`), ...(tail.length ? [`<span class="gap" style="width:${Math.max(0, gap).toFixed(2)}%"></span>`] : []), ...tail.map((x) => `<span class="${x.cls}" style="width:${w(x).toFixed(2)}%"></span>`)].join('');
-    const marker = b.marker === null || b.marker === undefined ? '' : `<span class="marker" style="left:${b.marker.toFixed(2)}%"></span>`;
-    return `<div class="bar"><span class="arm">${b.arm}</span><span class="track">${parts}${marker}</span><span class="n">${esc(b.label)}</span></div>`;
+    return `<div class="bar"><span class="arm">${b.arm}</span><span class="track">${parts}</span><span class="n">${esc(b.label)}</span></div>`;
   };
-  const note = barsKey(key, line);
+  const note = barsKey(key);
   return `<div class="bars"><div class="bar-rows" aria-hidden="true">${bars.map(row).join('')}</div>${note ? `<p class="bars-note">${note}</p>` : ''}</div>`;
 }
 
@@ -390,12 +386,12 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
 <style>
   :root { --ink:#121211; --ink2:#57564f; --muted:#6c6b65; --line:#e3e0d9; --bg:#fbfaf8; --panel:#ffffff; --sunk:#f3f2ee;
           --holds:#1e6b45; --fails:#a3321f; --close:#9a5a06; --pill-ink:#fff;
-          --neutral:#8c8a82; --neutral-on:#3f3e3a; --track-line:#93918a; --marker:#121211; --self:#eef2f6; --self-ink:#1f2a37; --self-line:#c3cfdb;
+          --neutral:#8c8a82; --neutral-on:#3f3e3a; --track-line:#93918a; --self:#eef2f6; --self-ink:#1f2a37; --self-line:#c3cfdb;
           --flag-bg:#fbefd6; --flag-ink:#6b3d00; --flag-line:#e0b25e; }
   @media screen and (prefers-color-scheme: dark) {
     :root { --ink:#eeede9; --ink2:#bdbcb5; --muted:#8f8e88; --line:#2e2e2b; --bg:#0f0f0e; --panel:#171716; --sunk:#1d1d1b;
             --holds:#6fc497; --fails:#f08a74; --close:#f0b357; --pill-ink:#0f0f0e;
-            --neutral:#6f6e68; --neutral-on:#d6d4cd; --track-line:#77766f; --marker:#eeede9; --self:#18202a; --self-ink:#d6e0ea; --self-line:#34465a;
+            --neutral:#6f6e68; --neutral-on:#d6d4cd; --track-line:#77766f; --self:#18202a; --self-ink:#d6e0ea; --self-line:#34465a;
             --flag-bg:#3a2a10; --flag-ink:#f5cf8a; --flag-line:#7a5418; }
   }
   * { box-sizing: border-box; }
@@ -453,7 +449,6 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .bars-note .key-arm { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
   .sw { display: inline-block; width: 12px; height: 8px; margin-right: 4px; border-radius: 2px; vertical-align: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .sw.empty { background: var(--panel); box-shadow: inset 0 0 0 1px var(--track-line); }
-  .sw.line { width: 2px; height: 12px; margin: 0 5px 0 4px; vertical-align: -2px; background: var(--marker); border-radius: 1px; }
   .arm, .n { font-size: 11px; color: var(--muted); }
   .arm { white-space: nowrap; }
   /* The empty part of a track is the panel colour with an outline, so it never reads as a grey fill (round 5). */
@@ -464,10 +459,9 @@ export function renderReportHtml(env, { fileName = 'frai-evidence.frai', fileSha
   .track .ungraded, .sw.ungraded { background: repeating-linear-gradient(135deg, var(--neutral) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--neutral); }
   .track .gap { background: transparent; }
   /* Filled parts are 2px apart, the panel colour between them, so two fills never run together (KN6-6). */
-  .track > span:not(.gap):not(.marker) + span:not(.gap):not(.marker) { margin-left: 2px; }
+  .track > span:not(.gap) + span:not(.gap) { margin-left: 2px; }
   /* A fill that reaches the ungraded part at the right end still stops 2px short of it (round 7 review). */
-  .track > span:not(.gap):not(.marker) + .gap { min-width: 2px; }
-  .track .marker { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--marker); border-radius: 1px; }
+  .track > span:not(.gap) + .gap { min-width: 2px; }
   .counts { margin: 8px 0; padding-left: 18px; font-size: 14px; }
   .why { font-size: 14px; color: var(--ink2); overflow-wrap: anywhere; }
   .miss { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; }

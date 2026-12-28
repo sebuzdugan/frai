@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { demoLines, pictures } from '../../../assets/source/architecture.mjs';
+import { demoLines, inWords, pictures } from '../../../assets/source/architecture.mjs';
 import { pictures as realAi } from '../../../assets/source/real-ai-picture.mjs';
 import { count, kind, paidWithoutYes } from '../../../examples/ollama-agent/count.mjs';
 import { runDemo } from '../src/demo.js';
@@ -96,7 +96,8 @@ describe('the main README', () => {
         let from = -1;
         for (const l of shown) expect(from = lines.indexOf(l, from + 1), l).toBeGreaterThan(-1);
         const alt = readme.match(/demo\.svg" width="830" alt="([^"]*)"/)[1];
-        for (const l of shown) expect(alt).toContain(l.trim().replace(/ {2,}/g, ' ').replace(/"([^"]*)"/g, '“$1”'));
+        expect(alt).not.toContain('■');
+        for (const l of inWords(shown)) expect(alt).toContain(l.trim().replace(/ {2,}/g, ' ').replace(/"([^"]*)"/g, '“$1”'));
 
         // If this fails after a change to the demo or a new version of frai-claim:
         // node assets/source/architecture.mjs, then copy each picture's <title> into its alt text in the README.
