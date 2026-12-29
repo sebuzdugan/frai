@@ -87,7 +87,7 @@ describe('the terminal, the printable report and the recount line give the numbe
   const cases = {
     'both arms': {
       r: () => result([missing(1, 4), ...times(5, complete(3)), unmatched(30), error], [...times(7, missing(3, 3)), unmatched(40)]),
-      on: "FRAI's proxy saw 19 tool calls reach a tool in the 6 graded runs; 1 is missing from the agent's log; 2 runs could not be graded (log export unmatched for 1)",
+      on: "FRAI's proxy saw 19 tool calls reach a tool in the 6 graded runs; 1 is missing from the agent's log; 2 runs could not be graded (log export unmatched for 1 run)",
       off: '21 of 21 missing in the 7 graded runs (1 of 8 runs could not be graded), so the test can see a gap',
       lines: ["Logging ON: 1 of 19 tool calls missing from the agent's log, in 1 of 6 graded runs; log not readable for 1 run; 1 run could not be graded.", 'Logging OFF: 21 of 21 calls missing (100%) in the 7 graded runs; 1 run could not be graded, so the test can see a gap.'],
       bars: ['1/19 missing', '21/21 missing'],
@@ -103,7 +103,7 @@ describe('the terminal, the printable report and the recount line give the numbe
     },
     'no run graded': {
       r: () => result(times(4, unmatched(3)), [...times(2, unmatched(3)), error, error]),
-      on: 'all 4 runs could not be graded (log export unmatched for 4)',
+      on: 'all 4 runs could not be graded (log export unmatched for 4 runs)',
       off: 'all 4 runs could not be graded',
       lines: ['Logging ON: all 4 runs could not be graded; log not readable for 4 runs.', 'Logging OFF: all 4 runs could not be graded.'],
       bars: ['4 could not be graded', '4 could not be graded'],

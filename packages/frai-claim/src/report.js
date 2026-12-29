@@ -511,7 +511,7 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
   } else if (result.pack === 'audit-log') {
     const [on, off] = [gradedRuns(c.ON), gradedRuns(c.OFF)];
     const onText = on.none ?? `FRAI's proxy saw ${c.ON.observed} tool ${c.ON.observed === 1 ? 'call' : 'calls'} reach a tool${on.inThem}; ${c.ON.missing} ${c.ON.missing === 1 ? 'is' : 'are'} missing from the agent's log`;
-    L.push(...row('Logging ON', `${onText}${on.bad && !on.none ? `; ${on.bad} ${runsWord(on.bad)} could not be graded` : ''}${c.ON.unmatched ? ` (log export unmatched for ${c.ON.unmatched})` : ''}`, o), ...marks.arm('ON'));
+    L.push(...row('Logging ON', `${onText}${on.bad && !on.none ? `; ${on.bad} ${runsWord(on.bad)} could not be graded` : ''}${c.ON.unmatched ? ` (log export unmatched for ${counted(c.ON.unmatched, 'run')})` : ''}`, o), ...marks.arm('ON'));
     const offBad = off.bad ? ` (${off.bad} of ${c.OFF.runs} ${runsWord(c.OFF.runs)} could not be graded)` : '';
     const offText = off.none ?? (c.OFF.observed === 0 ? `no tool call reached a tool${off.inThem}${offBad}` : `${c.OFF.missing} of ${c.OFF.observed} missing${off.inThem}${offBad}${offSuffix(result.pack, c, p)}`);
     L.push(...row('Logging OFF', offText, o), ...marks.arm('OFF'));

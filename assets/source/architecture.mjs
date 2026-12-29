@@ -190,7 +190,7 @@ export const inWords = (lines) => {
   let key = false;
   return lines.filter((l) => {
     key = /^ {2}How to read/.test(l) || (key && /^ {15}/.test(l));
-    return !key && !/^ {15}[■✗]/.test(l);
+    return !key && !/^ {15}[■✗·?]/.test(l);
   });
 };
 const plain = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');

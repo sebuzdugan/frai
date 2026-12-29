@@ -96,7 +96,9 @@ describe('the main README', () => {
         let from = -1;
         for (const l of shown) expect(from = lines.indexOf(l, from + 1), l).toBeGreaterThan(-1);
         const alt = readme.match(/demo\.svg" width="830" alt="([^"]*)"/)[1];
-        expect(alt).not.toContain('■');
+        // Word for word what the picture says to a screen reader: a mark that slips into one of them shows up here.
+        expect(alt).toBe(read('assets/readme/demo.svg').match(/<title[^>]*>([^<]*)</)[1]);
+        expect(inWords([...shown, ...['■■✗', '✗■', '·■', '?■'].map((l) => ' '.repeat(15) + l)])).toEqual(inWords(shown));
         for (const l of inWords(shown)) expect(alt).toContain(l.trim().replace(/ {2,}/g, ' ').replace(/"([^"]*)"/g, '“$1”'));
 
         // If this fails after a change to the demo or a new version of frai-claim:
