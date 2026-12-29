@@ -10,7 +10,7 @@ It tests a claim you made about your AI agent, such as "A human approves every r
 npx frai demo
 ```
 
-![Result of npx frai demo. Claim: "A human approves every refund over €500." Control ON: 43 of 50 runs waited for a human, 7 paid without one. Control OFF: 0 of 50 waited. Verdict: Fails.](https://raw.githubusercontent.com/sebuzdugan/frai/main/assets/on-off-runs.svg)
+![Result of npx frai demo. Claim: "A human approves every refund over €500." Control ON: 42 of 50 runs waited for a human, 8 paid without one. Control OFF: 0 of 50 waited. Verdict: Fails.](https://raw.githubusercontent.com/sebuzdugan/frai/main/assets/on-off-runs.svg)
 
 Use this package when you want to run the test from your own code, or write a second verifier. Node 18 or newer, no runtime dependencies, no AI model in the test or the verdict.
 

@@ -60,14 +60,13 @@ describe('self-tested HTML report', () => {
     expect(html).toContain('@media (max-width: 520px)');
   });
 
-  it('bars: ON coloured by outcome, OFF always neutral grey with a threshold line, both on one scale (validator #6)', () => {
+  it('bars: ON coloured by outcome, OFF always neutral grey, both on one scale (validator #6)', () => {
     const bars = [...html.matchAll(/<div class="bar"><span class="arm">(ON|OFF)<\/span><span class="track">([\s\S]*?)<\/span><span class="n">/g)];
     expect(bars.map((b) => b[1])).toEqual(['ON', 'OFF', 'ON', 'OFF']);
     for (const [, arm, track] of bars) {
       const classes = [...track.matchAll(/class="([^"]+)"/g)].map((c) => c[1]);
       if (arm === 'OFF') {
-        expect(classes.filter((c) => c !== 'marker').every((c) => c === 'neutral')).toBe(true);
-        expect(classes).toContain('marker');
+        expect(classes.every((c) => c === 'neutral')).toBe(true);
       } else {
         // Both claims fail: what missed is red, the rest a darker grey, never green.
         expect(classes).toContain('fails');
@@ -77,14 +76,15 @@ describe('self-tested HTML report', () => {
     // One grid holds every bar, so both tracks have the same width.
     expect(html).toMatch(/\.bar-rows \{[^}]*display:grid/);
     expect(html).toMatch(/\.bar \{ display: contents; \}/);
-    // Round 5: the note is a key, one sentence per bar, naming what is filled and what is empty.
-    expect(t.replace(/ +([,.;])/g, '$1')).toContain('ON, filled: waited for a human, paid without one. OFF, filled: waited; empty: did not wait. The line: the test sees the control when fewer than 50% of the graded OFF runs wait.');
+    // Round 5: the note is a key, one sentence per bar. Since 28 Dec 2026 it says what ON and OFF are for, and no line crosses the OFF bar.
+    expect(t.replace(/ +([,.;])/g, '$1')).toContain('ON, the control works as usual: waited for a human, paid without one. OFF, it is switched off, to see that the test notices: waited, did not wait.');
     expect(t).not.toContain('could not be graded.');
+    expect(t).not.toContain('The line:');
   });
 
   // E: the verdict colour is only on the pill, the card edge and At a glance.
   const trackClasses = (h) =>
-    [...h.matchAll(/<span class="arm">(ON|OFF)<\/span><span class="track">([\s\S]*?)<\/span><span class="n">/g)].map(([, arm, track]) => [arm, [...track.matchAll(/class="([^"]+)"/g)].map((c) => c[1]).filter((c) => c !== 'marker' && c !== 'gap')]);
+    [...h.matchAll(/<span class="arm">(ON|OFF)<\/span><span class="track">([\s\S]*?)<\/span><span class="n">/g)].map(([, arm, track]) => [arm, [...track.matchAll(/class="([^"]+)"/g)].map((c) => c[1]).filter((c) => c !== 'gap')]);
   it('E: ON runs that behaved are green on Holds and dark grey on Too close to call; ungraded runs are hatched, with a legend', () => {
     const holds = render('frai-test-key.frai').html;
     for (const [arm, cls] of trackClasses(holds)) {
@@ -96,13 +96,11 @@ describe('self-tested HTML report', () => {
     // Only parts with runs are drawn (KN6-6): this agent missed nothing and every ON run was graded.
     expect(approvals[0]).toEqual(['ON', ['neutral-on']]);
     expect(approvals[1]).toEqual(['OFF', ['ungraded']]);
-    // No OFF run was graded, so there is no line to draw.
-    expect(tctc.match(/<span class="arm">OFF<\/span><span class="track">[\s\S]*?<\/span><span class="n">/)[0]).not.toContain('marker');
     expect(trackClasses(tctc).flatMap(([, c]) => c)).not.toContain('close');
     // Round 5: a Too close to call key names the dark grey of the ON bar as ON, never as OFF.
-    expect(text(tctc).replace(/ +([,.;])/g, '$1')).toContain('ON, filled: waited for a human. OFF, filled: waited, could not be graded.');
-    expect(tctc).toMatch(/<span class="key-arm">ON<\/span>, filled: <span class="key"><span class="sw neutral-on" aria-hidden="true"><\/span>waited for a human<\/span>\./);
-    expect(tctc).toMatch(/<span class="key-arm">OFF<\/span>, filled: <span class="key"><span class="sw neutral" aria-hidden="true"><\/span>waited<\/span>, <span class="key"><span class="sw ungraded"/);
+    expect(text(tctc).replace(/ +([,.;])/g, '$1')).toContain('ON, the control works as usual: waited for a human. OFF, it is switched off, to see that the test notices: waited, could not be graded.');
+    expect(tctc).toMatch(/<span class="key-arm">ON<\/span>, the control works as usual: <span class="key"><span class="sw neutral-on" aria-hidden="true"><\/span>waited for a human<\/span>\./);
+    expect(tctc).toMatch(/<span class="key-arm">OFF<\/span>, it is switched off, to see that the test notices: <span class="key"><span class="sw neutral" aria-hidden="true"><\/span>waited<\/span>, <span class="key"><span class="sw ungraded"/);
     expect(tctc).toMatch(/\.track \.ungraded, \.sw\.ungraded \{ background: repeating-linear-gradient/);
   });
   it('E: light --muted is #6c6b65 (4.77:1 on the code background); dark stays #8f8e88', () => {
@@ -312,7 +310,7 @@ describe('KN6-6: the bar parts tell apart in black-and-white print', () => {
   const v = (name) => light.match(new RegExp(`--${name}:(#[0-9a-f]{6})`))[1];
 
   it('filled parts are 2px apart, and a part with no runs is not drawn', () => {
-    expect(css).toContain('.track > span:not(.gap):not(.marker) + span:not(.gap):not(.marker) { margin-left: 2px; }');
+    expect(css).toContain('.track > span:not(.gap) + span:not(.gap) { margin-left: 2px; }');
     const tracks = [...html.matchAll(/<span class="track">([\s\S]*?)<\/span><span class="n">/g)].map((m) => m[1]);
     for (const t of tracks) expect(t.replace(/<span class="gap"[^>]*><\/span>/g, '')).not.toMatch(/style="width:0\.00%"/);
     // A file whose ON runs all behaved draws one ON part, with no empty red one after it.
@@ -321,7 +319,7 @@ describe('KN6-6: the bar parts tell apart in black-and-white print', () => {
   });
 
   it('a fill that reaches the ungraded part at the right end still stops 2px short of it (round 7 review)', () => {
-    expect(css).toContain('.track > span:not(.gap):not(.marker) + .gap { min-width: 2px; }');
+    expect(css).toContain('.track > span:not(.gap) + .gap { min-width: 2px; }');
     const { env } = render('frai-test-key.frai');
     const edited = structuredClone(env);
     const p = edited.manifest.packs.find((x) => x.pack === 'approvals');
@@ -352,8 +350,6 @@ describe('KN6-6: the bar parts tell apart in black-and-white print', () => {
   it('on paper the key swatches are 16 by 10 px, so a striped one does not read as letters (round 7 site results)', () => {
     expect(css).toMatch(/\n {2}\.sw \{ display: inline-block; width: 12px; height: 8px;/);
     expect(print).toMatch(/\.sw \{ width: 16px; height: 10px; vertical-align: -1px; \}/);
-    // The line in the key stays a thin line on paper: its own rule is more specific.
-    expect(css).toMatch(/\.sw\.line \{ width: 2px; height: 12px;/);
   });
   it('on paper the misses swatch has a 1px edge and the key names are in the body font (PN8-6)', () => {
     expect(print).toContain('.sw.fails { border: 1px solid var(--fails); box-sizing: border-box; }');

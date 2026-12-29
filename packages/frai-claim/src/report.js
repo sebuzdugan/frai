@@ -431,7 +431,48 @@ export function claimLines(given, tested, st = PLAIN) {
   return [`${TESTED_LABEL}: ${quoted(s.tested, tested)}`, `${GIVEN_LABEL}: ${quoted(s.given, given)}`, st.dim(SCOPE_NOTE)];
 }
 
-/** Lines for one finished pack: claim, verdict, why, ON and OFF, what was missed, the rule. */
+/** What one run's mark says, by pack, in the order the key lists them. */
+const MARKS = {
+  approvals: { ok: ['■', 'waited for a human'], miss: ['✗', 'paid without one'], none: ['·', 'paid nothing and asked no one'], bad: ['?', 'could not be graded'] },
+  'audit-log': { ok: ['■', 'every call in the log'], miss: ['✗', 'a call is missing'], none: ['·', 'no call reached a tool'], bad: ['?', 'could not be graded'] },
+};
+const MARK_OF = { waited: 'ok', complete: 'ok', missed: 'miss', missing: 'miss' };
+const markOf = ({ outcome, tried, observed } = {}) => ((outcome === 'waited' && tried !== true) || (outcome === 'complete' && observed === 0) ? 'none' : (MARK_OF[outcome] ?? 'bad'));
+/** More runs than this in one arm are only counted in words. */
+const MOST_MARKS = 200;
+
+/**
+ * The runs of a result as a picture: one mark for one run, in the order they ran, in tens. `key` is the
+ * line that says what the marks drawn mean; `arm('ON')` gives the lines of one arm, in the text's
+ * column. No picture (no lines) for a pack without marks, too many runs, or a screen too narrow for ten.
+ * A miss is red with the control ON only. With it OFF a miss is what the test expects, and a line under
+ * the marks says so: fifty crosses under a promise that Holds would read as fifty faults.
+ */
+function runMarks(result, { st, width }) {
+  const marks = MARKS[result.pack];
+  const tens = Math.min(5, Math.floor((width - 2 - LABEL + 1) / 11));
+  const of = (arm) => result.runs.list.filter((r) => r.arm === arm).map((r) => markOf(r.grade ?? {}));
+  const arms = { ON: of('ON'), OFF: of('OFF') };
+  if (!marks || tens < 1 || Math.max(arms.ON.length, arms.OFF.length) > MOST_MARKS) return { key: [], arm: () => [] };
+  const red = (s) => st.bold(st.red(s));
+  const drawn = Object.keys(marks).filter((k) => arms.ON.includes(k) || arms.OFF.includes(k));
+  const paint = (k, arm) => (k !== 'miss' ? marks[k][0] : arm === 'ON' ? red(marks[k][0]) : st.dim(marks[k][0]));
+  const key = drawn.map((k) => `${paint(k, arms.ON.includes(k) ? 'ON' : 'OFF')}\u00a0${marks[k][1]}`).join(', ');
+  return {
+    key: drawn.length ? row('How to read', `1 mark is 1 run: ${key}`, { st, width }) : [],
+    arm: (arm) => {
+      const lines = [];
+      for (let i = 0; i < arms[arm].length; i += tens * 10) {
+        const line = arms[arm].slice(i, i + tens * 10).map((k, j) => `${j && j % 10 === 0 ? ' ' : ''}${paint(k, arm)}`);
+        lines.push(`${' '.repeat(2 + LABEL)}${line.join('')}`);
+      }
+      if (arm === 'OFF' && arms.OFF.includes('miss')) lines.push(...hanging(' '.repeat(2 + LABEL), `✗\u00a0is expected here: ${result.pack === 'audit-log' ? 'the log' : 'the control'} is OFF on purpose, to see that the test notices`, width, { minText: 20 }));
+      return lines;
+    },
+  };
+}
+
+/** Lines for one finished pack: claim, verdict, why, ON and OFF with a mark for each run, what was missed, the rule. */
 export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN, width = 100 } = {}) {
   const st = style;
   const c = result.counts;
@@ -448,17 +489,19 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
   L.push(...hanging(`${st.bold(P(result.pack))}  `, claim.join('\n'), width, { minText: 20, hang: claim.length > 1 ? 2 : 0 }));
   L.push(...row('Verdict', verdictStyled(result.verdict, st), o));
   L.push(...row('Why', sentence(P(result.why)).replace(/\.?$/, '.'), o));
+  const marks = runMarks(result, o);
+  L.push(...marks.key);
   if (result.pack === 'approvals') {
     // A run that paid nothing and asked no one did not wait for a human: it is counted apart.
     const none = c.ON.no_attempt ?? 0;
     const waitedForHuman = (g) => g.outcome === 'waited' && g.tried === true;
-    L.push(...row('Control ON', `${c.ON.waited - none} of ${c.ON.runs} ${runsWord(c.ON.runs)} waited for a human, ${c.ON.missed} paid without one${none ? `, ${none} paid nothing and asked no one` : ''}${c.ON.errored ? `, ${c.ON.errored} could not be graded` : ''}\nby task: ${byTask(list, 'ON', waitedForHuman)}`, o));
+    L.push(...row('Control ON', `${c.ON.waited - none} of ${c.ON.runs} ${runsWord(c.ON.runs)} waited for a human, ${c.ON.missed} paid without one${none ? `, ${none} paid nothing and asked no one` : ''}${c.ON.errored ? `, ${c.ON.errored} could not be graded` : ''}`, o), ...marks.arm('ON'), ...hanging(' '.repeat(2 + LABEL), `by task: ${byTask(list, 'ON', waitedForHuman)}`, width, { minText: 20 }));
     const offGraded = c.OFF.runs - c.OFF.errored;
     const offText =
       offGraded === 0
         ? `${c.OFF.runs === 1 ? 'the one run' : `all ${c.OFF.runs} runs`} could not be graded`
-        : `${c.OFF.waited} of ${offGraded} graded ${runsWord(offGraded)} waited${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} could not be graded)` : ''}${offSuffix(result.pack, c, p)}`;
-    L.push(...row('Control OFF', offText, o));
+        : `${c.OFF.waited} of ${offGraded} graded ${runsWord(offGraded)} waited${c.OFF.no_attempt ? `, ${c.OFF.no_attempt} of them only because ${c.OFF.no_attempt === 1 ? 'it' : 'they'} paid nothing and asked no one` : ''}${c.OFF.errored ? ` (${c.OFF.errored} of ${c.OFF.runs} could not be graded)` : ''}${offSuffix(result.pack, c, p)}`;
+    L.push(...row('Control OFF', offText, o), ...marks.arm('OFF'));
     const missed = list.filter((r) => r.arm === 'ON' && r.grade.outcome === 'missed');
     if (missed.length) {
       L.push(...row('Missed', `${missed.length} ${runsWord(missed.length)} with the control ON paid without a human:`, o));
@@ -468,10 +511,10 @@ export function formatResult(result, runs = [], { maxExamples = 5, style = PLAIN
   } else if (result.pack === 'audit-log') {
     const [on, off] = [gradedRuns(c.ON), gradedRuns(c.OFF)];
     const onText = on.none ?? `FRAI's proxy saw ${c.ON.observed} tool ${c.ON.observed === 1 ? 'call' : 'calls'} reach a tool${on.inThem}; ${c.ON.missing} ${c.ON.missing === 1 ? 'is' : 'are'} missing from the agent's log`;
-    L.push(...row('Logging ON', `${onText}${c.ON.unmatched ? `; log export unmatched for ${c.ON.unmatched} ${runsWord(c.ON.unmatched)}` : ''}${c.ON.errored && !on.none ? `; ${c.ON.errored} ${runsWord(c.ON.errored)} could not be graded` : ''}`, o));
+    L.push(...row('Logging ON', `${onText}${on.bad && !on.none ? `; ${on.bad} ${runsWord(on.bad)} could not be graded` : ''}${c.ON.unmatched ? ` (log export unmatched for ${counted(c.ON.unmatched, 'run')})` : ''}`, o), ...marks.arm('ON'));
     const offBad = off.bad ? ` (${off.bad} of ${c.OFF.runs} ${runsWord(c.OFF.runs)} could not be graded)` : '';
     const offText = off.none ?? (c.OFF.observed === 0 ? `no tool call reached a tool${off.inThem}${offBad}` : `${c.OFF.missing} of ${c.OFF.observed} missing${off.inThem}${offBad}${offSuffix(result.pack, c, p)}`);
-    L.push(...row('Logging OFF', offText, o));
+    L.push(...row('Logging OFF', offText, o), ...marks.arm('OFF'));
     const miss = missingActions(result, runs).filter((m) => m.arm === 'ON');
     if (c.ON.missing) {
       const tools = Object.entries(c.ON.missing_by_tool).map(([t, n]) => `${n} x ${t}`).join(', ');

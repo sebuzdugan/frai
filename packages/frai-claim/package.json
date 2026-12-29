@@ -1,6 +1,6 @@
 {
   "name": "frai-claim",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "The engine behind npx frai test: runs a claim about an AI agent with the control ON, then OFF, and signs a result anyone can re-check offline.",
   "type": "module",
   "main": "src/index.js",

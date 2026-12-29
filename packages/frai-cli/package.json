@@ -1,6 +1,6 @@
 {
   "name": "frai",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Test the Yes answers you gave about your AI agent: run each claim with the control ON, then OFF, and sign a result anyone can re-check offline.",
   "type": "module",
   "main": "dist/index.js",
@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "commander": "^11.1.0",
-    "frai-claim": "^0.2.0",
+    "frai-claim": "^0.2.1",
     "frai-core": "^0.0.5",
     "frai-gate": "^0.0.4",
     "inquirer": "^8.2.6"

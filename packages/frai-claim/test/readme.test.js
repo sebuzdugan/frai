@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { demoLines, pictures } from '../../../assets/source/architecture.mjs';
+import { demoLines, inWords, pictures } from '../../../assets/source/architecture.mjs';
 import { pictures as realAi } from '../../../assets/source/real-ai-picture.mjs';
 import { count, kind, paidWithoutYes } from '../../../examples/ollama-agent/count.mjs';
 import { runDemo } from '../src/demo.js';
+import { formatResult } from '../src/report.js';
 import { readSession } from '../src/runner.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -89,16 +90,36 @@ describe('the main README', () => {
         // The terminal shows only lines the demo prints, in their order, and says each of them to who cannot see it.
         const runs = readSession(test.session_dir).runs;
         const shown = demoLines({ test, runs }, 80);
-        expect(shown.length).toBeGreaterThan(6);
+        // The claim, the verdict, the count, how many it missed and the first two of those; a long one takes two lines.
+        expect(shown.length).toBeGreaterThanOrEqual(6);
+        expect(shown.filter((l) => /^ {15}Run \d+ /.test(l))).toHaveLength(2);
         let from = -1;
         for (const l of shown) expect(from = lines.indexOf(l, from + 1), l).toBeGreaterThan(-1);
         const alt = readme.match(/demo\.svg" width="830" alt="([^"]*)"/)[1];
-        for (const l of shown) expect(alt).toContain(l.trim().replace(/ {2,}/g, ' ').replace(/"([^"]*)"/g, '“$1”'));
+        // Word for word what the picture says to a screen reader: a mark that slips into one of them shows up here.
+        expect(alt).toBe(read('assets/readme/demo.svg').match(/<title[^>]*>([^<]*)</)[1]);
+        expect(inWords([...shown, ...['■■✗', '✗■', '·■', '?■'].map((l) => ' '.repeat(15) + l)])).toEqual(inWords(shown));
+        for (const l of inWords(shown)) expect(alt).toContain(l.trim().replace(/ {2,}/g, ' ').replace(/"([^"]*)"/g, '“$1”'));
 
         // If this fails after a change to the demo or a new version of frai-claim:
         // node assets/source/architecture.mjs, then copy each picture's <title> into its alt text in the README.
         const drawn = pictures({ test, runs });
         for (const [f, svg] of Object.entries(drawn)) expect(svg === read(`assets/readme/${f}`), `${f} is what architecture.mjs draws from this demo`).toBe(true);
+
+        // The guide and the packages' pages, which npm shows, quote the same run. Their picture: assets/source/on-off-runs.mjs.
+        const printed = formatResult(test, runs, { width: 100 });
+        for (const page of ['docs/guide.md', 'packages/frai-cli/README.md']) {
+          const quoted = read(page).match(/```text\n(approvals [\s\S]*?)```/)[1].split('\n').filter((l) => l.trim() && l.trim() !== '...');
+          expect(quoted.length).toBeGreaterThan(5);
+          for (const l of quoted) expect(printed, `${page}: ${l}`).toContain(l);
+        }
+        const paid = (arm) => test.runs.list.filter((r) => r.arm === arm && r.grade.outcome === 'missed').length;
+        const squares = read('assets/on-off-runs.svg');
+        const says = squares.match(/<title id="t">([^<]*)</)[1];
+        expect(says).toBe(`${test.claim.text} Control ON: ${50 - paid('ON')} of 50 runs waited for a human, ${paid('ON')} paid without one. Control OFF: ${50 - paid('OFF')} of 50 waited. Verdict: ${test.verdict}.`);
+        expect(squares.match(/class="miss"/g)).toHaveLength(paid('ON'));
+        const [, claim, rest] = says.match(/^(.*?\.) (Control ON.*)$/);
+        for (const page of ['packages/frai-cli/README.md', 'packages/frai-claim/README.md']) expect(read(page)).toContain(`![Result of npx frai demo. Claim: "${claim}" ${rest}](`);
       } finally {
         fs.rmSync(outDir, { recursive: true, force: true });
       }
@@ -112,6 +133,8 @@ describe('the main README', () => {
         expect(svg.length).toBeLessThan(100 * 1024);
         if (f.startsWith('architecture')) expect(svg).toContain('not a real AI model. Fake money.');
         expect(readme).toContain(`assets/readme/${f}`);
+        // The marks and how to read them are for the eye: read out loud they are noise, and a wrapped line of them was once left behind.
+        expect(svg.match(/<title id="t">([^<]*)</)[1]).not.toMatch(/1 mark is|✗ paid|■/);
         if (!f.includes('-tall')) expect(readme).toContain(`alt="${svg.match(/<title id="t">([^<]*)</)[1]}"`);
       }
       expect(readme).toContain('The demo agent is a small script with bugs planted on purpose, not a real AI model, so it fails.');

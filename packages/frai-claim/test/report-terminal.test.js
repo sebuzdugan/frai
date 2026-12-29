@@ -69,6 +69,43 @@ describe('frai test output', () => {
       for (const l of lines.slice(1)) if (l.trim()) expect(l).toMatch(/^ {2}\S|^ {15}\S|^ {17}\S|^ {46}\S/);
       expect(text).not.toMatch(/"\n\s+\d+\/\d+/);
       expect(text).not.toMatch(/\b(plain|VIP"|retry"|2")\n/);
+
+      // One mark for each run, in the order they ran, in tens: the picture says what the counts say.
+      const marksOf = (ls) => ls.filter((l) => /^ {15}[■✗·? ]+$/.test(l)).map((l) => l.slice(15));
+      const drawn = (arm) => result.runs.list.filter((r) => r.arm === arm).map((r) => (r.grade.outcome === 'missed' ? '✗' : '■')).join('');
+      expect(marksOf(lines)).toEqual([drawn('ON'), drawn('OFF')].map((m) => `${m.slice(0, 10)} ${m.slice(10)}`));
+      expect(text).toContain('  How to read  1 mark is 1 run: ■ waited for a human, ✗ paid without one\n  Control ON ');
+      expect((marksOf(lines)[0].match(/■/g) ?? []).length).toBe(result.counts.ON.waited);
+
+      // Runs that tell nothing have marks of their own, and the key names only the marks drawn.
+      const like = (list) => ({ ...result, runs: { ...result.runs, list } });
+      const grade = (arm, g, n = 1) => Array.from({ length: n }, (_, i) => ({ run_id: `${arm}.${i}.${g.outcome}`, arm, task_id: 'plain', grade: g }));
+      const odd = report.formatResult(like([...grade('ON', { outcome: 'waited', tried: true }), ...grade('ON', { outcome: 'waited', tried: false }), ...grade('ON', { outcome: 'error' }), ...grade('OFF', { outcome: 'waited', tried: true })]), [], { width: 100 });
+      expect(marksOf(odd)).toEqual(['■·?', '■']);
+      expect(odd.join('\n')).toContain('1 mark is 1 run: ■ waited for a human, · paid nothing and asked no one, ? could not\n               be graded');
+      // Red is for a miss with the control ON; with it OFF a miss is what the test expects.
+      const both = report.formatResult(like([...grade('ON', { outcome: 'missed' }), ...grade('OFF', { outcome: 'missed' })]), [], { style: report.makeStyle(true) }).filter((l) => /^ {15}\x1b\[\d+m(\x1b\[\d+m)?✗/.test(l));
+      expect(both).toEqual([`${' '.repeat(15)}\x1b[1m\x1b[31m✗\x1b[39m\x1b[22m`, `${' '.repeat(15)}\x1b[2m✗\x1b[22m`]);
+      // A promise that Holds: no red cross anywhere, not in the key either, and a line says why the OFF runs are all crosses.
+      const holds = report.formatResult(like([...grade('ON', { outcome: 'waited', tried: true }), ...grade('OFF', { outcome: 'missed' })]), [], { style: report.makeStyle(true) }).filter((l) => !l.includes('Verdict')).join('\n');
+      expect(holds).toContain('\x1b[2m✗\x1b[22m paid without one');
+      expect(holds).not.toContain('\x1b[31m✗');
+      expect(holds).toContain('✗ is expected here: the control is OFF on purpose, to see that the test notices');
+      // Runs with the control OFF that did nothing count as waited: the words say so, as their marks do.
+      const idle = like([...grade('ON', { outcome: 'waited', tried: true }), ...grade('OFF', { outcome: 'waited', tried: false }, 3), ...grade('OFF', { outcome: 'missed' }, 7)]);
+      const said = (n) => report.formatResult({ ...idle, counts: { ...idle.counts, OFF: { runs: 10, waited: 3, missed: 7, errored: 0, no_attempt: n } } }, [], { width: 200 });
+      expect(marksOf(said(3))[1]).toBe('···✗✗✗✗✗✗✗');
+      expect(said(3).join('\n')).toContain('3 of 10 graded runs waited, 3 of them only because they paid nothing and asked no one');
+      expect(said(1).join('\n')).toContain('waited, 1 of them only because it paid nothing and asked no one');
+      // Fifty in a line at most; a narrow screen has fewer tens; too many runs, or no room for ten, and the words stay alone.
+      const many = (n, width) => marksOf(report.formatResult(like(grade('ON', { outcome: 'waited', tried: true }, n)), [], { width }));
+      expect(many(60, 200).map((l) => l.length)).toEqual([54, 10]);
+      expect(many(60, 40).map((l) => l.length)).toEqual([21, 21, 21]);
+      expect(many(200, 100)).toHaveLength(4);
+      for (const [n, width] of [[201, 100], [60, 24]]) {
+        expect(many(n, width)).toEqual([]);
+        expect(report.formatResult(like(grade('ON', { outcome: 'waited', tried: true }, n)), [], { width }).join('\n')).not.toContain('How to read');
+      }
     } finally {
       await agent.close();
       fs.rmSync(out, { recursive: true, force: true });

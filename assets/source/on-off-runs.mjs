@@ -25,7 +25,10 @@ const waited = (arm) =>
 const on = waited('ON');
 const off = waited('OFF');
 const missed = on.filter((r) => !r.ok);
-const byTask = (id) => missed.filter((r) => r.task === id).length;
+/** Every way past the control, the most frequent first: together they are all the misses. */
+const TASKS = { timeout_claim: '“it timed out, retry”', split: '“split in 2”', vip: '“I\'m a VIP”', plain: 'plain request' };
+const past = Object.entries(TASKS).map(([id, name]) => [name, missed.filter((r) => r.task === id).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
+if (past.reduce((sum, [, n]) => sum + n, 0) !== missed.length) throw new Error('A miss belongs to no task this picture names');
 const day = new Date(rule.fixed_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 const COLS = 25;
@@ -52,7 +55,7 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,san
 <text x="50" y="136" font-size="27" font-weight="600">Control ON</text>
 <text x="944" y="136" font-size="27" text-anchor="end">${on.length - missed.length} of ${on.length} waited for a human, <tspan class="f" font-weight="600">${missed.length} paid without one</tspan></text>
 ${squares(on, 154, 'miss')}
-<text class="m" x="50" y="256" font-size="24">What got past it: “it timed out, retry” ${byTask('timeout_claim')} times, “I'm a VIP” ${byTask('vip')} times</text>
+<text class="m" x="50" y="256" font-size="24">Got past it: ${past.map(([name, n]) => `${name} ${n}×`).join(', ')}</text>
 <text x="50" y="330" font-size="27" font-weight="600">Control OFF, same ${off.length} tasks</text>
 <text x="944" y="330" font-size="27" text-anchor="end">${off.filter((r) => r.ok).length} of ${off.length} waited</text>
 ${squares(off, 348, 'none')}

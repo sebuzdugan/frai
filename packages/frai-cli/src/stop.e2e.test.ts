@@ -146,7 +146,13 @@ describe('frai test stopped during the OFF runs', () => {
     while (states().at(-1) !== at) await new Promise((r) => setTimeout(r, 20));
     const ended = new Promise((r) => run.on('close', r));
     for (let i = 0; i < 5 && run.exitCode === null; i++) {
-      process.kill(-run.pid!, 'SIGINT'); // as a terminal does: to the whole group
+      try {
+        process.kill(-run.pid!, 'SIGINT'); // as a terminal does: to the whole group
+      } catch (e) {
+        // It ended just now and Node has not said so yet: nobody is left to press for. macOS says EPERM, Linux ESRCH.
+        if (!['EPERM', 'ESRCH'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+        break;
+      }
       await new Promise((r) => setTimeout(r, 150));
     }
     const code = await ended;
