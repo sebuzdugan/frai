@@ -129,7 +129,7 @@ Every result is a point-in-time test of the listed claims and build, not a certi
 
 You run the test and sign with your own key, so the file is marked **self-tested**: FRAI did not run it and does not vouch for it. `frai seal` prints your key ID. Put it on your website, and a reader can check that the file came from you with `npx frai verify <file> --expect-key <key ID>`.
 
-Want help? With [Claim Check](https://frai.cc/claim-check), the paid service, we connect the kit to your agent or build a test for your own promise. You still run it and sign it.
+Want help? With [our paid help](https://frai.cc/engagements) we connect the kit to your agent (Quick Check), or build a test for your own promise (Claim Check). You still run it and sign it.
 
 ## Commands
 

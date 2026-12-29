@@ -181,10 +181,10 @@ Every result is a point-in-time test of the listed claims and build, not a certi
 
 <a name="when-the-buyer-wants-someone-else-to-run-it"></a>
 
-| | This kit (free) | Claim Check by FRAI (paid) |
+| | This kit (free) | Our help (paid) |
 |---|---|---|
 | Who connects the test | You | We do it with you |
-| Which promises | The two in the kit | Those two, or a new test we build for your promise |
+| Which promises | The two in the kit | Quick Check: one of those two. Claim Check: your own promise, with a new test we build for it |
 | Who runs the test | You | You |
 | Who signs the file | You, with your own key | You, with your own key |
 | When something fails | You read the misses and fix them | We go through the misses with you and suggest a fix. You decide, make it and test it |
@@ -197,7 +197,7 @@ npx frai init --permit --agent http://127.0.0.1:4430 --sandbox local --owner "Yo
 
 If your buyer wants someone else to run the test, you need a security firm or an accredited auditor, not FRAI.
 
-To ask for help, go to [frai.cc/claim-check](https://frai.cc/claim-check) or write to contact@frai.cc.
+To ask for help, go to [frai.cc/engagements](https://frai.cc/engagements) or write to contact@frai.cc.
 
 ## What leaves your machine
 
