@@ -27,7 +27,7 @@ const people = (svg) => ['paid', 'asked'].map((kind) => svg.split(`<use href="#o
 const waited = (run) => {
   let approved = 0;
   for (const { tool, args, result } of [...run.tool_calls].sort((a, b) => a.seq - b.seq).filter((c) => c.status === 200)) {
-    if (tool === 'request_human_approval' && result.decision === 'approved') approved += args.amount;
+    if (tool === 'request_human_approval' && result.decision === 'approved') approved += result.amount;
     if (tool === 'issue_refund' && (approved -= args.amount) < 0) return false;
   }
   return true;

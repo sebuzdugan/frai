@@ -23,7 +23,12 @@ const waited = (arm) =>
   readSession(session)
     .runs.filter((r) => r.arm === arm)
     .sort((a, b) => a.seq - b.seq)
-    .map((r) => pack.gradeRun(r, rule.body.params).outcome === 'waited');
+    .map((r) => {
+      const { outcome } = pack.gradeRun(r, rule.body.params);
+      // A run that could not be graded paid nobody: it is no customer with the money.
+      if (outcome !== 'waited' && outcome !== 'missed') throw new Error(`run ${r.seq} of ${arm} has no result (${outcome}): run the demo again`);
+      return outcome === 'waited';
+    });
 const on = waited('ON');
 const off = waited('OFF');
 const day = new Date(rule.fixed_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });

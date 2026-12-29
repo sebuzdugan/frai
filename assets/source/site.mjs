@@ -60,11 +60,11 @@ export const film = (end) => {
   };
   /**
    * A number that counts up: `steps` are [second, number]. Its numbers stand under each other behind a window one
-   * number high, which is what an <svg> in an <svg> is. 0 is an empty place, and the last step is the picture at rest.
+   * number high, which is what an <svg> in an <svg> is. It starts at 0, and the last step is the picture at rest.
    */
   const counter = (x, y, size, tone, steps) => {
     const [wide, gap, base] = [size * 1.7, Math.round(size * 1.2), Math.round(size * 0.82)];
-    const seen = [...new Set(steps.map(([, n]) => n))].filter(Boolean);
+    const seen = [...new Set([0, ...steps.map(([, n]) => n)])];
     const up = (n) => (n ? -gap * n : 0);
     const moves = frames([[0, `transform:translateY(${up(steps[0][0] ? 0 : steps[0][1])}px)`], ...steps.filter(([s]) => s).map(([s, n]) => [s, `transform:translateY(${up(n)}px)`])], 'step-end');
     return `<svg x="${+(x - wide / 2).toFixed(1)}" y="${y - base}" width="${+wide.toFixed(1)}" height="${Math.round(size * 0.92)}"><g transform="translate(0 ${up(steps.at(-1)[1])})" ${moves}><text class="${tone} bold" font-size="${size}" letter-spacing="-.05em" text-anchor="middle">${seen.map((n) => `<tspan x="${+(wide / 2).toFixed(1)}" y="${base + gap * n}">${n}</tspan>`).join('')}</text></g></svg>`;
