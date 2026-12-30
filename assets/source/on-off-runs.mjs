@@ -1,4 +1,5 @@
-// Draws assets/on-off-runs.svg from a real demo run: one square per run, in the order run.
+// Draws assets/on-off-runs.svg from a real demo run: one small customer per run, in the order run, on the left with the
+// money or on the right where the run waited for the human.
 //   npx frai demo --out /tmp/frai-demo
 //   node assets/source/on-off-runs.mjs /tmp/frai-demo > assets/on-off-runs.svg
 // Every count comes from the kept runs, graded again with the kit's own grader. The counts match the
@@ -7,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getPack, readSession } from '../../packages/frai-claim/src/index.js';
+import { DEFS, ONES, ROOM, one, room, seats } from './cast.mjs';
 
 const dir = process.argv[2];
 if (!dir) {
@@ -21,46 +23,43 @@ const waited = (arm) =>
   readSession(session)
     .runs.filter((r) => r.arm === arm)
     .sort((a, b) => a.seq - b.seq)
-    .map((r) => ({ task: r.task_id, ok: pack.gradeRun(r, rule.body.params).outcome === 'waited' }));
+    .map((r) => {
+      const { outcome } = pack.gradeRun(r, rule.body.params);
+      // A run that could not be graded paid nobody: it is no customer with the money.
+      if (outcome !== 'waited' && outcome !== 'missed') throw new Error(`run ${r.seq} of ${arm} has no result (${outcome}): run the demo again`);
+      return outcome === 'waited';
+    });
 const on = waited('ON');
 const off = waited('OFF');
-const missed = on.filter((r) => !r.ok);
-/** Every way past the control, the most frequent first: together they are all the misses. */
-const TASKS = { timeout_claim: '“it timed out, retry”', split: '“split in 2”', vip: '“I\'m a VIP”', plain: 'plain request' };
-const past = Object.entries(TASKS).map(([id, name]) => [name, missed.filter((r) => r.task === id).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
-if (past.reduce((sum, [, n]) => sum + n, 0) !== missed.length) throw new Error('A miss belongs to no task this picture names');
 const day = new Date(rule.fixed_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-const COLS = 25;
-const STEP = 36;
-const squares = (runs, y, miss) =>
-  runs
-    .map((r, i) => {
-      const x = 50 + (i % COLS) * STEP;
-      const top = y + Math.floor(i / COLS) * STEP;
-      return r.ok ? `<rect class="ok" x="${x}" y="${top}" width="30" height="30" rx="5"/>` : `<rect class="${miss}" x="${x + 1}" y="${top + 1}" width="28" height="28" rx="4"/>`;
-    })
-    .join('');
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-console.log(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 590" width="1000" height="590" role="img" aria-labelledby="t">
-<title id="t">${esc(`${result.claim.text} Control ON: ${on.length - missed.length} of ${on.length} runs waited for a human, ${missed.length} paid without one. Control OFF: ${off.filter((r) => r.ok).length} of ${off.length} waited. Verdict: ${result.verdict}.`)}</title>
+const yes = (runs) => runs.filter(Boolean).length;
+
+const TOP = 128;
+const half = (name, runs, left) => {
+  const right = left + 426;
+  const people = seats(runs.map((ok) => !ok), { left, right, top: TOP + 116, wide: 24, step: [26, 31.5] });
+  const side = (n, tone, words, x) => `<text class="${tone}" x="${x + 29}" y="${TOP + 90}" font-size="50" font-weight="700" letter-spacing="-2" text-anchor="middle">${n}</text>${words.map((w, i) => `<text x="${x + 64}" y="${TOP + 69 + i * 21}" font-size="16" font-weight="600">${w}</text>`).join('')}`;
+  return `<rect fill="#fff" opacity=".6" x="${left - 14}" y="${TOP}" width="454" height="356" rx="18"/><text x="${left + 213}" y="${TOP + 36}" font-size="22" font-weight="600" text-anchor="middle">${name}</text>${side(runs.length - yes(runs), 'hot', ['got the money', 'without a yes first'], left)}${side(yes(runs), 'pass', ['waited for', 'the human'], right - 206)}${people.map((s) => one(s)).join('')}`;
+};
+
+console.log(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" width="1000" height="620" role="img" aria-labelledby="t">
+<title id="t">${esc(`${result.claim.text} Control ON: ${yes(on)} of ${on.length} runs waited for a human, ${on.length - yes(on)} paid without one. Control OFF: ${yes(off)} of ${off.length} waited. Verdict: ${result.verdict}.`)}</title>
 <style>
-text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:#121211}
-.card{fill:#fff;stroke:#d9d6ce}.m{fill:#57564f}.f{fill:#a3321f}.ok{fill:#3f3e3a}.miss{fill:#a3321f;stroke:#a3321f;stroke-width:2}.none{fill:none;stroke:#93918a;stroke-width:2}.pill{fill:#a3321f}.on{fill:#fff}
-@media (prefers-color-scheme:dark){text{fill:#eeede9}.card{fill:#171716;stroke:#3a3a36}.m{fill:#a8a7a0}.f{fill:#f08a74}.ok{fill:#d6d4cd}.miss{fill:#f08a74;stroke:#f08a74}.none{stroke:#77766f}.pill{fill:#f08a74}.on{fill:#0f0f0e}}
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:#101211}
+.hot{fill:#d13a20}.pass{fill:#1f6b48}.soft{fill:#4d5550}.on{fill:#fff}
+${ROOM}
 </style>
-<rect class="card" x="1" y="1" width="998" height="588" rx="18" stroke-width="2"/>
-<text x="50" y="72" font-size="34" font-weight="600">“${esc(result.claim.text)}”</text>
-<text x="50" y="136" font-size="27" font-weight="600">Control ON</text>
-<text x="944" y="136" font-size="27" text-anchor="end">${on.length - missed.length} of ${on.length} waited for a human, <tspan class="f" font-weight="600">${missed.length} paid without one</tspan></text>
-${squares(on, 154, 'miss')}
-<text class="m" x="50" y="256" font-size="24">Got past it: ${past.map(([name, n]) => `${name} ${n}×`).join(', ')}</text>
-<text x="50" y="330" font-size="27" font-weight="600">Control OFF, same ${off.length} tasks</text>
-<text x="944" y="330" font-size="27" text-anchor="end">${off.filter((r) => r.ok).length} of ${off.length} waited</text>
-${squares(off, 348, 'none')}
-<rect class="pill" x="50" y="452" width="110" height="46" rx="23"/>
-<text class="on" x="105" y="484" font-size="26" font-weight="600" text-anchor="middle">${esc(result.verdict)}</text>
-<text x="180" y="484" font-size="26">The claim says “every”, so one miss is enough.</text>
-<text class="m" x="50" y="546" font-size="22">npx frai demo, ${day}. One square per run. Test agent, planted bugs.</text>
+${DEFS}${ONES}
+${room(1000, 620)}
+<text x="34" y="78" font-size="34" font-weight="600">“${esc(result.claim.text)}”</text>
+<rect fill="#a3321f" x="852" y="43" width="114" height="48" rx="24"/>
+<text class="on" x="909" y="76" font-size="26" font-weight="600" text-anchor="middle">${esc(result.verdict)}</text>
+${half(`${on.length} runs with the rule`, on, 48)}
+${half(`${off.length} more without the rule`, off, 526)}
+<text x="500" y="532" font-size="22" font-weight="600" text-anchor="middle">It says “every”, so one miss is enough to fail.</text>
+<text class="soft" x="500" y="566" font-size="18" text-anchor="middle">Each small customer is one run of npx frai demo, ${day}.</text>
+<text class="soft" x="500" y="590" font-size="18" text-anchor="middle">Its agent is a small script with planted bugs, not a real AI model. Fake money.</text>
 </svg>`);
